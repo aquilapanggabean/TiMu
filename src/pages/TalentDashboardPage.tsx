@@ -386,7 +386,7 @@ export const TalentDashboardPage: React.FC = () => {
                 <div className="flex flex-wrap gap-2.5">
                   <button
                     type="button"
-                    onClick={() => navigate('/talent/chat')}
+                    onClick={() => navigate('/talent/my-projects?tab=chat')}
                     className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-line bg-canvas px-4 text-sm font-bold text-ink hover:bg-subtle whitespace-nowrap"
                   >
                     <MessageCircle className="h-4 w-4" aria-hidden="true" />
@@ -429,7 +429,7 @@ export const TalentDashboardPage: React.FC = () => {
                   Lamar proyek terbuka dari UMKM di bawah ini untuk mulai menghasilkan dan mengumpulkan +75 EXP.
                 </p>
                 <Link
-                  to="/talent/projects"
+                  to="/talent/opportunities"
                   className="inline-flex min-h-[44px] items-center rounded-xl bg-gold px-5 text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
                 >
                   Cari Proyek Terbuka

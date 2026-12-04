@@ -29,6 +29,8 @@ import {
 
 interface ChatPageProps {
   role: 'talent' | 'employer';
+  embedded?: boolean;
+  initialConversationId?: string | null;
 }
 
 function formatShortTime(iso: string, isId: boolean): string {
@@ -45,7 +47,11 @@ function formatShortTime(iso: string, isId: boolean): string {
   return date.toLocaleDateString(isId ? 'id-ID' : 'en-US', { weekday: 'short' });
 }
 
-export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
+export const ChatPage: React.FC<ChatPageProps> = ({
+  role,
+  embedded = false,
+  initialConversationId = null,
+}) => {
   const navigate = useNavigate();
   const {
     locale,
@@ -99,10 +105,14 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
   }, [conversations, profile, role]);
 
   useEffect(() => {
+    if (initialConversationId && roleConversations.some((c) => c.id === initialConversationId)) {
+      setSelectedConvId(initialConversationId);
+      return;
+    }
     if (!selectedConvId && roleConversations.length > 0 && typeof window !== 'undefined' && window.innerWidth >= 1024) {
       setSelectedConvId(roleConversations[0].id);
     }
-  }, [roleConversations, selectedConvId]);
+  }, [roleConversations, selectedConvId, initialConversationId]);
 
   const activeConv = roleConversations.find((c) => c.id === selectedConvId) || null;
   const activeMessages = activeConv ? messagesByConversation[activeConv.id] || [] : [];
@@ -268,16 +278,18 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-baseline justify-between">
-        <div>
-          <h1 className="type-h1 text-ink">
-            {easyMode ? 'Pesan & Rekening Bersama Aman' : 'Chat & Ruang Escrow TiMu'}
-          </h1>
-          <p className="text-sm text-muted tabular-nums">
-            {roleConversations.length} percakapan aktif
-          </p>
+      {!embedded && (
+        <div className="flex items-baseline justify-between">
+          <div>
+            <h1 className="type-h1 text-ink">
+              {easyMode ? 'Pesan & Rekening Bersama Aman' : 'Chat & Ruang Escrow TiMu'}
+            </h1>
+            <p className="text-sm text-muted tabular-nums">
+              {roleConversations.length} percakapan aktif
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Prominent Legal Proof & Escrow Protection Banner (Top of Chat) */}
       <div

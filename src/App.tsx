@@ -10,6 +10,7 @@ import { LegalPage } from './pages/LegalPage';
 import { TalentFirstQuestPage } from './pages/TalentFirstQuestPage';
 import { TalentDashboardPage } from './pages/TalentDashboardPage';
 import { TalentOpportunitiesPage } from './pages/TalentOpportunitiesPage';
+import { TalentMyProjectsPage } from './pages/TalentMyProjectsPage';
 import { TalentProfilePage } from './pages/TalentProfilePage';
 import { EmployerDiscoverPage } from './pages/EmployerDiscoverPage';
 import { EmployerProjectsPage } from './pages/EmployerProjectsPage';
@@ -65,10 +66,18 @@ export default function App() {
               }
             />
             <Route
+              path="/talent/my-projects"
+              element={
+                <AppShell>
+                  <TalentMyProjectsPage />
+                </AppShell>
+              }
+            />
+            <Route
               path="/talent/chat"
               element={
                 <AppShell>
-                  <ChatPage role="talent" />
+                  <TalentMyProjectsPage initialTab="chat" />
                 </AppShell>
               }
             />

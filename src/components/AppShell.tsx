@@ -64,6 +64,17 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     [contracts, profile?.id]
   );
 
+  const talentActiveContractCount = useMemo(
+    () =>
+      contracts.filter(
+        (c) =>
+          c.talentId === profile?.id &&
+          c.escrowStatus !== 'released' &&
+          c.escrowStatus !== 'refunded'
+      ).length,
+    [contracts, profile?.id]
+  );
+
   const handleModeChange = async (nextMode: WorkspaceMode) => {
     await switchMode(nextMode);
     if (nextMode === 'employer') {
@@ -118,20 +129,20 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           countBadge: 0,
         },
         {
-          to: '/talent/projects',
+          to: '/talent/opportunities',
           label: easyMode ? 'Cari Pekerjaan' : isId ? 'Cari Proyek' : 'Find Projects',
-          mobileLabel: easyMode ? 'Kerja' : isId ? 'Proyek' : 'Projects',
+          mobileLabel: easyMode ? 'Cari' : isId ? 'Cari' : 'Explore',
           icon: Search,
           lockedBadge: false,
           countBadge: 0,
         },
         {
-          to: '/talent/chat',
-          label: easyMode ? 'Pesan' : 'Chat',
-          mobileLabel: easyMode ? 'Pesan' : 'Chat',
-          icon: MessageCircle,
+          to: '/talent/my-projects',
+          label: easyMode ? 'Pekerjaan Saya' : isId ? 'Proyek Saya' : 'My Projects',
+          mobileLabel: easyMode ? 'Kerjaan' : isId ? 'Proyek Saya' : 'My Projects',
+          icon: Briefcase,
           lockedBadge: false,
-          countBadge: 0,
+          countBadge: talentActiveContractCount,
         },
         {
           to: '/talent/profile',
@@ -145,7 +156,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
   const isNavActive = (to: string) => {
     if (pathname === to) return true;
-    if (to === '/talent/projects' && pathname === '/talent/opportunities') return true;
+    if (to === '/talent/opportunities' && pathname === '/talent/projects') return true;
+    if (to === '/talent/my-projects' && pathname === '/talent/chat') return true;
     if (to === '/employer/profile' && pathname === '/employer/billing') return true;
     return false;
   };
