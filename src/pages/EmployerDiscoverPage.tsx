@@ -1,19 +1,29 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  Briefcase,
   CheckCircle2,
+  Compass,
   Crown,
   MessageCircle,
+  PlusCircle,
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
+  ThumbsUp,
   X,
 } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { BlindTalentCard } from '../components/BlindTalentCard';
 import { Modal } from '../components/Modal';
 import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
-import { formatMoney, getSubscriptionPriceMinor } from '../lib/domain';
+import {
+  CAREER_FIELD_OPTIONS,
+  formatMoney,
+  getSubscriptionPriceMinor,
+  rankTalentsWithRookieRotation,
+} from '../lib/domain';
 
 export const EmployerDiscoverPage: React.FC = () => {
   const navigate = useNavigate();
@@ -22,11 +32,14 @@ export const EmployerDiscoverPage: React.FC = () => {
     currency,
     distanceUnit,
     setDistanceUnit,
+    easyMode,
     loading,
     error,
     retryLoad,
+    profile,
     blindTalents,
     employerProfile,
+    contracts,
     unlockTalent,
     activateSubscription,
   } = useWorkspace();
@@ -46,13 +59,26 @@ export const EmployerDiscoverPage: React.FC = () => {
   const [premiumBusy, setPremiumBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  const cardSectionRef = useRef<HTMLElement | null>(null);
+
   // Native pointer swipe gesture state (GPU transform only)
   const dragStartX = useRef<number | null>(null);
   const [dragOffsetX, setDragOffsetX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
 
+  const pendingApprovalsCount = useMemo(
+    () =>
+      contracts.filter(
+        (c) => c.employerId === profile?.id && c.escrowStatus === 'deliverable_submitted'
+      ).length,
+    [contracts, profile?.id]
+  );
+
   const availableFields = useMemo(() => {
-    const set = new Set(blindTalents.map((b) => b.talent.careerField));
+    const set = new Set<string>([
+      ...CAREER_FIELD_OPTIONS,
+      ...blindTalents.map((b) => b.talent.careerField),
+    ]);
     return Array.from(set);
   }, [blindTalents]);
 
@@ -62,11 +88,10 @@ export const EmployerDiscoverPage: React.FC = () => {
       .filter((item) => (selectedField === 'all' ? true : item.talent.careerField === selectedField))
       .filter((item) => (verifiedOnly ? item.talent.isVerified : true));
 
-    if (locationMode === 'nearby') {
-      return [...filtered].sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999));
-    }
-    return filtered;
-  }, [blindTalents, skippedIds, selectedField, verifiedOnly, locationMode]);
+    return rankTalentsWithRookieRotation(filtered, {
+      preferredField: selectedField === 'all' ? undefined : selectedField,
+    });
+  }, [blindTalents, skippedIds, selectedField, verifiedOnly]);
 
   const currentCard = visibleDeck[0];
   const cardToUnlock = blindTalents.find((c) => c.talent.userId === confirmUnlockId);
@@ -132,7 +157,7 @@ export const EmployerDiscoverPage: React.FC = () => {
     setUnlockBusy(false);
 
     if (!res.ok) {
-      setFeedback({ type: 'error', text: res.error || 'Unable to unlock talent.' });
+      setFeedback({ type: 'error', text: res.error || 'Gagal membuka profil talenta.' });
       setConfirmUnlockId(null);
       return;
     }
@@ -154,7 +179,7 @@ export const EmployerDiscoverPage: React.FC = () => {
           : 'SME Priority activated! Your projects now appear at the top.',
       });
     } else {
-      setFeedback({ type: 'error', text: res.error || 'Unable to activate plan.' });
+      setFeedback({ type: 'error', text: res.error || 'Gagal mengaktifkan paket.' });
     }
   };
 
@@ -251,7 +276,7 @@ export const EmployerDiscoverPage: React.FC = () => {
         />
       </label>
 
-      {/* Subtle Compact Dismissible SME Priority Card (Demoted so Blind Card stays focal point) */}
+      {/* Subtle Compact Dismissible SME Priority Card */}
       {!promoDismissed && !employerProfile?.isPremium && (
         <div className="rounded-2xl border border-line bg-subtle p-4 space-y-2.5">
           <div className="flex items-start justify-between gap-2">
@@ -286,28 +311,103 @@ export const EmployerDiscoverPage: React.FC = () => {
   );
 
   return (
-    <div className="space-y-5">
-      {/* Compact Header Row */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="type-h1 text-ink">
-            {isId ? 'Cari Talenta Tanpa Bias' : 'Discover Blind Talent'}
-          </h1>
-          <p className="mt-1 text-sm text-muted">
-            {isId
-              ? 'Tinjau keahlian terverifikasi dan kecocokan lokasi sebelum membuka identitas.'
-              : 'Evaluate verified skills and location fit before spending 1 Token to reveal identity.'}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setMobileFiltersOpen(true)}
-          className="lg:hidden inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-line bg-surface px-4 text-sm font-semibold text-ink hover:bg-subtle"
+    <div className={easyMode ? 'space-y-8' : 'space-y-5'}>
+      {/* EASY MODE: Simplified 4 Large Primary Action Buttons at Top of Home */}
+      {easyMode && (
+        <section
+          aria-label="Menu Utama Mode Sederhana"
+          className="rounded-[24px] border-2 border-line-strong bg-surface p-5 sm:p-6 space-y-4"
         >
-          <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-          {isId ? 'Filter' : 'Filters'}
-        </button>
-      </div>
+          <div>
+            <h1 className="type-h1 text-ink">Halo, {employerProfile?.businessName || 'Pemilik Usaha'}</h1>
+            <p className="mt-1 text-sm text-muted">
+              Pilih menu besar di bawah ini. Semua pembayaran aman melalui{' '}
+              <strong className="text-ink">Rekening Bersama Aman</strong>.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => cardSectionRef.current?.scrollIntoView({ behavior: 'smooth' })}
+              className="flex min-h-[76px] items-center gap-4 rounded-2xl border-2 border-brand bg-brand px-5 py-4 text-left text-brand-fg shadow-xs hover:bg-brand-hover transition-colors"
+            >
+              <Compass className="h-7 w-7 shrink-0" aria-hidden="true" />
+              <div>
+                <span className="block text-base font-extrabold">Cari Pekerja</span>
+                <span className="block text-xs opacity-90">Lihat calon pekerja satu per satu</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('/employer/projects?create=1')}
+              className="flex min-h-[76px] items-center gap-4 rounded-2xl border-2 border-gold bg-gold px-5 py-4 text-left text-gold-fg shadow-xs hover:bg-gold-hover transition-colors"
+            >
+              <PlusCircle className="h-7 w-7 shrink-0" aria-hidden="true" />
+              <div>
+                <span className="block text-base font-extrabold">Buat Pekerjaan</span>
+                <span className="block text-xs opacity-90">Tulis kebutuhan & kunci Rekening Bersama</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('/employer/projects')}
+              className="flex min-h-[76px] items-center justify-between gap-4 rounded-2xl border-2 border-line-strong bg-canvas px-5 py-4 text-left text-ink hover:border-brand transition-colors"
+            >
+              <span className="flex items-center gap-4">
+                <Briefcase className="h-7 w-7 shrink-0 text-brand" aria-hidden="true" />
+                <span>
+                  <span className="block text-base font-extrabold">Pekerjaan Berjalan</span>
+                  <span className="block text-xs text-muted">Periksa hasil kerja & cairkan dana</span>
+                </span>
+              </span>
+              {pendingApprovalsCount > 0 && (
+                <span className="rounded-full bg-indigo-600 px-3 py-1 text-xs font-extrabold text-white">
+                  {pendingApprovalsCount} perlu dicek
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('/employer/chat')}
+              className="flex min-h-[76px] items-center gap-4 rounded-2xl border-2 border-line-strong bg-canvas px-5 py-4 text-left text-ink hover:border-brand transition-colors"
+            >
+              <MessageCircle className="h-7 w-7 shrink-0 text-brand" aria-hidden="true" />
+              <div>
+                <span className="block text-base font-extrabold">Pesan</span>
+                <span className="block text-xs text-muted">Ngobrol aman dengan pekerja</span>
+              </div>
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Standard Header Row (hidden when Easy Mode hero is shown) */}
+      {!easyMode && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="type-h1 text-ink">
+              {isId ? 'Cari Talenta Tanpa Bias' : 'Discover Blind Talent'}
+            </h1>
+            <p className="mt-1 text-sm text-muted">
+              {isId
+                ? 'Urutan berbobot adil (skor keahlian, pengalaman, lokasi + rotasi talenta pemula).'
+                : 'Weighted fair ranking (skills, experience, distance + Rookie spotlight rotation).'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen(true)}
+            className="lg:hidden inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-line bg-surface px-4 text-sm font-semibold text-ink hover:bg-subtle"
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+            {isId ? 'Filter' : 'Filters'}
+          </button>
+        </div>
+      )}
 
       {feedback && (
         <div
@@ -322,16 +422,46 @@ export const EmployerDiscoverPage: React.FC = () => {
         </div>
       )}
 
-      {/* Desktop: 300px Left Filter Rail + Centered Blind Talent Stage */}
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[300px_minmax(0,1fr)] items-start">
-        <aside className="hidden lg:block rounded-[20px] border border-line bg-surface p-5">
-          {renderFilterControls()}
-        </aside>
+      {/* Desktop: Left Filter Rail (hidden in Easy Mode) + Centered Blind Talent Stage */}
+      <div
+        className={
+          easyMode
+            ? 'mx-auto w-full max-w-[540px]'
+            : 'grid grid-cols-1 gap-8 lg:grid-cols-[300px_minmax(0,1fr)] items-start'
+        }
+      >
+        {!easyMode && (
+          <aside className="hidden lg:block rounded-[20px] border border-line bg-surface p-5">
+            {renderFilterControls()}
+          </aside>
+        )}
 
         {/* Center/Right Focal Stage */}
-        <section className="mx-auto w-full max-w-[460px] space-y-4">
+        <section
+          ref={cardSectionRef}
+          className={`mx-auto w-full space-y-4 ${easyMode ? 'max-w-[520px]' : 'max-w-[460px]'}`}
+        >
           {currentCard ? (
             <>
+              {/* Fair Ranking / Rookie Spotlight Strip */}
+              <div className="flex items-center justify-between gap-2 px-1 text-xs">
+                {currentCard.isRookieSpotlight ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-50 px-2.5 py-1 font-bold text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    {easyMode ? 'Pekerja Baru Potensial' : 'Rookie Spotlight · Kesempatan Adil'}
+                  </span>
+                ) : (
+                  <span className="font-semibold text-muted">
+                    {easyMode ? 'Rekomendasi pekerja untuk Anda' : 'Peringkat berbobot aktif'}
+                  </span>
+                )}
+                {typeof currentCard.matchScore === 'number' && !easyMode && (
+                  <span className="rounded-lg bg-subtle px-2.5 py-1 font-bold text-ink tabular-nums">
+                    Skor {currentCard.matchScore}
+                  </span>
+                )}
+              </div>
+
               <div
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
@@ -346,56 +476,67 @@ export const EmployerDiscoverPage: React.FC = () => {
                 <BlindTalentCard card={currentCard} />
               </div>
 
-              {/* Clean Effortless Action Dock */}
-              <div className="flex items-center gap-3 pt-1">
+              {/* Explicit "Lewati" and "Pilih / Simpan" Action Buttons (Always visible, never swipe-only) */}
+              <div className="grid grid-cols-2 gap-3 pt-1">
                 <button
                   type="button"
                   onClick={handleSkip}
-                  aria-label={isId ? 'Lewati talenta ini' : 'Skip candidate'}
-                  className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-muted shadow-xs transition-all hover:border-line-strong hover:text-ink active:scale-95"
+                  data-testid="talent-skip-btn"
+                  className="flex min-h-[56px] items-center justify-center gap-2 rounded-xl border-2 border-line-strong bg-surface px-4 text-sm font-extrabold text-ink shadow-xs transition-all hover:border-ink hover:bg-subtle active:scale-[0.99]"
                 >
-                  <X className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
+                  <X className="h-5 w-5" strokeWidth={2.25} aria-hidden="true" />
+                  <span>Lewati</span>
                 </button>
 
                 {currentCard.isUnlocked ? (
                   <button
                     type="button"
                     onClick={() => navigate('/employer/chat')}
-                    className="flex min-h-[56px] flex-1 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-bold text-brand-fg shadow-xs transition-colors hover:bg-brand-hover"
+                    data-testid="talent-select-btn"
+                    className="flex min-h-[56px] items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-extrabold text-brand-fg shadow-xs transition-colors hover:bg-brand-hover"
                   >
-                    <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                    {isId ? 'Buka Chat & Kontrak Escrow' : 'Open Chat & Escrow'}
+                    <MessageCircle className="h-5 w-5" aria-hidden="true" />
+                    <span>{easyMode ? 'Buka Pesan' : 'Buka Chat & Escrow'}</span>
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setConfirmUnlockId(currentCard.talent.userId)}
-                    className="flex min-h-[56px] flex-1 items-center justify-center gap-2 rounded-xl bg-gold px-5 text-sm font-extrabold text-gold-fg shadow-xs transition-colors hover:bg-gold-hover active:scale-[0.99]"
+                    data-testid="talent-select-btn"
+                    className="flex min-h-[56px] items-center justify-center gap-2 rounded-xl bg-gold px-4 text-sm font-extrabold text-gold-fg shadow-xs transition-colors hover:bg-gold-hover active:scale-[0.99]"
                   >
-                    <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                    <span>
-                      {isId ? 'Buka Chat & Hire (1 Token)' : 'Unlock Chat & Hire (1 Token)'}
-                    </span>
+                    <ThumbsUp className="h-5 w-5" aria-hidden="true" />
+                    <span>{easyMode ? 'Pilih / Simpan' : 'Pilih / Simpan (1 Token)'}</span>
                   </button>
                 )}
               </div>
 
               <div className="flex items-center justify-between px-1 text-xs text-muted">
                 <span>
-                  {isId ? 'Geser kartu atau pakai tombol ← / →' : 'Swipe card or press ← / →'}
+                  {easyMode
+                    ? 'Tekan tombol Lewati atau Pilih / Simpan di atas'
+                    : isId
+                    ? 'Tekan tombol di atas, geser kartu, atau panah ← / →'
+                    : 'Use buttons above, swipe card, or press ← / →'}
                 </span>
-                <span className="tabular-nums">
-                  {visibleDeck.length} {isId ? 'kandidat tersedia' : 'candidates in queue'}
+                <span className="tabular-nums font-semibold">
+                  {visibleDeck.length} {easyMode ? 'pekerja tersedia' : isId ? 'kandidat tersisa' : 'left'}
                 </span>
               </div>
             </>
           ) : (
             <div className="rounded-[20px] border border-line bg-surface px-6 py-12 text-center space-y-3">
               <h2 className="type-h2 text-ink">
-                {isId ? 'Tidak ada kandidat tersisa di filter ini' : 'No candidates left in this view'}
+                {easyMode
+                  ? 'Semua pekerja sudah dilihat'
+                  : isId
+                  ? 'Tidak ada kandidat tersisa di filter ini'
+                  : 'No candidates left in this view'}
               </h2>
               <p className="mx-auto max-w-sm text-sm text-muted">
-                {isId
+                {easyMode
+                  ? 'Tekan tombol di bawah untuk melihat ulang daftar pekerja dari awal.'
+                  : isId
                   ? 'Atur ulang filter atau muat ulang kandidat yang dilewati untuk melanjutkan.'
                   : 'Reset your filters or reload skipped candidates to continue browsing.'}
               </p>
@@ -406,10 +547,10 @@ export const EmployerDiscoverPage: React.FC = () => {
                   setSelectedField('all');
                   setVerifiedOnly(false);
                 }}
-                className="mt-2 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-gold px-5 text-sm font-bold text-gold-fg hover:bg-gold-hover"
+                className="mt-2 inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-gold px-5 text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                {isId ? 'Muat Ulang Kandidat' : 'Reload Candidates'}
+                {easyMode ? 'Lihat Ulang Daftar Pekerja' : isId ? 'Muat Ulang Kandidat' : 'Reload Candidates'}
               </button>
             </div>
           )}
@@ -429,11 +570,19 @@ export const EmployerDiscoverPage: React.FC = () => {
       <Modal
         open={Boolean(cardToUnlock)}
         onClose={() => setConfirmUnlockId(null)}
-        title={isId ? 'Buka Chat & Hire (1 Token)' : 'Unlock Chat & Hire (1 Token)'}
+        title={
+          easyMode
+            ? 'Pilih Pekerja & Buka Pesan'
+            : isId
+            ? 'Pilih & Buka Profil Talenta (1 Token)'
+            : 'Unlock Chat & Hire (1 Token)'
+        }
         description={
-          isId
-            ? 'Memakai 1 Token membuka identitas lengkap talenta dan ruang Chat. Pendanaan Escrow proyek dilakukan terpisah nanti dengan biaya admin 10% saat pencairan.'
-            : 'Spending 1 Token reveals full identity and opens Chat. Project Escrow funding is separate later with a 10% admin fee upon release.'
+          easyMode
+            ? 'Anda akan melihat nama lengkap pekerja dan langsung bisa mengirim pesan. Pembayaran pekerjaan dilakukan terpisah lewat Rekening Bersama Aman.'
+            : isId
+            ? 'Memakai 1 Token membuka identitas lengkap talenta dan ruang Chat. Pendanaan Escrow proyek dilakukan terpisah nanti dengan biaya admin 10%.'
+            : 'Spending 1 Token reveals full identity and opens Chat. Project Escrow funding is separate later with a 10% admin fee.'
         }
       >
         {cardToUnlock && (
@@ -448,14 +597,14 @@ export const EmployerDiscoverPage: React.FC = () => {
                 <span className="text-muted">{isId ? 'Saldo Token setelah ini' : 'Balance after unlock'}</span>
                 <span className="font-bold text-ink tabular-nums">
                   {employerProfile?.tokenBalance ?? 0} →{' '}
-                  {Math.max(0, (employerProfile?.tokenBalance ?? 0) - 1)} {isId ? 'Token' : 'Tokens'}
+                  {Math.max(0, (employerProfile?.tokenBalance ?? 0) - 1)} Token
                 </span>
               </div>
             </div>
 
             <div className="rounded-xl bg-gold-soft px-3.5 py-2.5 text-xs font-medium text-gold-soft-fg leading-relaxed">
               {isId
-                ? 'Privasi WhatsApp: Nomor telepon atau WhatsApp hanya dibagikan jika talenta memilih membagikannya secara sukarela di dalam chat.'
+                ? 'Privasi WhatsApp: Nomor telepon atau WhatsApp hanya dibagikan jika pekerja memilih membagikannya secara sukarela di dalam chat.'
                 : 'Privacy guarantee: Direct WhatsApp or phone numbers are only shared if the talent opts in inside chat.'}
             </div>
 
@@ -466,7 +615,7 @@ export const EmployerDiscoverPage: React.FC = () => {
                   setConfirmUnlockId(null);
                   navigate('/employer/profile');
                 }}
-                className="w-full min-h-[44px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+                className="w-full min-h-[48px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
               >
                 {isId ? 'Isi Saldo Token' : 'Top Up Tokens'}
               </button>
@@ -475,7 +624,7 @@ export const EmployerDiscoverPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setConfirmUnlockId(null)}
-                  className="flex-1 min-h-[44px] rounded-xl border border-line bg-surface text-sm font-semibold text-muted hover:text-ink"
+                  className="flex-1 min-h-[48px] rounded-xl border border-line bg-surface text-sm font-semibold text-muted hover:text-ink"
                 >
                   {isId ? 'Batal' : 'Cancel'}
                 </button>
@@ -483,12 +632,12 @@ export const EmployerDiscoverPage: React.FC = () => {
                   type="button"
                   disabled={unlockBusy}
                   onClick={handleConfirmUnlock}
-                  className="flex-1 min-h-[44px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+                  className="flex-1 min-h-[48px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
                 >
                   {unlockBusy
-                    ? isId
-                      ? 'Membuka...'
-                      : 'Unlocking...'
+                    ? 'Membuka...'
+                    : easyMode
+                    ? 'Ya, Pilih Pekerja'
                     : isId
                     ? 'Konfirmasi (1 Token)'
                     : 'Confirm (1 Token)'}
@@ -503,21 +652,17 @@ export const EmployerDiscoverPage: React.FC = () => {
       <Modal
         open={Boolean(postUnlockName)}
         onClose={() => setPostUnlockName(null)}
-        title={isId ? 'Chat & Fitur Hire Terbuka' : 'Chat & Hiring Unlocked'}
+        title={easyMode ? 'Pekerja Berhasil Dipilih' : isId ? 'Chat & Fitur Hire Terbuka' : 'Chat & Hiring Unlocked'}
       >
         <div className="space-y-4">
           <div className="flex items-start gap-3 rounded-2xl bg-status-success-bg p-4 text-status-success-text">
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             <div className="text-sm leading-relaxed">
-              <p className="font-bold">
-                {isId
-                  ? `Profil ${postUnlockName} berhasil dibuka.`
-                  : `${postUnlockName}'s identity is now revealed.`}
-              </p>
+              <p className="font-bold">Profil {postUnlockName} berhasil dibuka.</p>
               <p className="mt-1 opacity-90">
-                {isId
-                  ? 'Ruang Chat dan kontrak Escrow sudah aktif. Kontak WhatsApp hanya akan muncul jika talenta memilih membagikannya di dalam chat.'
-                  : 'Chat and Escrow hiring are ready. Direct WhatsApp or phone numbers are only shared if the talent opts in inside chat.'}
+                {easyMode
+                  ? 'Anda sekarang dapat mulai mengirim pesan dan mengatur pembayaran lewat Rekening Bersama Aman.'
+                  : 'Ruang Chat dan kontrak Escrow sudah aktif. Kontak WhatsApp hanya akan muncul jika talenta memilih membagikannya di dalam chat.'}
               </p>
             </div>
           </div>
@@ -525,7 +670,7 @@ export const EmployerDiscoverPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setPostUnlockName(null)}
-              className="flex-1 min-h-[44px] rounded-xl border border-line bg-surface text-sm font-semibold text-ink"
+              className="flex-1 min-h-[46px] rounded-xl border border-line bg-surface text-sm font-semibold text-ink"
             >
               {isId ? 'Lanjut Cari' : 'Keep Browsing'}
             </button>
@@ -535,9 +680,9 @@ export const EmployerDiscoverPage: React.FC = () => {
                 setPostUnlockName(null);
                 navigate('/employer/chat');
               }}
-              className="flex-1 min-h-[44px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+              className="flex-1 min-h-[46px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
             >
-              {isId ? 'Buka Chat Sekarang' : 'Open Chat Now'}
+              {easyMode ? 'Buka Pesan Sekarang' : isId ? 'Buka Chat Sekarang' : 'Open Chat Now'}
             </button>
           </div>
         </div>

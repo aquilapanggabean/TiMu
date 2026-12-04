@@ -7,8 +7,46 @@ export type DistanceUnit = 'km' | 'mi';
 export type OpportunityType = 'escrow_gig' | 'part_time' | 'full_time';
 export type WorkMode = 'remote' | 'onsite' | 'hybrid';
 export type ApplicationStatus = 'applied' | 'shortlisted' | 'hired' | 'closed';
-export type EscrowStatus = 'pending_funding' | 'funded' | 'deliverable_submitted' | 'released' | 'disputed';
+
+export type OpportunityStatus =
+  | 'pending_payment'
+  | 'open'
+  | 'active'
+  | 'awaiting_approval'
+  | 'completed'
+  | 'disputed'
+  | 'closed';
+
+export type EscrowStatus =
+  | 'pending_funding'
+  | 'funded'
+  | 'deliverable_submitted'
+  | 'revision_requested'
+  | 'released'
+  | 'disputed'
+  | 'refunded';
+
 export type PlanType = 'talent_premium' | 'employer_premium' | 'verification_badge';
+
+export interface RevisionRecord {
+  note: string;
+  requestedAt: string;
+}
+
+export interface DisputeReport {
+  id: string;
+  contractId: string;
+  opportunityId?: string;
+  reportedByRole: 'employer' | 'talent';
+  reason: string;
+  chronology: string;
+  evidenceFileName?: string;
+  evidenceUrl?: string;
+  chatTranscriptAttached: boolean;
+  conversationId?: string;
+  status: 'under_review' | 'resolved';
+  createdAt: string;
+}
 
 export interface UserProfile {
   id: string;
@@ -51,10 +89,12 @@ export interface TalentPublicProfile {
   expPoints: number;
   tierLevel: number;
   firstQuestCompleted: boolean;
+  profileCompletionExpAwarded?: boolean;
   isVerified: boolean;
   isPremium: boolean;
   completedGigsCount: number;
   avatarPalette: string;
+  lastActiveAt?: string;
 }
 
 export interface TalentRevealedIdentity {
@@ -71,6 +111,8 @@ export interface BlindTalentCardData {
   distanceKm?: number;
   timezoneOverlapHours?: number;
   conversationId?: string;
+  matchScore?: number;
+  isRookieSpotlight?: boolean;
 }
 
 export interface EmployerProfile {
@@ -104,8 +146,13 @@ export interface Opportunity {
   budgetMinor: number;
   currency: CurrencyCode;
   deadline: string;
+  quotaTotal: number;
+  quotaFilled: number;
   isPriority: boolean;
-  status: 'open' | 'closed' | 'filled';
+  status: OpportunityStatus;
+  escrowFundedMinor?: number;
+  escrowPaymentRef?: string;
+  escrowPaidAt?: string;
   createdAt: string;
 }
 
@@ -164,6 +211,10 @@ export interface EscrowContract {
   providerPaymentIntentId: string;
   deliverableUrl: string;
   deliverableNote: string;
+  deliverableSubmittedAt?: string;
+  reviewDeadlineAt?: string;
+  revisionNotes?: RevisionRecord[];
+  dispute?: DisputeReport;
   createdAt: string;
   updatedAt: string;
 }

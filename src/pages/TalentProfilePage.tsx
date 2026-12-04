@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Award,
@@ -7,15 +7,25 @@ import {
   LogOut,
   Moon,
   ShieldCheck,
+  Sparkles,
   Sun,
   UserRound,
 } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type { CurrencyCode, WorkspaceMode } from '../types/timu';
-import { formatMoney, getSubscriptionPriceMinor } from '../lib/domain';
+import {
+  CAREER_FIELD_OPTIONS,
+  COLLABORATION_INTEREST_OPTIONS,
+  formatMoney,
+  getSubscriptionPriceMinor,
+  getTierFromExp,
+  PROFILE_COMPLETION_EXP_REWARD,
+  UMKM_PRESET_SKILLS,
+} from '../lib/domain';
 import { DualModeSwitcher } from '../components/DualModeSwitcher';
 import { Modal } from '../components/Modal';
 import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
+import { SkillTagInput } from '../components/SkillTagInput';
 
 export const TalentProfilePage: React.FC = () => {
   const navigate = useNavigate();
@@ -42,22 +52,52 @@ export const TalentProfilePage: React.FC = () => {
   const isId = locale === 'id';
   const [editOpen, setEditOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [fullName, setFullName] = useState(profile?.fullName || 'Aldi Pratama');
-  const [educationDetail, setEducationDetail] = useState(
-    talentProfile?.educationDetail || 'Desain Komunikasi Visual, Bandung'
-  );
-  const [experienceSummary, setExperienceSummary] = useState(
-    talentProfile?.experienceSummary || ''
-  );
-  const [bootcampHistory, setBootcampHistory] = useState(talentProfile?.bootcampHistory || '');
-  const [portfolioUrl, setPortfolioUrl] = useState(talentProfile?.portfolioUrl || '');
-  const [linkedinUrl, setLinkedinUrl] = useState(talentProfile?.linkedinUrl || '');
-  const [city, setCity] = useState(profile?.city || 'Bandung');
-  const [timezone, setTimezone] = useState(profile?.timezone || 'UTC+7');
+
+  const [fullName, setFullName] = useState('');
+  const [educationDetail, setEducationDetail] = useState('');
+  const [experienceSummary, setExperienceSummary] = useState('');
+  const [bootcampHistory, setBootcampHistory] = useState('');
+  const [portfolioUrl, setPortfolioUrl] = useState('');
+  const [linkedinUrl, setLinkedinUrl] = useState('');
+  const [city, setCity] = useState('');
+  const [timezone, setTimezone] = useState('UTC+7');
+  const [careerField, setCareerField] = useState<string>(CAREER_FIELD_OPTIONS[1]);
+  const [topSkills, setTopSkills] = useState<string[]>([]);
+  const [interests, setInterests] = useState<string[]>([]);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Bug Fix: Always hydrate edit modal form fields from the latest workspace state when opened
+  useEffect(() => {
+    if (!editOpen) return;
+    setFullName(profile?.fullName || '');
+    setEducationDetail(talentProfile?.educationDetail || '');
+    setExperienceSummary(talentProfile?.experienceSummary || '');
+    setBootcampHistory(talentProfile?.bootcampHistory || '');
+    setPortfolioUrl(talentProfile?.portfolioUrl || '');
+    setLinkedinUrl(talentProfile?.linkedinUrl || '');
+    setCity(profile?.city || talentProfile?.city || 'Bandung');
+    setTimezone(profile?.timezone || talentProfile?.timezone || 'UTC+7');
+    setCareerField(talentProfile?.careerField || CAREER_FIELD_OPTIONS[1]);
+    setTopSkills(talentProfile?.topSkills || []);
+    setInterests(talentProfile?.interests || []);
+  }, [editOpen, profile, talentProfile]);
+
+  const toggleInterest = (item: string) => {
+    setInterests((prev) =>
+      prev.includes(item)
+        ? prev.filter((i) => i !== item)
+        : prev.length < 6
+        ? [...prev, item]
+        : prev
+    );
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (topSkills.length === 0) {
+      setFeedback({ type: 'error', text: 'Tambahkan minimal 1 keahlian utama.' });
+      return;
+    }
     setBusy(true);
     setFeedback(null);
     const res = await saveTalentProfile({
@@ -69,16 +109,22 @@ export const TalentProfilePage: React.FC = () => {
       linkedinUrl: linkedinUrl.trim(),
       city: city.trim(),
       timezone: timezone.trim(),
+      careerField,
+      topSkills,
+      interests,
     });
     setBusy(false);
     if (res.ok) {
       setEditOpen(false);
       setFeedback({
         type: 'success',
-        text: isId ? 'Profil talenta berhasil diperbarui.' : 'Talent profile updated.',
+        text:
+          res.expAwarded && res.expAwarded > 0
+            ? `Profil berhasil diperbarui! Anda mendapat bonus +${res.expAwarded} EXP karena melengkapi profil.`
+            : 'Profil talenta, bidang karier, dan keahlian berhasil diperbarui.',
       });
     } else {
-      setFeedback({ type: 'error', text: res.error || 'Unable to save profile.' });
+      setFeedback({ type: 'error', text: res.error || 'Gagal menyimpan profil.' });
     }
   };
 
@@ -89,10 +135,10 @@ export const TalentProfilePage: React.FC = () => {
     if (res.ok) {
       setFeedback({
         type: 'success',
-        text: isId ? 'Lencana Verifikasi Talenta aktif.' : 'Talent Verification Badge activated.',
+        text: 'Lencana Verifikasi Talenta aktif.',
       });
     } else {
-      setFeedback({ type: 'error', text: res.error || 'Unable to activate badge.' });
+      setFeedback({ type: 'error', text: res.error || 'Gagal mengaktifkan lencana.' });
     }
   };
 
@@ -109,16 +155,15 @@ export const TalentProfilePage: React.FC = () => {
   if (loading && !profile) return <PageSkeleton />;
   if (error) return <PageErrorState message={error} onRetry={retryLoad} />;
 
+  const expPoints = talentProfile?.expPoints ?? 100;
+  const tier = getTierFromExp(expPoints);
+
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
-        <h1 className="type-h1 text-ink">
-          {isId ? 'Profil, Sertifikat & Pengaturan' : 'Profile, Credentials & Settings'}
-        </h1>
+        <h1 className="type-h1 text-ink">Profil, Keahlian & Sertifikat</h1>
         <p className="mt-1 text-sm text-muted">
-          {isId
-            ? 'Kelola identitas talenta, sertifikat proyek terverifikasi, dan preferensi aplikasi.'
-            : 'Manage your talent identity, verifiable project certificates, and workspace preferences.'}
+          Kelola bidang karier, keahlian khusus (custom), minat kolaborasi UMKM, dan sertifikat proyek.
         </p>
       </div>
 
@@ -137,69 +182,116 @@ export const TalentProfilePage: React.FC = () => {
 
       {/* 1. Identity Header Card + 2. Dual-Mode Switcher */}
       <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
-        <section className="md:col-span-7 flex flex-wrap items-center justify-between gap-4 rounded-[20px] border border-line bg-surface p-5 sm:p-6">
-          <div className="flex items-center gap-4">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-brand ring-2 ring-brand-fresh text-brand-fg">
-              <UserRound className="h-8 w-8" aria-hidden="true" />
-            </div>
-            <div>
-              <h2 className="font-display text-xl font-extrabold text-ink">
-                {profile?.fullName || 'Aldi Pratama'}
-              </h2>
-              <p className="text-xs text-muted">
-                {talentProfile?.educationDetail} · {profile?.city}
-              </p>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-brand px-3 py-0.5 text-xs font-semibold text-brand-fg">
-                  {isId ? 'Talenta' : 'Talent'} · Lv {talentProfile?.tierLevel ?? 0}
-                </span>
-                {talentProfile?.isVerified && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-subtle px-2.5 py-0.5 text-xs font-semibold text-ink">
-                    <ShieldCheck className="h-3.5 w-3.5 text-brand-fresh" aria-hidden="true" />
-                    {isId ? 'Terverifikasi' : 'Verified'}
+        <section className="md:col-span-7 rounded-[20px] border border-line bg-surface p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-brand ring-2 ring-brand-fresh text-brand-fg">
+                <UserRound className="h-8 w-8" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="font-display text-xl font-extrabold text-ink">
+                  {profile?.fullName || 'Aldi Pratama'}
+                </h2>
+                <p className="text-xs text-muted">
+                  {talentProfile?.educationDetail} · {profile?.city}
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-brand px-3 py-0.5 text-xs font-semibold text-brand-fg">
+                    Level {tier.level} · {expPoints} EXP
                   </span>
-                )}
+                  {talentProfile?.isVerified && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-subtle px-2.5 py-0.5 text-xs font-semibold text-ink">
+                      <ShieldCheck className="h-3.5 w-3.5 text-brand-fresh" aria-hidden="true" />
+                      Terverifikasi
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
+
+            <button
+              type="button"
+              data-testid="edit-talent-profile-btn"
+              onClick={() => setEditOpen(true)}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-line-strong bg-canvas px-4 text-xs font-bold text-ink hover:bg-subtle"
+            >
+              <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+              Edit Profil & Keahlian
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setEditOpen(true)}
-            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-line bg-canvas px-4 text-xs font-bold text-ink hover:bg-subtle"
-          >
-            <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-            {isId ? 'Edit Profil' : 'Edit Profile'}
-          </button>
+          {/* Career Field, Custom Skills & Interests summary */}
+          <div className="space-y-3 border-t border-line pt-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-muted">Bidang Karier</span>
+              <span className="rounded-lg bg-subtle px-2.5 py-1 font-bold text-ink">
+                {talentProfile?.careerField}
+              </span>
+            </div>
+
+            <div>
+              <p className="font-semibold text-muted mb-1.5">Keahlian Utama</p>
+              <div className="flex flex-wrap gap-1.5">
+                {(talentProfile?.topSkills || []).map((skill) => (
+                  <span
+                    key={skill}
+                    className="rounded-lg bg-brand px-2.5 py-1 text-xs font-bold text-brand-fg"
+                  >
+                    {skill}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {talentProfile?.interests && talentProfile.interests.length > 0 && (
+              <div>
+                <p className="font-semibold text-muted mb-1.5">Minat Kolaborasi UMKM</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {talentProfile.interests.map((item) => (
+                    <span
+                      key={item}
+                      className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-xs font-semibold text-ink"
+                    >
+                      {item}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {!talentProfile?.profileCompletionExpAwarded && (
+              <div className="flex items-center gap-2 rounded-xl bg-gold-soft px-3 py-2 text-xs font-bold text-gold-soft-fg">
+                <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Lengkapi biodata, portofolio, & minimal 3 keahlian untuk dapat bonus +
+                  {PROFILE_COMPLETION_EXP_REWARD} EXP!
+                </span>
+              </div>
+            )}
+          </div>
         </section>
 
         <section className="md:col-span-5 flex flex-col justify-center rounded-[20px] border border-line bg-surface p-5 sm:p-6 space-y-3">
           <div>
-            <h2 className="font-display text-base font-bold text-ink">
-              {isId ? 'Mode Ruang Kerja' : 'Workspace Mode'}
-            </h2>
+            <h2 className="font-display text-base font-bold text-ink">Mode Ruang Kerja</h2>
             <p className="text-xs text-muted">
-              {isId
-                ? 'Pindah langsung ke ruang kerja UMKM dengan akun yang sama.'
-                : 'Switch directly to Employer (SME) workspace on the same account.'}
+              Pindah langsung ke ruang kerja UMKM dengan akun yang sama.
             </p>
           </div>
           <DualModeSwitcher mode="talent" onChange={handleModeSwitch} />
         </section>
       </div>
 
-      {/* 3. Verifiable Certificates Gallery, Skill Badges & Verification Upgrade */}
+      {/* 3. Verifiable Certificates Gallery */}
       <section className="rounded-[20px] border border-line bg-surface p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="inline-flex items-center gap-2 font-display text-lg font-bold text-ink">
               <Award className="h-5 w-5 text-brand-fresh" aria-hidden="true" />
-              {isId ? 'Galeri Sertifikat Terverifikasi' : 'Verifiable Certificates Gallery'}
+              Galeri Sertifikat Terverifikasi
             </h2>
             <p className="text-xs text-muted">
-              {isId
-                ? 'Setiap proyek Escrow yang selesai otomatis menerbitkan sertifikat publik dengan ID unik.'
-                : 'Every released Escrow project mints a public certificate with a unique verification code.'}
+              Setiap proyek Escrow yang disetujui selesai otomatis menerbitkan sertifikat publik +75 EXP.
             </p>
           </div>
 
@@ -210,7 +302,7 @@ export const TalentProfilePage: React.FC = () => {
               onClick={handleActivateBadge}
               className="min-h-[40px] rounded-xl bg-brand px-4 text-xs font-bold text-brand-fg hover:bg-brand-hover"
             >
-              {isId ? 'Aktifkan Lencana Verifikasi' : 'Get Verification Badge'} (
+              Aktifkan Lencana Verifikasi (
               {formatMoney(getSubscriptionPriceMinor('verification_badge', currency), currency, locale)})
             </button>
           )}
@@ -244,7 +336,7 @@ export const TalentProfilePage: React.FC = () => {
               <div className="mt-4 flex items-center justify-between border-t border-line pt-3 text-xs">
                 <span className="font-mono font-bold text-ink">{cert.verificationCode}</span>
                 <span className="inline-flex items-center gap-1 font-bold text-brand">
-                  {isId ? 'Buka Sertifikat' : 'Open Certificate'}
+                  Buka Sertifikat
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 </span>
               </div>
@@ -253,10 +345,10 @@ export const TalentProfilePage: React.FC = () => {
         </div>
       </section>
 
-      {/* 4. App Preferences & Restrained Sign Out */}
+      {/* 4. App Preferences & Sign Out */}
       <section className="rounded-[20px] border border-line bg-surface divide-y divide-line overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <span className="text-sm font-semibold text-ink">{isId ? 'Bahasa' : 'Language'}</span>
+          <span className="text-sm font-semibold text-ink">Bahasa</span>
           <div className="inline-flex rounded-xl bg-subtle p-1">
             {(['en', 'id'] as const).map((code) => (
               <button
@@ -275,7 +367,7 @@ export const TalentProfilePage: React.FC = () => {
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <label htmlFor="tal-pref-curr" className="text-sm font-semibold text-ink">
-            {isId ? 'Mata Uang Pilihan' : 'Preferred Currency'}
+            Mata Uang Pilihan
           </label>
           <select
             id="tal-pref-curr"
@@ -292,27 +384,27 @@ export const TalentProfilePage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <span className="text-sm font-semibold text-ink">{isId ? 'Tampilan' : 'Appearance'}</span>
+          <span className="text-sm font-semibold text-ink">Tampilan</span>
           <button
             type="button"
             onClick={toggleTheme}
             className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-line bg-canvas px-4 text-xs font-bold text-ink hover:bg-subtle"
           >
             {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            {theme === 'dark' ? (isId ? 'Mode Terang' : 'Light Mode') : isId ? 'Mode Gelap' : 'Dark Mode'}
+            {theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
           </button>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 text-xs text-muted">
           <div className="flex flex-wrap gap-4">
             <Link to="/legal/terms" className="hover:text-ink">
-              {isId ? 'Syarat & Ketentuan' : 'Terms'}
+              Syarat & Ketentuan
             </Link>
             <Link to="/legal/privacy" className="hover:text-ink">
-              {isId ? 'Privasi' : 'Privacy'}
+              Privasi
             </Link>
             <Link to="/legal/escrow-policy" className="hover:text-ink">
-              {isId ? 'Kebijakan Escrow' : 'Escrow Policy'}
+              Kebijakan Escrow
             </Link>
           </div>
           <button
@@ -321,21 +413,22 @@ export const TalentProfilePage: React.FC = () => {
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line px-4 text-xs font-bold text-muted hover:border-line-strong hover:text-ink"
           >
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            {isId ? 'Keluar' : 'Sign Out'}
+            Keluar
           </button>
         </div>
       </section>
 
-      {/* Edit Talent Profile Modal */}
+      {/* Edit Talent Profile Modal (Synced cleanly on open + Custom Skills + 7 Career Fields + Interests) */}
       <Modal
         open={editOpen}
         onClose={() => setEditOpen(false)}
-        title={isId ? 'Edit Profil Talenta' : 'Edit Talent Profile'}
+        variant="drawer"
+        title="Edit Profil, Bidang & Keahlian"
       >
         <form onSubmit={handleSaveProfile} className="space-y-4">
           <div>
             <label htmlFor="tp-name" className="block text-xs font-bold text-ink mb-1.5">
-              {isId ? 'Nama Lengkap' : 'Full Name'}
+              Nama Lengkap
             </label>
             <input
               id="tp-name"
@@ -346,9 +439,61 @@ export const TalentProfilePage: React.FC = () => {
               className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
             />
           </div>
+
+          <div>
+            <label htmlFor="tp-field" className="block text-xs font-bold text-ink mb-1.5">
+              Bidang Karier Utama
+            </label>
+            <select
+              id="tp-field"
+              value={careerField}
+              onChange={(e) => setCareerField(e.target.value)}
+              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
+            >
+              {CAREER_FIELD_OPTIONS.map((f) => (
+                <option key={f} value={f}>
+                  {f}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <SkillTagInput
+            selectedSkills={topSkills}
+            onChange={setTopSkills}
+            maxSkills={6}
+            presets={UMKM_PRESET_SKILLS}
+            label="Keahlian (Pilih Preset atau Ketik Keahlian Khusus)"
+          />
+
+          <div className="space-y-2">
+            <span className="block text-xs font-bold text-ink">
+              Minat Kolaborasi UMKM (Maks. 6)
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {COLLABORATION_INTEREST_OPTIONS.map((item) => {
+                const active = interests.includes(item);
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => toggleInterest(item)}
+                    className={`min-h-[34px] rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+                      active
+                        ? 'border-brand bg-brand text-brand-fg'
+                        : 'border-line bg-canvas text-ink hover:bg-subtle'
+                    }`}
+                  >
+                    {item}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div>
             <label htmlFor="tp-edu" className="block text-xs font-bold text-ink mb-1.5">
-              {isId ? 'Pendidikan / Status Saat Ini' : 'Education / Status'}
+              Pendidikan / Status Saat Ini
             </label>
             <input
               id="tp-edu"
@@ -359,9 +504,10 @@ export const TalentProfilePage: React.FC = () => {
               className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
             />
           </div>
+
           <div>
             <label htmlFor="tp-exp" className="block text-xs font-bold text-ink mb-1.5">
-              {isId ? 'Ringkasan Pengalaman' : 'Experience Summary'}
+              Ringkasan Pengalaman
             </label>
             <textarea
               id="tp-exp"
@@ -371,10 +517,11 @@ export const TalentProfilePage: React.FC = () => {
               className="w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink"
             />
           </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="tp-city" className="block text-xs font-bold text-ink mb-1.5">
-                {isId ? 'Kota' : 'City'}
+                Kota
               </label>
               <input
                 id="tp-city"
@@ -387,7 +534,7 @@ export const TalentProfilePage: React.FC = () => {
             </div>
             <div>
               <label htmlFor="tp-tz" className="block text-xs font-bold text-ink mb-1.5">
-                {isId ? 'Zona Waktu' : 'Timezone'}
+                Zona Waktu
               </label>
               <input
                 id="tp-tz"
@@ -399,9 +546,10 @@ export const TalentProfilePage: React.FC = () => {
               />
             </div>
           </div>
+
           <div>
             <label htmlFor="tp-boot" className="block text-xs font-bold text-ink mb-1.5">
-              {isId ? 'Pelatihan / Bootcamp' : 'Bootcamp / Certifications'}
+              Pelatihan / Bootcamp
             </label>
             <input
               id="tp-boot"
@@ -411,9 +559,10 @@ export const TalentProfilePage: React.FC = () => {
               className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
             />
           </div>
+
           <div>
             <label htmlFor="tp-port" className="block text-xs font-bold text-ink mb-1.5">
-              {isId ? 'Tautan Portofolio' : 'Portfolio URL'}
+              Tautan Portofolio
             </label>
             <input
               id="tp-port"
@@ -423,6 +572,7 @@ export const TalentProfilePage: React.FC = () => {
               className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
             />
           </div>
+
           <div>
             <label htmlFor="tp-li" className="block text-xs font-bold text-ink mb-1.5">
               LinkedIn URL
@@ -435,12 +585,14 @@ export const TalentProfilePage: React.FC = () => {
               className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
             />
           </div>
+
           <button
             type="submit"
             disabled={busy}
+            data-testid="save-talent-profile-btn"
             className="w-full min-h-[48px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
           >
-            {busy ? (isId ? 'Menyimpan...' : 'Saving...') : isId ? 'Simpan Perubahan' : 'Save Changes'}
+            {busy ? 'Menyimpan...' : 'Simpan Perubahan'}
           </button>
         </form>
       </Modal>

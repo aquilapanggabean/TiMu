@@ -162,6 +162,18 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  /* Easy Mode (Mode Sederhana): +20% base typography & generous spacing for senior UMKM users */
+  html.easy-mode {
+    font-size: 19.2px;
+  }
+
+  html.easy-mode button,
+  html.easy-mode input,
+  html.easy-mode select,
+  html.easy-mode textarea {
+    line-height: 1.45;
+  }
+
   h1, h2 {
     font-family: var(--font-display);
     letter-spacing: -0.02em;

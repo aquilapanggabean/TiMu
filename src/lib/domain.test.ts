@@ -6,20 +6,32 @@ import {
   calculateEscrowBreakdown,
   calculateFirstQuestExp,
   calculateTimezoneOverlapHours,
+  canCancelOpportunityWithRefund,
+  canCancelShortlist,
+  canEmployerApproveRelease,
+  canEmployerRequestRevision,
+  canFileDispute,
+  canTalentSubmitDeliverable,
+  CAREER_FIELD_OPTIONS,
+  computeReviewDeadlineIso,
   deductTokenAtomically,
   evaluateFirstQuestSteps,
   formatDistance,
   formatMoney,
+  formatQuotaLabel,
   generateVerificationCode,
   getSubscriptionPriceMinor,
   getTierFromExp,
   getTokenPackPriceMinor,
+  isOpportunityVisibleToTalent,
   isSafeExternalUrl,
   parseMajorToMinor,
+  rankTalentsWithRookieRotation,
   TOKEN_PACKS,
+  UMKM_PRESET_SKILLS,
   validateTopSkills,
 } from './domain';
-import type { FirstQuestDraft, TalentPublicProfile } from '../types/timu';
+import type { BlindTalentCardData, FirstQuestDraft, TalentPublicProfile } from '../types/timu';
 
 test('calculateEscrowBreakdown applies exact 10% platform admin fee and 90% talent payout', () => {
   const idr = calculateEscrowBreakdown(250000);
@@ -28,9 +40,9 @@ test('calculateEscrowBreakdown applies exact 10% platform admin fee and 90% tale
   assert.equal(idr.netTalentMinor, 225000);
   assert.equal(idr.platformFeeMinor + idr.netTalentMinor, idr.grossAmountMinor);
 
-  const usd = calculateEscrowBreakdown(15000); // $150.00
-  assert.equal(usd.platformFeeMinor, 1500); // $15.00
-  assert.equal(usd.netTalentMinor, 13500); // $135.00
+  const usd = calculateEscrowBreakdown(15000);
+  assert.equal(usd.platformFeeMinor, 1500);
+  assert.equal(usd.netTalentMinor, 13500);
 
   const odd = calculateEscrowBreakdown(999);
   assert.equal(odd.platformFeeMinor + odd.netTalentMinor, 999);
@@ -68,14 +80,14 @@ test('First Quest awards 100 EXP across 6 steps and promotes to Rookie Lv 1', ()
     countryCode: 'ID',
     timezone: 'UTC+7',
     workModes: ['remote', 'onsite'],
-    category: 'University Student',
-    educationDetail: 'Informatics Engineering, Year 3',
+    category: 'Mahasiswa',
+    educationDetail: 'Teknik Informatika, Semester 5',
     hasNoFormalExperience: true,
     experienceSummary: '',
     bootcampHistory: 'UI/UX Design Cohort 2025',
-    interests: ['Brand Design', 'SME Digitalization'],
-    careerField: 'UI/UX & Product Design',
-    topSkills: ['Figma Prototyping', 'Brand Identity', 'Social Media Content'],
+    interests: ['UMKM Kuliner', 'Konten Harian'],
+    careerField: 'Art, Desain & Kreatif',
+    topSkills: ['Desain Feed IG/Canva', 'Copywriting', 'Custom Skill Saya'],
     portfolioUrl: 'https://portfolio.example.com/nadia',
   };
 
@@ -86,10 +98,117 @@ test('First Quest awards 100 EXP across 6 steps and promotes to Rookie Lv 1', ()
   assert.equal(getTierFromExp(exp).level, 1);
   assert.equal(getTierFromExp(exp).labelEn, 'Rookie Lv 1');
 
-  // Verify exact 3/3 skill enforcement
   assert.equal(validateTopSkills(['Figma', 'Copywriting']).valid, false);
   assert.equal(validateTopSkills(['Figma', 'Copywriting', 'React', 'SQL']).valid, false);
-  assert.equal(validateTopSkills(['Figma', 'Copywriting', 'React']).valid, true);
+  assert.equal(validateTopSkills(['Figma', 'Copywriting', 'Custom Skill']).valid, true);
+});
+
+test('Pre-Funded Escrow & Pre-Publish state machine guards prevent invalid transitions', () => {
+  // Pre-publish lock: pending_payment is NOT visible to talent
+  assert.equal(isOpportunityVisibleToTalent('pending_payment'), false);
+  assert.equal(isOpportunityVisibleToTalent('open'), true);
+  assert.equal(isOpportunityVisibleToTalent('active'), false);
+  assert.equal(isOpportunityVisibleToTalent('disputed'), false);
+
+  // Cancel & Refund allowed ONLY on pending_payment or open with 0 hired
+  assert.equal(canCancelOpportunityWithRefund({ status: 'pending_payment', quotaFilled: 0 }), true);
+  assert.equal(canCancelOpportunityWithRefund({ status: 'open', quotaFilled: 0 }), true);
+  assert.equal(canCancelOpportunityWithRefund({ status: 'open', quotaFilled: 1 }), false);
+  assert.equal(canCancelOpportunityWithRefund({ status: 'active', quotaFilled: 1 }), false);
+
+  // Shortlist cancel allowed only when shortlisted and no active contract
+  assert.equal(canCancelShortlist('shortlisted', false), true);
+  assert.equal(canCancelShortlist('shortlisted', true), false);
+  assert.equal(canCancelShortlist('hired', false), false);
+
+  // Talent cannot submit deliverable until funds are locked in Escrow (funded or revision_requested)
+  assert.equal(canTalentSubmitDeliverable('pending_funding'), false);
+  assert.equal(canTalentSubmitDeliverable('funded'), true);
+  assert.equal(canTalentSubmitDeliverable('revision_requested'), true);
+  assert.equal(canTalentSubmitDeliverable('deliverable_submitted'), false);
+  assert.equal(canTalentSubmitDeliverable('disputed'), false);
+  assert.equal(canTalentSubmitDeliverable('released'), false);
+
+  // Employer approval & revision require deliverable_submitted
+  assert.equal(canEmployerApproveRelease('funded'), false);
+  assert.equal(canEmployerApproveRelease('deliverable_submitted'), true);
+  assert.equal(canEmployerApproveRelease('disputed'), false);
+  assert.equal(canEmployerRequestRevision('deliverable_submitted'), true);
+  assert.equal(canEmployerRequestRevision('funded'), false);
+
+  // Two-way dispute available during active/submitted/revision
+  assert.equal(canFileDispute('funded'), true);
+  assert.equal(canFileDispute('deliverable_submitted'), true);
+  assert.equal(canFileDispute('revision_requested'), true);
+  assert.equal(canFileDispute('released'), false);
+  assert.equal(canFileDispute('disputed'), false);
+});
+
+test('Review deadline adds 72 hours (3x24h) and quota labels format individual vs team', () => {
+  const start = '2026-12-01T10:00:00.000Z';
+  const deadline = computeReviewDeadlineIso(start);
+  assert.equal(deadline, '2026-12-04T10:00:00.000Z');
+
+  assert.equal(formatQuotaLabel(1, 0, true, false), 'Butuh 1 Orang (Individu)');
+  assert.equal(formatQuotaLabel(1, 0, true, true), 'Butuh 1 Orang (Sendiri)');
+  assert.equal(formatQuotaLabel(3, 1, true, false), 'Butuh 3 Orang (Tim) · Terisi 1/3');
+});
+
+test('Weighted talent ranking prioritizes score while rotating a Rookie into early position #2', () => {
+  const makeCard = (
+    userId: string,
+    tierLevel: number,
+    expPoints: number,
+    completedGigsCount: number,
+    careerField: string
+  ): BlindTalentCardData => ({
+    talent: {
+      userId,
+      candidateCode: `TM-${userId}`,
+      category: 'Mahasiswa',
+      educationDetail: 'Universitas',
+      experienceSummary: 'Pengalaman proyek UMKM',
+      hasNoFormalExperience: false,
+      careerField,
+      interests: ['UMKM Kuliner'],
+      topSkills: ['Desain Feed IG/Canva', 'Copywriting', 'Foto Produk'],
+      workModes: ['remote'],
+      bootcampHistory: '',
+      portfolioUrl: '',
+      linkedinUrl: '',
+      city: 'Bandung',
+      countryCode: 'ID',
+      lat: -6.9,
+      lng: 107.6,
+      timezone: 'UTC+7',
+      expPoints,
+      tierLevel,
+      firstQuestCompleted: true,
+      isVerified: true,
+      isPremium: false,
+      completedGigsCount,
+      avatarPalette: '#3B4D0C',
+    },
+    isUnlocked: false,
+  });
+
+  const ranked = rankTalentsWithRookieRotation(
+    [
+      makeCard('pro_a', 3, 600, 5, 'Art, Desain & Kreatif'),
+      makeCard('pro_b', 2, 340, 4, 'Art, Desain & Kreatif'),
+      makeCard('rookie_c', 1, 110, 0, 'Art, Desain & Kreatif'),
+    ],
+    { preferredField: 'Art, Desain & Kreatif' }
+  );
+
+  assert.equal(ranked.length, 3);
+  assert.equal(ranked[0].talent.userId, 'pro_a');
+  // Rookie spotlight rotated fairly into position #2 (index 1)
+  assert.equal(ranked[1].talent.userId, 'rookie_c');
+  assert.equal(ranked[1].isRookieSpotlight, true);
+  assert.equal(ranked[2].talent.userId, 'pro_b');
+  assert.ok(CAREER_FIELD_OPTIONS.includes('Hospitality & F&B'));
+  assert.ok(UMKM_PRESET_SKILLS.includes('Barista/Waitstaff Event'));
 });
 
 test('buildBlindTalentCard strictly strips identity and private phone when locked', () => {
@@ -100,9 +219,9 @@ test('buildBlindTalentCard strictly strips identity and private phone when locke
     educationDetail: 'Fullstack Web Bootcamp',
     experienceSummary: 'Built 2 SME storefronts',
     hasNoFormalExperience: false,
-    careerField: 'Web & App Development',
-    interests: ['Frontend'],
-    topSkills: ['React', 'Tailwind CSS', 'TypeScript'],
+    careerField: 'IT & Digital',
+    interests: ['Toko Online / Marketplace'],
+    topSkills: ['Pembuatan Website UMKM', 'Admin Marketplace', 'Copywriting'],
     workModes: ['remote'],
     bootcampHistory: 'Hacktiv8 Web Dev',
     portfolioUrl: 'https://anon-portfolio.timu.app/tm-4082',
@@ -153,7 +272,6 @@ test('buildBlindTalentCard strictly strips identity and private phone when locke
 
   assert.equal(unlocked.isUnlocked, true);
   assert.equal(unlocked.revealedIdentity?.fullName, 'Secret Real Name');
-  // Phone private must NEVER leak even on unlock (opt-in via chat only!)
   assert.equal(JSON.stringify(unlocked).includes('+628111111111'), false);
 });
 

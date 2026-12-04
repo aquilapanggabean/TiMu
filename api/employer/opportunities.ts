@@ -16,6 +16,7 @@ const createOpportunitySchema = z.object({
   budgetMinor: z.number().int().positive(),
   currency: z.enum(['USD', 'IDR', 'EUR', 'GBP', 'SGD']),
   deadline: z.string().trim().min(4).max(40),
+  quotaTotal: z.number().int().min(1).max(20).optional().default(1),
 });
 
 export default function handler(req: VercelRequest, res: VercelResponse) {
@@ -27,9 +28,6 @@ export default function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid opportunity details.' });
   }
 
-  const deduction = deductTokenAtomically(ws.employerProfile.tokenBalance, 1);
-  if (!deduction.ok) return res.status(402).json({ error: deduction.error });
-
   const oppId = randomId('opp');
   const nowIso = new Date().toISOString();
   const opp: Opportunity = {
@@ -38,23 +36,16 @@ export default function handler(req: VercelRequest, res: VercelResponse) {
     businessName: ws.employerProfile.businessName,
     employerVerified: ws.employerProfile.isVerified,
     ...parsed.data,
+    quotaTotal: parsed.data.quotaTotal ?? 1,
+    quotaFilled: 0,
     lat: ws.profile.lat,
     lng: ws.profile.lng,
     isPriority: ws.employerProfile.isPremium,
-    status: 'open',
+    status: 'pending_payment',
     createdAt: nowIso,
   };
 
-  ws.employerProfile.tokenBalance = deduction.nextBalance;
   ws.opportunities.unshift(opp);
-  ws.tokenLedger.unshift({
-    id: randomId('tl'),
-    employerId: ws.profile.id,
-    delta: -1,
-    reason: `Publish: ${opp.title.slice(0, 48)}`,
-    referenceId: oppId,
-    createdAt: nowIso,
-  });
 
   return res.status(201).json({
     opportunity: opp,

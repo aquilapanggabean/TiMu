@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   Lock,
   Phone,
+  RefreshCcw,
   Send,
+  ShieldAlert,
   ShieldCheck,
   Upload,
   UserRound,
@@ -14,7 +17,15 @@ import { useWorkspace } from '../context/WorkspaceContext';
 import { EscrowBreakdownBox } from '../components/EscrowBreakdownBox';
 import { Modal } from '../components/Modal';
 import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
-import { formatMoney, parseMajorToMinor } from '../lib/domain';
+import { EscrowStatusBadge } from '../components/StatusBadge';
+import { DisputeReportModal } from '../components/DisputeReportModal';
+import {
+  canEmployerApproveRelease,
+  canFileDispute,
+  canTalentSubmitDeliverable,
+  formatMoney,
+  parseMajorToMinor,
+} from '../lib/domain';
 
 interface ChatPageProps {
   role: 'talent' | 'employer';
@@ -39,6 +50,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
   const {
     locale,
     currency,
+    easyMode,
     loading,
     error,
     retryLoad,
@@ -46,10 +58,13 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
     conversations,
     messagesByConversation,
     contracts,
+    certificates,
     sendMessage,
     joinConversationSocket,
     fundContract,
     submitDeliverable,
+    requestRevision,
+    reportDispute,
     releaseContract,
   } = useWorkspace();
 
@@ -59,7 +74,13 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
   const [sending, setSending] = useState(false);
 
   const [hireModalOpen, setHireModalOpen] = useState(false);
+  const [hireConfirmChecked, setHireConfirmChecked] = useState(false);
   const [deliverableModalOpen, setDeliverableModalOpen] = useState(false);
+  const [releaseConfirmOpen, setReleaseConfirmOpen] = useState(false);
+  const [revisionOpen, setRevisionOpen] = useState(false);
+  const [revisionNote, setRevisionNote] = useState('');
+  const [disputeOpen, setDisputeOpen] = useState(false);
+
   const [hireTitle, setHireTitle] = useState('Desain menu kafe');
   const [hireScope, setHireScope] = useState('File siap cetak PDF dan versi digital QR table tent.');
   const [hireBudgetMajor, setHireBudgetMajor] = useState(currency === 'IDR' ? '250000' : '40');
@@ -77,7 +98,6 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
     return conversations.filter((c) => c.talentId === profile.id);
   }, [conversations, profile, role]);
 
-  // Auto-select first conversation on desktop split-pane
   useEffect(() => {
     if (!selectedConvId && roleConversations.length > 0 && typeof window !== 'undefined' && window.innerWidth >= 1024) {
       setSelectedConvId(roleConversations[0].id);
@@ -88,6 +108,11 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
   const activeMessages = activeConv ? messagesByConversation[activeConv.id] || [] : [];
   const activeContract = activeConv?.contractId
     ? contracts.find((c) => c.id === activeConv.contractId)
+    : undefined;
+
+  // Bug Fix: Dynamically look up the actual certificate minted for activeContract.id
+  const activeCertificate = activeContract
+    ? certificates.find((c) => c.contractId === activeContract.id)
     : undefined;
 
   useEffect(() => {
@@ -118,9 +143,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
     setSending(true);
     await sendMessage(
       activeConv.id,
-      isId
-        ? 'Saya membagikan kontak WhatsApp untuk koordinasi proyek.'
-        : 'Sharing my WhatsApp contact for project coordination.',
+      'Saya membagikan kontak WhatsApp untuk koordinasi proyek.',
       { shareContactOptIn: true, contactChannel: 'whatsapp' }
     );
     setSending(false);
@@ -128,7 +151,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
 
   const handleFundEscrow = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeConv) return;
+    if (!activeConv || !hireConfirmChecked) return;
     const grossMinor = parseMajorToMinor(hireBudgetMajor, currency);
     if (!hireTitle.trim() || grossMinor <= 0) return;
 
@@ -144,71 +167,95 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
     setActionBusy(false);
     if (res.ok) {
       setHireModalOpen(false);
+      setHireConfirmChecked(false);
       setFeedback({
         type: 'success',
-        text: isId ? 'Dana proyek berhasil dikunci di Escrow.' : 'Project funds locked in Escrow.',
+        text: easyMode
+          ? 'Dana berhasil dikunci di Rekening Bersama Aman. Pekerjaan kini berstatus Aktif.'
+          : 'Dana proyek berhasil dikunci di Escrow. Proyek kini berstatus Aktif.',
       });
     } else {
-      setFeedback({ type: 'error', text: res.error || 'Unable to fund Escrow.' });
+      setFeedback({ type: 'error', text: res.error || 'Gagal membuka Escrow.' });
     }
   };
 
   const handleSubmitDeliverable = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeContract) return;
+    if (deliverableNote.trim().length < 5) {
+      setFeedback({ type: 'error', text: 'Mohon isi catatan hasil kerja minimal 5 karakter.' });
+      return;
+    }
     setActionBusy(true);
     const res = await submitDeliverable(activeContract.id, deliverableUrl.trim(), deliverableNote.trim());
     setActionBusy(false);
     if (res.ok) {
       setDeliverableModalOpen(false);
+      setDeliverableNote('');
       setFeedback({
         type: 'success',
-        text: isId ? 'Hasil kerja terkirim untuk ditinjau UMKM.' : 'Deliverable submitted for employer review.',
+        text: 'Hasil kerja terkirim! UMKM memiliki batas 3x24 jam untuk memeriksa dan menyetujui.',
       });
     } else {
-      setFeedback({ type: 'error', text: res.error || 'Unable to submit deliverable.' });
+      setFeedback({ type: 'error', text: res.error || 'Gagal mengirim hasil kerja.' });
     }
   };
 
-  const handleReleaseFunds = async () => {
+  const handleConfirmReleaseFunds = async () => {
     if (!activeContract) return;
     setActionBusy(true);
     const res = await releaseContract(activeContract.id);
     setActionBusy(false);
+    setReleaseConfirmOpen(false);
     if (res.ok) {
       setFeedback({
         type: 'success',
-        text: isId
-          ? `Escrow dicairkan! Sertifikat ${res.certificate?.verificationCode ?? ''} otomatis terbit.`
-          : `Escrow released! Certificate ${res.certificate?.verificationCode ?? ''} issued.`,
+        text: `Proyek selesai! Dana Escrow cair (+75 EXP) & Sertifikat ${res.certificate?.verificationCode ?? ''} otomatis terbit.`,
       });
     } else {
-      setFeedback({ type: 'error', text: res.error || 'Unable to release Escrow.' });
+      setFeedback({ type: 'error', text: res.error || 'Gagal mencairkan Escrow.' });
+    }
+  };
+
+  const handleSubmitRevision = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeContract || revisionNote.trim().length < 5) return;
+    setActionBusy(true);
+    const res = await requestRevision(activeContract.id, revisionNote.trim());
+    setActionBusy(false);
+    if (res.ok) {
+      setRevisionOpen(false);
+      setRevisionNote('');
+      setFeedback({
+        type: 'success',
+        text: 'Permintaan revisi terkirim ke talenta. Dana tetap ditahan aman di Escrow.',
+      });
+    } else {
+      setFeedback({ type: 'error', text: res.error || 'Gagal mengirim revisi.' });
     }
   };
 
   if (loading && conversations.length === 0) return <PageSkeleton />;
   if (error) return <PageErrorState message={error} onRetry={retryLoad} />;
 
-  // Employer Locked Empty State
+  const escrowWord = easyMode ? 'Rekening Bersama Aman' : 'Escrow';
+
   if (role === 'employer' && roleConversations.length === 0) {
     return (
       <div className="mx-auto my-8 max-w-md rounded-[20px] border border-line bg-surface px-8 py-12 text-center space-y-4">
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-subtle text-brand">
           <Lock className="h-7 w-7" strokeWidth={1.85} aria-hidden="true" />
         </div>
-        <h1 className="type-h2 text-ink">{isId ? 'Chat terkunci' : 'Chat is locked'}</h1>
+        <h1 className="type-h2 text-ink">Pesan belum terbuka</h1>
         <p className="text-sm leading-relaxed text-muted">
-          {isId
-            ? 'Gunakan 1 Token pada profil talenta untuk membuka ruang Chat langsung dan fitur Hire ber-Escrow.'
-            : 'Spend 1 Token on a talent profile to unlock real-time Chat and Escrow hiring.'}
+          Pilih pekerja terlebih dahulu untuk membuka ruang pesan aman dan fitur {escrowWord}.
         </p>
         <button
           type="button"
           onClick={() => navigate('/employer/discover')}
-          className="min-h-[44px] rounded-xl bg-gold px-6 text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+          className="min-h-[46px] rounded-xl bg-gold px-6 text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
         >
-          {isId ? 'Cari Talenta Tanpa Bias' : 'Browse Blind Talent'}
+          {easyMode ? 'Cari Pekerja Sekarang' : 'Cari Talenta Tanpa Bias'}
         </button>
       </div>
     );
@@ -216,25 +263,36 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
 
   const quickReplies =
     role === 'talent'
-      ? isId
-        ? ['Saya siap mulai hari ini', 'Boleh lihat referensi desainnya?']
-        : ['I can start today', 'Could you share reference files?']
-      : isId
-      ? ['Boleh kirim estimasi waktunya?', 'Mari kita kunci dana di Escrow']
-      : ['What is your estimated timeline?', 'Let us fund Escrow to start'];
+      ? ['Saya siap mulai hari ini', 'Boleh lihat referensi desainnya?']
+      : ['Boleh kirim estimasi waktunya?', `Mari kita kunci dana di ${escrowWord}`];
 
   return (
     <div className="space-y-4">
       <div className="flex items-baseline justify-between">
         <div>
-          <h1 className="type-h1 text-ink">{isId ? 'Chat & Ruang Escrow' : 'Chat & Escrow Room'}</h1>
+          <h1 className="type-h1 text-ink">
+            {easyMode ? 'Pesan & Rekening Bersama Aman' : 'Chat & Ruang Escrow TiMu'}
+          </h1>
           <p className="text-sm text-muted tabular-nums">
-            {roleConversations.length} {isId ? 'percakapan aktif' : 'active conversations'}
+            {roleConversations.length} percakapan aktif
           </p>
         </div>
       </div>
 
-      {/* Desktop Split-Pane (4 / 8 cols) & Mobile List-to-Thread */}
+      {/* Prominent Legal Proof & Escrow Protection Banner (Top of Chat) */}
+      <div
+        data-testid="chat-protection-banner"
+        className="flex items-start gap-3 rounded-2xl border border-brand/35 bg-subtle px-4 py-3.5 text-xs sm:text-sm font-bold text-ink"
+      >
+        <ShieldCheck className="h-5 w-5 shrink-0 text-brand mt-0.5" aria-hidden="true" />
+        <p>
+          {easyMode
+            ? 'Transaksi & kesepakatan di dalam pesan TiMu dilindungi Rekening Bersama Aman dan tercatat sebagai bukti resmi.'
+            : 'Transaksi & kesepakatan di dalam chat TiMu dilindungi Escrow dan tercatat sebagai bukti resmi.'}
+        </p>
+      </div>
+
+      {/* Desktop Split-Pane & Mobile List-to-Thread */}
       <div className="grid min-h-[580px] grid-cols-1 overflow-hidden rounded-[20px] border border-line bg-surface lg:grid-cols-12">
         {/* Conversation List Pane */}
         <aside
@@ -243,7 +301,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
           }`}
         >
           <div className="border-b border-line px-4 py-3.5 text-xs font-bold text-muted">
-            {isId ? 'Daftar Percakapan' : 'Conversations'}
+            Daftar Percakapan
           </div>
           <div className="divide-y divide-line flex-1 overflow-y-auto">
             {roleConversations.map((conv, idx) => {
@@ -274,10 +332,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
                         {conv.lastMessagePreview}
                       </p>
                       {hasUnread && (
-                        <span
-                          aria-label={isId ? 'Belum dibaca' : 'Unread'}
-                          className="h-2 w-2 shrink-0 rounded-full bg-gold"
-                        />
+                        <span aria-label="Belum dibaca" className="h-2 w-2 shrink-0 rounded-full bg-gold" />
                       )}
                     </div>
                   </div>
@@ -289,9 +344,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
 
         {/* Active Thread Pane */}
         <section
-          className={`flex flex-col lg:col-span-8 ${
-            activeConv ? 'flex' : 'hidden lg:flex'
-          }`}
+          className={`flex flex-col lg:col-span-8 ${activeConv ? 'flex' : 'hidden lg:flex'}`}
         >
           {activeConv ? (
             <>
@@ -301,7 +354,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
                   <button
                     type="button"
                     onClick={() => setSelectedConvId(null)}
-                    aria-label={isId ? 'Kembali ke daftar percakapan' : 'Back to conversations'}
+                    aria-label="Kembali ke daftar percakapan"
                     className="lg:hidden flex h-10 w-10 items-center justify-center rounded-xl border border-line text-ink hover:bg-subtle"
                   >
                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -310,13 +363,13 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
                     <h2 className="truncate font-display text-base font-bold text-ink">
                       {role === 'employer' ? activeConv.talentName : activeConv.businessName}
                     </h2>
-                    <p className="text-xs text-muted">
-                      {activeContract
-                        ? `${activeContract.title} · ${activeContract.escrowStatus}`
-                        : isId
-                        ? 'Ruang Chat Terverifikasi'
-                        : 'Verified Chat Room'}
-                    </p>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                      {activeContract ? (
+                        <EscrowStatusBadge status={activeContract.escrowStatus} easyMode={easyMode} />
+                      ) : (
+                        <span className="text-xs text-muted">Ruang Chat Terverifikasi</span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -328,12 +381,12 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
                     className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line bg-canvas px-3 text-xs font-bold text-ink hover:bg-subtle whitespace-nowrap"
                   >
                     <Phone className="h-3.5 w-3.5 text-brand-fresh" aria-hidden="true" />
-                    {isId ? 'Bagikan WhatsApp' : 'Share WhatsApp'}
+                    Bagikan WhatsApp
                   </button>
                 )}
               </div>
 
-              {/* Pinned Escrow Contract Bar */}
+              {/* Pinned Role Quick Action & Escrow Contract Bar */}
               <div className="border-b border-line bg-subtle px-4 py-3">
                 {activeContract ? (
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -343,72 +396,98 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
                         {activeContract.title}
                       </p>
                       <p className="text-xs text-muted tabular-nums">
-                        {formatMoney(activeContract.grossAmountMinor, activeContract.currency, locale)} ·{' '}
-                        {activeContract.escrowStatus}
+                        {formatMoney(activeContract.grossAmountMinor, activeContract.currency, locale)}
                       </p>
                     </div>
 
-                    {role === 'talent' && activeContract.escrowStatus === 'funded' && (
-                      <button
-                        type="button"
-                        onClick={() => setDeliverableModalOpen(true)}
-                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-gold px-4 text-xs font-extrabold text-gold-fg hover:bg-gold-hover"
-                      >
-                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                        {isId ? 'Kirim Hasil Kerja' : 'Submit Deliverable'}
-                      </button>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {/* Talent quick action: Kirim Hasil Kerja (guarded by Pre-Funded lock) */}
+                      {role === 'talent' && canTalentSubmitDeliverable(activeContract.escrowStatus) && (
+                        <button
+                          type="button"
+                          data-testid="chat-submit-deliverable-btn"
+                          onClick={() => setDeliverableModalOpen(true)}
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-gold px-4 text-xs font-extrabold text-gold-fg hover:bg-gold-hover"
+                        >
+                          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                          {activeContract.escrowStatus === 'revision_requested'
+                            ? 'Kirim Hasil Revisi'
+                            : 'Kirim Hasil Kerja'}
+                        </button>
+                      )}
 
-                    {role === 'employer' && activeContract.escrowStatus !== 'released' && (
-                      <button
-                        type="button"
-                        disabled={actionBusy}
-                        onClick={handleReleaseFunds}
-                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-gold px-4 text-xs font-extrabold text-gold-fg hover:bg-gold-hover"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        {isId ? 'Setujui & Cairkan Escrow' : 'Approve & Release Escrow'}
-                      </button>
-                    )}
+                      {/* Employer quick actions when deliverable submitted: Proyek Selesai + Minta Revisi */}
+                      {role === 'employer' && canEmployerApproveRelease(activeContract.escrowStatus) && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={actionBusy}
+                            onClick={() => setReleaseConfirmOpen(true)}
+                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 text-xs font-extrabold text-white hover:bg-emerald-800"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            {easyMode ? 'Pekerjaan Selesai' : 'Proyek Selesai'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={actionBusy}
+                            onClick={() => {
+                              setRevisionNote('');
+                              setRevisionOpen(true);
+                            }}
+                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-ink hover:bg-canvas"
+                          >
+                            <RefreshCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                            Revisi
+                          </button>
+                        </>
+                      )}
 
-                    {activeContract.escrowStatus === 'released' && (
-                      <Link
-                        to="/verify/TIMU-2026-A84K2P"
-                        className="inline-flex min-h-[38px] items-center rounded-xl bg-brand px-3.5 text-xs font-bold text-brand-fg"
-                      >
-                        {isId ? 'Lihat Sertifikat' : 'View Certificate'}
-                      </Link>
-                    )}
+                      {/* Two-Way Dispute quick action */}
+                      {canFileDispute(activeContract.escrowStatus) && (
+                        <button
+                          type="button"
+                          onClick={() => setDisputeOpen(true)}
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-50 px-3 text-xs font-bold text-rose-800 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-200"
+                        >
+                          <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                          Laporkan
+                        </button>
+                      )}
+
+                      {/* Dynamic Certificate Link (Bug Fixed) */}
+                      {activeContract.escrowStatus === 'released' && activeCertificate && (
+                        <Link
+                          to={`/verify/${activeCertificate.verificationCode}`}
+                          className="inline-flex min-h-[38px] items-center rounded-xl bg-brand px-3.5 text-xs font-bold text-brand-fg"
+                        >
+                          Lihat Sertifikat ({activeCertificate.verificationCode})
+                        </Link>
+                      )}
+                    </div>
                   </div>
                 ) : role === 'employer' ? (
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="text-xs text-muted">
-                      {isId
-                        ? 'Mulai proyek dengan perlindungan Escrow pihak ketiga (biaya admin 10%).'
-                        : 'Start working with third-party Escrow protection (10% admin fee).'}
+                      Sepakati ruang lingkup di chat lalu buka {escrowWord} agar dana aman (biaya admin 10%).
                     </p>
                     <button
                       type="button"
-                      onClick={() => setHireModalOpen(true)}
-                      className="min-h-[40px] rounded-xl bg-gold px-4 text-xs font-extrabold text-gold-fg hover:bg-gold-hover"
+                      data-testid="chat-open-escrow-btn"
+                      onClick={() => {
+                        setHireConfirmChecked(false);
+                        setHireModalOpen(true);
+                      }}
+                      className="min-h-[42px] rounded-xl bg-gold px-4 text-xs font-extrabold text-gold-fg hover:bg-gold-hover whitespace-nowrap"
                     >
-                      {isId ? 'Hire & Kunci Escrow' : 'Hire & Fund Escrow'}
+                      {easyMode ? 'Buka Rekening Bersama' : 'Buka Escrow'}
                     </button>
                   </div>
                 ) : (
-                  <p className="text-xs text-muted">
-                    {isId
-                      ? 'Seluruh kesepakatan dan pembayaran proyek dilindungi sistem Escrow TIMU.'
-                      : 'All project agreements and payments are protected inside TIMU Escrow.'}
+                  <p className="text-xs font-medium text-muted">
+                    Tunggu UMKM membuka {escrowWord} sebelum memulai pengerjaan agar pembayaran Anda terjamin.
                   </p>
                 )}
-              </div>
-
-              {/* Subtle Privacy Notice Strip */}
-              <div className="border-b border-line bg-gold-soft/70 px-4 py-2 text-xs text-gold-soft-fg">
-                {isId
-                  ? 'Kontak pribadi tetap terlindungi. Bagikan WhatsApp hanya jika Anda menyetujuinya.'
-                  : 'Private contact stays hidden unless the talent explicitly opts in to share WhatsApp.'}
               </div>
 
               {feedback && (
@@ -427,7 +506,17 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
               {/* Messages Stream */}
               <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
                 {activeMessages.map((msg) => {
+                  const isSystem = msg.senderId === 'system';
                   const isMine = msg.senderId === profile?.id;
+                  if (isSystem) {
+                    return (
+                      <div key={msg.id} className="flex justify-center">
+                        <div className="max-w-[90%] rounded-xl border border-line bg-canvas px-3.5 py-2 text-center text-xs font-semibold text-muted">
+                          {msg.body}
+                        </div>
+                      </div>
+                    );
+                  }
                   return (
                     <div key={msg.id} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
                       <div
@@ -478,14 +567,14 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
                     type="text"
                     value={draftMsg}
                     onChange={(e) => setDraftMsg(e.target.value)}
-                    placeholder={isId ? 'Tulis pesan...' : 'Write a message...'}
-                    aria-label={isId ? 'Tulis pesan' : 'Write a message'}
+                    placeholder="Tulis pesan..."
+                    aria-label="Tulis pesan"
                     className="min-h-[44px] flex-1 rounded-xl border border-line-strong bg-canvas px-4 text-sm text-ink placeholder:text-muted/80"
                   />
                   <button
                     type="submit"
                     disabled={sending || !draftMsg.trim()}
-                    aria-label={isId ? 'Kirim pesan' : 'Send message'}
+                    aria-label="Kirim pesan"
                     className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gold text-gold-fg hover:bg-gold-hover"
                   >
                     <Send className="h-4 w-4" aria-hidden="true" />
@@ -495,30 +584,29 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
             </>
           ) : (
             <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted">
-              {isId
-                ? 'Pilih percakapan di sebelah kiri untuk membuka ruang Chat & Escrow.'
-                : 'Select a conversation on the left to open Chat and Escrow controls.'}
+              Pilih percakapan di sebelah kiri untuk membuka ruang Chat & {escrowWord}.
             </div>
           )}
         </section>
       </div>
 
-      {/* Hire & Fund Escrow Drawer */}
+      {/* Hire & Buka Escrow Drawer with Mandatory Double-Confirmation Checkbox */}
       <Modal
         open={hireModalOpen}
         onClose={() => setHireModalOpen(false)}
         variant="drawer"
-        title={isId ? 'Hire & Kunci Dana Escrow' : 'Hire & Fund Escrow'}
-        description={
-          isId
-            ? 'Dana ditahan aman oleh Escrow pihak ketiga hingga hasil kerja disetujui.'
-            : 'Funds are safely held by third-party Escrow until deliverables are approved.'
-        }
+        title={`Buka ${escrowWord} dari Chat`}
+        description="Periksa ringkasan proyek dan centang konfirmasi ulang sebelum dana dikunci."
       >
         <form onSubmit={handleFundEscrow} className="space-y-4">
+          {activeConv && (
+            <div className="rounded-xl bg-subtle px-3.5 py-2.5 text-xs font-semibold text-ink">
+              Nama Talenta: <strong>{activeConv.talentName}</strong>
+            </div>
+          )}
           <div>
             <label htmlFor="hire-title" className="block text-xs font-bold text-ink mb-1.5">
-              {isId ? 'Judul Proyek' : 'Project Title'}
+              Judul Proyek
             </label>
             <input
               id="hire-title"
@@ -531,7 +619,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
           </div>
           <div>
             <label htmlFor="hire-scope" className="block text-xs font-bold text-ink mb-1.5">
-              {isId ? 'Ruang Lingkup Hasil Kerja' : 'Deliverable Scope'}
+              Ruang Lingkup Hasil Kerja
             </label>
             <textarea
               id="hire-scope"
@@ -544,7 +632,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
           </div>
           <div>
             <label htmlFor="hire-budget" className="block text-xs font-bold text-ink mb-1.5">
-              {isId ? `Anggaran Proyek (${currency})` : `Gross Project Budget (${currency})`}
+              Nominal Dana Proyek ({currency})
             </label>
             <input
               id="hire-budget"
@@ -560,18 +648,25 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
             grossAmountMinor={parseMajorToMinor(hireBudgetMajor, currency)}
             currency={currency}
           />
+          <label className="flex items-start gap-3 rounded-xl border border-brand/40 bg-canvas p-3.5 text-xs font-semibold text-ink cursor-pointer">
+            <input
+              type="checkbox"
+              checked={hireConfirmChecked}
+              onChange={(e) => setHireConfirmChecked(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-brand"
+            />
+            <span>
+              {easyMode
+                ? 'Saya yakin membuka Rekening Bersama Aman untuk pekerjaan ini.'
+                : 'Saya yakin membuka Escrow untuk proyek ini.'}
+            </span>
+          </label>
           <button
             type="submit"
-            disabled={actionBusy}
+            disabled={actionBusy || !hireConfirmChecked}
             className="w-full min-h-[48px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
           >
-            {actionBusy
-              ? isId
-                ? 'Mengunci Dana...'
-                : 'Locking...'
-              : isId
-              ? 'Kunci Dana Escrow'
-              : 'Hire & Fund Escrow'}
+            {actionBusy ? 'Mengunci Dana...' : `Konfirmasi & Buka ${escrowWord}`}
           </button>
         </form>
       </Modal>
@@ -580,12 +675,12 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
       <Modal
         open={deliverableModalOpen}
         onClose={() => setDeliverableModalOpen(false)}
-        title={isId ? 'Kirim Hasil Kerja' : 'Submit Deliverable'}
+        title="Kirim Hasil Kerja"
       >
         <form onSubmit={handleSubmitDeliverable} className="space-y-4">
           <div>
             <label htmlFor="chat-deliv-url" className="block text-xs font-bold text-ink mb-1.5">
-              {isId ? 'Tautan Hasil Kerja' : 'Deliverable Link'}
+              Tautan Hasil Kerja
             </label>
             <input
               id="chat-deliv-url"
@@ -598,11 +693,13 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
           </div>
           <div>
             <label htmlFor="chat-deliv-note" className="block text-xs font-bold text-ink mb-1.5">
-              {isId ? 'Catatan' : 'Summary Note'}
+              Catatan Ringkas (Min. 5 Karakter)
             </label>
             <textarea
               id="chat-deliv-note"
               rows={3}
+              required
+              minLength={5}
               value={deliverableNote}
               onChange={(e) => setDeliverableNote(e.target.value)}
               className="w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink"
@@ -613,10 +710,94 @@ export const ChatPage: React.FC<ChatPageProps> = ({ role }) => {
             disabled={actionBusy}
             className="w-full min-h-[48px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
           >
-            {actionBusy ? (isId ? 'Mengirim...' : 'Submitting...') : isId ? 'Kirim Hasil Kerja' : 'Submit Deliverable'}
+            {actionBusy ? 'Mengirim...' : 'Kirim Hasil Kerja'}
           </button>
         </form>
       </Modal>
+
+      {/* Shopee Double-Verification Release Modal */}
+      <Modal
+        open={releaseConfirmOpen}
+        onClose={() => setReleaseConfirmOpen(false)}
+        title="Verifikasi Akhir Pencairan Dana"
+      >
+        {activeContract && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-2xl border border-amber-500/50 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-950/60 dark:text-amber-100">
+              <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
+              <p className="font-semibold leading-relaxed">
+                Pastikan hasil kerja sudah sesuai. Dana akan langsung diteruskan ke talenta dan{' '}
+                <strong>tidak dapat ditarik kembali</strong>.
+              </p>
+            </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setReleaseConfirmOpen(false)}
+                className="flex-1 min-h-[46px] rounded-xl border border-line bg-surface text-sm font-bold text-ink"
+              >
+                Periksa Lagi
+              </button>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={handleConfirmReleaseFunds}
+                className="flex-1 min-h-[46px] rounded-xl bg-emerald-700 text-sm font-extrabold text-white hover:bg-emerald-800"
+              >
+                {actionBusy ? 'Mencairkan...' : 'Ya, Selesai & Cairkan'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Request Revision Modal */}
+      <Modal
+        open={revisionOpen}
+        onClose={() => setRevisionOpen(false)}
+        title="Minta Revisi Hasil Kerja"
+      >
+        <form onSubmit={handleSubmitRevision} className="space-y-4">
+          <textarea
+            rows={4}
+            required
+            minLength={5}
+            value={revisionNote}
+            onChange={(e) => setRevisionNote(e.target.value)}
+            placeholder="Jelaskan bagian yang perlu diperbaiki..."
+            className="w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink"
+          />
+          <button
+            type="submit"
+            disabled={actionBusy || revisionNote.trim().length < 5}
+            className="w-full min-h-[46px] rounded-xl bg-brand text-sm font-extrabold text-brand-fg"
+          >
+            {actionBusy ? 'Mengirim...' : 'Kirim Permintaan Revisi'}
+          </button>
+        </form>
+      </Modal>
+
+      {/* Two-Way Dispute Report Modal */}
+      {disputeOpen && activeContract && (
+        <DisputeReportModal
+          contract={activeContract}
+          role={role}
+          easyMode={easyMode}
+          conversationId={activeConv?.id}
+          chatMessageCount={activeMessages.length}
+          onClose={() => setDisputeOpen(false)}
+          onSubmit={async (payload) => {
+            const res = await reportDispute(activeContract.id, payload);
+            if (res.ok) {
+              setFeedback({
+                type: 'success',
+                text: 'Laporan diterima! Status berubah menjadi Dalam Peninjauan dan dana Escrow dibekukan.',
+              });
+            }
+            return res;
+          }}
+        />
+      )}
     </div>
   );
 };

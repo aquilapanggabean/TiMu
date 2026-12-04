@@ -11,6 +11,14 @@ import {
   calculateEscrowBreakdown,
   calculateFirstQuestExp,
   calculateTimezoneOverlapHours,
+  canCancelOpportunityWithRefund,
+  canCancelShortlist,
+  canEmployerApproveRelease,
+  canEmployerRequestRevision,
+  canFileDispute,
+  canTalentSubmitDeliverable,
+  computeProfileCompleteness,
+  computeReviewDeadlineIso,
   deductTokenAtomically,
   evaluateFirstQuestSteps,
   generateVerificationCode,
@@ -19,6 +27,7 @@ import {
   getTokenPackPriceMinor,
   isSafeExternalUrl,
   POST_PAYOUT_EXP_REWARD,
+  PROFILE_COMPLETION_EXP_REWARD,
   TOKEN_PACKS,
   validateTopSkills,
 } from './src/lib/domain.ts';
@@ -30,6 +39,7 @@ import { createInitialSeedWorkspace, type WorkspaceState } from './server/seedDa
 import type {
   ChatMessage,
   CurrencyCode,
+  DisputeReport,
   EscrowContract,
   Opportunity,
   PlanType,
@@ -89,6 +99,7 @@ const createOpportunitySchema = z.object({
   budgetMinor: z.number().int().positive(),
   currency: z.enum(['USD', 'IDR', 'EUR', 'GBP', 'SGD']),
   deadline: z.string().trim().min(4).max(40),
+  quotaTotal: z.number().int().min(1).max(20).optional().default(1),
 });
 
 const applySchema = z.object({
@@ -109,6 +120,20 @@ const fundContractSchema = z.object({
 const submitDeliverableSchema = z.object({
   deliverableUrl: z.string().trim().min(5).max(400).refine(isSafeExternalUrl, 'Deliverable URL must be http or https'),
   deliverableNote: z.string().trim().min(5).max(1000),
+});
+
+const revisionSchema = z.object({
+  note: z.string().trim().min(5).max(1000),
+});
+
+const disputeSchema = z.object({
+  reportedByRole: z.enum(['employer', 'talent']),
+  reason: z.string().trim().min(3).max(180),
+  chronology: z.string().trim().min(10).max(2000),
+  evidenceFileName: z.string().trim().max(240).optional(),
+  evidenceUrl: z.string().trim().max(400).optional(),
+  chatTranscriptAttached: z.boolean().default(true),
+  conversationId: z.string().trim().max(128).optional(),
 });
 
 const messageSchema = z.object({
@@ -317,7 +342,7 @@ async function startServer() {
     });
   });
 
-  // Update Talent Profile
+  // Update Talent Profile (supports custom skills, careerField, interests & +20 EXP completion reward)
   app.post('/api/talent/profile', (req, res) => {
     const ws = getWorkspace(resolveSessionKey(req));
     const parsed = z
@@ -330,6 +355,9 @@ async function startServer() {
         linkedinUrl: z.string().trim().max(300).refine(isSafeExternalUrl, 'Invalid URL'),
         city: z.string().trim().min(2).max(80),
         timezone: z.string().trim().min(3).max(32),
+        careerField: z.string().trim().min(2).max(100).optional(),
+        topSkills: z.array(z.string().trim().min(1).max(60)).min(1).max(6).optional(),
+        interests: z.array(z.string().trim().min(1).max(60)).min(1).max(8).optional(),
       })
       .safeParse(req.body);
     if (!parsed.success) {
@@ -346,8 +374,23 @@ async function startServer() {
       linkedinUrl: parsed.data.linkedinUrl,
       city: parsed.data.city,
       timezone: parsed.data.timezone,
+      ...(parsed.data.careerField ? { careerField: parsed.data.careerField } : {}),
+      ...(parsed.data.topSkills ? { topSkills: Array.from(new Set(parsed.data.topSkills)) } : {}),
+      ...(parsed.data.interests ? { interests: Array.from(new Set(parsed.data.interests)) } : {}),
     });
-    return res.json({ profile: ws.profile, talentProfile: ws.talentProfile });
+
+    let expAwarded = 0;
+    if (
+      !ws.talentProfile.profileCompletionExpAwarded &&
+      computeProfileCompleteness(ws.talentProfile, ws.profile.fullName)
+    ) {
+      ws.talentProfile.expPoints += PROFILE_COMPLETION_EXP_REWARD;
+      ws.talentProfile.tierLevel = getTierFromExp(ws.talentProfile.expPoints).level;
+      ws.talentProfile.profileCompletionExpAwarded = true;
+      expAwarded = PROFILE_COMPLETION_EXP_REWARD;
+    }
+
+    return res.json({ profile: ws.profile, talentProfile: ws.talentProfile, expAwarded });
   });
 
   // Update Employer Profile
@@ -446,16 +489,12 @@ async function startServer() {
     });
   });
 
-  // Atomic: Publish Opportunity (1 Token)
+  // Pre-Publish Lock: Create Opportunity in 'pending_payment' status until Escrow is paid
   app.post('/api/employer/opportunities', (req, res) => {
     const ws = getWorkspace(resolveSessionKey(req));
     const parsed = createOpportunitySchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid opportunity details.' });
-    }
-    const deduction = deductTokenAtomically(ws.employerProfile.tokenBalance, 1);
-    if (!deduction.ok) {
-      return res.status(402).json({ error: deduction.error });
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Detail proyek belum lengkap.' });
     }
     const oppId = `opp_${crypto.randomBytes(4).toString('hex')}`;
     const nowIso = new Date().toISOString();
@@ -465,23 +504,16 @@ async function startServer() {
       businessName: ws.employerProfile.businessName,
       employerVerified: ws.employerProfile.isVerified,
       ...parsed.data,
+      quotaTotal: parsed.data.quotaTotal ?? 1,
+      quotaFilled: 0,
       lat: ws.profile.lat,
       lng: ws.profile.lng,
       isPriority: ws.employerProfile.isPremium,
-      status: 'open',
+      status: 'pending_payment',
       createdAt: nowIso,
     };
 
-    ws.employerProfile.tokenBalance = deduction.nextBalance;
     ws.opportunities.unshift(opp);
-    ws.tokenLedger.unshift({
-      id: `tl_${crypto.randomBytes(4).toString('hex')}`,
-      employerId: ws.profile.id,
-      delta: -1,
-      reason: `Publish: ${opp.title.slice(0, 48)}`,
-      referenceId: oppId,
-      createdAt: nowIso,
-    });
 
     return res.status(201).json({
       opportunity: opp,
@@ -490,20 +522,63 @@ async function startServer() {
     });
   });
 
-  // Apply to Opportunity with Pitch (duplicate prevention)
+  // Confirm Pre-Publish Mandatory Escrow Payment -> status changes from 'pending_payment' to 'open'
+  app.post('/api/employer/opportunities/:id/confirm-escrow', (req, res) => {
+    const ws = getWorkspace(resolveSessionKey(req));
+    const opp = ws.opportunities.find((o) => o.id === req.params.id);
+    if (!opp) return res.status(404).json({ error: 'Proyek tidak ditemukan.' });
+    if (opp.status !== 'pending_payment') {
+      return res.status(409).json({ error: 'Escrow untuk proyek ini sudah dibayar.' });
+    }
+    const nowIso = new Date().toISOString();
+    opp.status = 'open';
+    opp.escrowFundedMinor = opp.budgetMinor;
+    opp.escrowPaymentRef = `escrow_pre_${crypto.randomBytes(4).toString('hex')}`;
+    opp.escrowPaidAt = nowIso;
+    return res.json({ opportunity: opp });
+  });
+
+  // Cancel Project & Refund Escrow (only when open with 0 hired talent, or pending_payment)
+  app.post('/api/employer/opportunities/:id/cancel-refund', (req, res) => {
+    const ws = getWorkspace(resolveSessionKey(req));
+    const opp = ws.opportunities.find((o) => o.id === req.params.id);
+    if (!opp) return res.status(404).json({ error: 'Proyek tidak ditemukan.' });
+    if (!canCancelOpportunityWithRefund(opp)) {
+      return res.status(409).json({
+        error: 'Proyek yang sudah memiliki talenta aktif tidak dapat dibatalkan langsung.',
+      });
+    }
+    const wasPaid = opp.status === 'open' && (opp.escrowFundedMinor ?? 0) > 0;
+    opp.status = 'closed';
+    for (const appRec of ws.applications) {
+      if (appRec.opportunityId === opp.id && appRec.status !== 'hired') {
+        appRec.status = 'closed';
+      }
+    }
+    return res.json({
+      opportunity: opp,
+      applications: ws.applications,
+      refundedMinor: wasPaid ? opp.escrowFundedMinor || opp.budgetMinor : 0,
+    });
+  });
+
+  // Apply to Opportunity with Pitch (duplicate prevention + open status guard)
   app.post('/api/opportunities/:id/apply', (req, res) => {
     const ws = getWorkspace(resolveSessionKey(req));
     const opp = ws.opportunities.find((o) => o.id === req.params.id);
     if (!opp) {
-      return res.status(404).json({ error: 'Opportunity not found.' });
+      return res.status(404).json({ error: 'Proyek tidak ditemukan.' });
+    }
+    if (opp.status !== 'open') {
+      return res.status(409).json({ error: 'Proyek belum tayang atau sudah tidak menerima pelamar.' });
     }
     const parsed = applySchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Please enter a pitch (min 10 chars).' });
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Masukkan pitch minimal 10 karakter.' });
     }
     const appId = `${opp.id}_${ws.profile.id}`;
     if (ws.applications.some((a) => a.id === appId)) {
-      return res.status(409).json({ error: 'You have already applied to this opportunity.' });
+      return res.status(409).json({ error: 'Anda sudah melamar proyek ini.' });
     }
     const application = {
       id: appId,
@@ -525,13 +600,28 @@ async function startServer() {
     return res.status(201).json({ application });
   });
 
-  // Update application status (Employer)
+  // Update application status (Employer) with shortlist cancellation guard
   app.patch('/api/applications/:id/status', (req, res) => {
     const ws = getWorkspace(resolveSessionKey(req));
     const parsed = z.object({ status: z.enum(['applied', 'shortlisted', 'hired', 'closed']) }).safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: 'Invalid status.' });
+    if (!parsed.success) return res.status(400).json({ error: 'Status lamaran tidak valid.' });
     const appRec = ws.applications.find((a) => a.id === req.params.id);
-    if (!appRec) return res.status(404).json({ error: 'Application not found.' });
+    if (!appRec) return res.status(404).json({ error: 'Lamaran tidak ditemukan.' });
+
+    if (appRec.status === 'shortlisted' && parsed.data.status === 'applied') {
+      const hasActiveContract = ws.contracts.some(
+        (c) =>
+          c.opportunityId === appRec.opportunityId &&
+          c.talentId === appRec.talentId &&
+          c.escrowStatus !== 'refunded'
+      );
+      if (!canCancelShortlist(appRec.status, hasActiveContract)) {
+        return res.status(409).json({
+          error: 'Shortlist tidak dapat dibatalkan karena kontrak Escrow sudah dimulai.',
+        });
+      }
+    }
+
     appRec.status = parsed.data.status;
     return res.json({ application: appRec });
   });
@@ -541,7 +631,7 @@ async function startServer() {
     const ws = getWorkspace(resolveSessionKey(req));
     const parsed = fundContractSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid contract fields.' });
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Detail kontrak tidak valid.' });
     }
     const d = parsed.data;
     const breakdown = calculateEscrowBreakdown(d.grossAmountMinor);
@@ -560,7 +650,7 @@ async function startServer() {
 
     const contract: EscrowContract = {
       id: contractId,
-      opportunityId: d.opportunityId || '',
+      opportunityId: d.opportunityId || 'direct_hire',
       employerId: ws.profile.id,
       businessName: ws.employerProfile.businessName,
       talentId: d.talentId,
@@ -576,11 +666,26 @@ async function startServer() {
       providerPaymentIntentId: payment.providerIntentId,
       deliverableUrl: '',
       deliverableNote: '',
+      revisionNotes: [],
       createdAt: nowIso,
       updatedAt: nowIso,
     };
 
     ws.contracts.unshift(contract);
+
+    // Sync linked Opportunity -> 'active' & increment quotaFilled
+    if (d.opportunityId) {
+      const opp = ws.opportunities.find((o) => o.id === d.opportunityId);
+      if (opp) {
+        opp.quotaFilled = Math.min(opp.quotaTotal || 1, (opp.quotaFilled || 0) + 1);
+        opp.status = 'active';
+        opp.escrowFundedMinor = opp.escrowFundedMinor || breakdown.grossAmountMinor;
+      }
+      const matchingApp = ws.applications.find(
+        (a) => a.opportunityId === d.opportunityId && a.talentId === d.talentId
+      );
+      if (matchingApp) matchingApp.status = 'hired';
+    }
 
     // Attach to conversation if present
     const conv = d.conversationId
@@ -593,7 +698,7 @@ async function startServer() {
         conversationId: conv.id,
         senderId: ws.profile.id,
         senderName: ws.employerProfile.businessName,
-        body: `Funded Escrow contract "${contract.title}" via ${payment.providerLabel}. Funds are protected until deliverable approval.`,
+        body: `Dana Escrow untuk "${contract.title}" ditahan aman via ${payment.providerLabel}. Proyek kini berstatus Aktif.`,
         createdAt: nowIso,
       };
       ws.messagesByConversation[conv.id] = [...(ws.messagesByConversation[conv.id] || []), sysMsg];
@@ -602,40 +707,201 @@ async function startServer() {
       broadcastToRoom(conv.id, { type: 'message:created', message: sysMsg, contract });
     }
 
-    return res.status(201).json({ contract, payment });
+    return res.status(201).json({
+      contract,
+      payment,
+      opportunities: ws.opportunities,
+      applications: ws.applications,
+      conversations: ws.conversations,
+      messagesByConversation: ws.messagesByConversation,
+    });
   });
 
-  // Submit Deliverable (Talent)
+  // Submit Deliverable (Talent) - Pre-funded lock enforced
   app.post('/api/contracts/:id/deliverable', (req, res) => {
     const ws = getWorkspace(resolveSessionKey(req));
     const contract = ws.contracts.find((c) => c.id === req.params.id);
-    if (!contract) return res.status(404).json({ error: 'Contract not found.' });
-    if (contract.escrowStatus === 'released') {
-      return res.status(409).json({ error: 'Contract is already released.' });
+    if (!contract) return res.status(404).json({ error: 'Kontrak Escrow tidak ditemukan.' });
+    if (!canTalentSubmitDeliverable(contract.escrowStatus)) {
+      return res.status(409).json({
+        error:
+          contract.escrowStatus === 'pending_funding'
+            ? 'Dana Escrow belum masuk. Tunggu UMKM mengunci dana sebelum mengirim hasil kerja.'
+            : 'Hasil kerja tidak dapat dikirim pada status kontrak saat ini.',
+      });
     }
     const parsed = submitDeliverableSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Provide a valid deliverable link and summary.' });
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Masukkan tautan dan catatan hasil kerja.' });
     }
+    const nowIso = new Date().toISOString();
     contract.deliverableUrl = parsed.data.deliverableUrl;
     contract.deliverableNote = parsed.data.deliverableNote;
     contract.escrowStatus = 'deliverable_submitted';
-    contract.updatedAt = new Date().toISOString();
+    contract.deliverableSubmittedAt = nowIso;
+    contract.reviewDeadlineAt = computeReviewDeadlineIso(nowIso);
+    contract.updatedAt = nowIso;
+
+    if (contract.opportunityId) {
+      const opp = ws.opportunities.find((o) => o.id === contract.opportunityId);
+      if (opp) opp.status = 'awaiting_approval';
+    }
 
     const conv = ws.conversations.find((c) => c.contractId === contract.id);
     if (conv) {
-      broadcastToRoom(conv.id, { type: 'contract:updated', contract });
+      const msg: ChatMessage = {
+        id: `msg_${crypto.randomBytes(4).toString('hex')}`,
+        conversationId: conv.id,
+        senderId: 'system',
+        senderName: contract.talentName,
+        body: `Hasil kerja untuk "${contract.title}" telah diunggah. UMKM memiliki waktu 3x24 jam untuk memeriksa dan menyetujui.`,
+        createdAt: nowIso,
+      };
+      ws.messagesByConversation[conv.id] = [...(ws.messagesByConversation[conv.id] || []), msg];
+      conv.lastMessagePreview = msg.body.slice(0, 120);
+      conv.lastMessageAt = nowIso;
+      broadcastToRoom(conv.id, { type: 'message:created', message: msg, contract });
     }
-    return res.json({ contract });
+    return res.json({
+      contract,
+      opportunities: ws.opportunities,
+      conversations: ws.conversations,
+      messagesByConversation: ws.messagesByConversation,
+    });
+  });
+
+  // Request Revision (Employer) - returns contract to revision_requested and opp to active
+  app.post('/api/contracts/:id/revision', (req, res) => {
+    const ws = getWorkspace(resolveSessionKey(req));
+    const contract = ws.contracts.find((c) => c.id === req.params.id);
+    if (!contract) return res.status(404).json({ error: 'Kontrak Escrow tidak ditemukan.' });
+    if (!canEmployerRequestRevision(contract.escrowStatus)) {
+      return res.status(409).json({ error: 'Revisi hanya dapat diminta saat hasil kerja sedang menunggu persetujuan.' });
+    }
+    const parsed = revisionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Catatan revisi minimal 5 karakter.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    contract.escrowStatus = 'revision_requested';
+    contract.revisionNotes = [...(contract.revisionNotes || []), { note: parsed.data.note, requestedAt: nowIso }];
+    contract.updatedAt = nowIso;
+
+    if (contract.opportunityId) {
+      const opp = ws.opportunities.find((o) => o.id === contract.opportunityId);
+      if (opp) opp.status = 'active';
+    }
+
+    const conv = ws.conversations.find((c) => c.contractId === contract.id);
+    if (conv) {
+      const msg: ChatMessage = {
+        id: `msg_${crypto.randomBytes(4).toString('hex')}`,
+        conversationId: conv.id,
+        senderId: 'system',
+        senderName: contract.businessName,
+        body: `UMKM meminta revisi untuk "${contract.title}": ${parsed.data.note}`,
+        createdAt: nowIso,
+      };
+      ws.messagesByConversation[conv.id] = [...(ws.messagesByConversation[conv.id] || []), msg];
+      conv.lastMessagePreview = msg.body.slice(0, 120);
+      conv.lastMessageAt = nowIso;
+      broadcastToRoom(conv.id, { type: 'message:created', message: msg, contract });
+    }
+
+    return res.json({
+      contract,
+      opportunities: ws.opportunities,
+      conversations: ws.conversations,
+      messagesByConversation: ws.messagesByConversation,
+    });
+  });
+
+  // Two-Way Dispute / Report System (UMKM <-> Talenta) - Freezes Escrow funds & sets status to 'disputed'
+  app.post('/api/contracts/:id/dispute', (req, res) => {
+    const ws = getWorkspace(resolveSessionKey(req));
+    const contract = ws.contracts.find((c) => c.id === req.params.id);
+    if (!contract) return res.status(404).json({ error: 'Kontrak Escrow tidak ditemukan.' });
+    if (!canFileDispute(contract.escrowStatus)) {
+      return res.status(409).json({
+        error: 'Laporan sengketa hanya bisa diajukan pada proyek aktif atau menunggu persetujuan.',
+      });
+    }
+    const parsed = disputeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Lengkapi alasan dan kronologi laporan.' });
+    }
+
+    const d = parsed.data;
+    const nowIso = new Date().toISOString();
+    const conv = d.conversationId
+      ? ws.conversations.find((c) => c.id === d.conversationId)
+      : ws.conversations.find((c) => c.contractId === contract.id);
+
+    const dispute: DisputeReport = {
+      id: `dsp_${crypto.randomBytes(4).toString('hex')}`,
+      contractId: contract.id,
+      opportunityId: contract.opportunityId,
+      reportedByRole: d.reportedByRole,
+      reason: d.reason,
+      chronology: d.chronology,
+      evidenceFileName: d.evidenceFileName || undefined,
+      evidenceUrl: d.evidenceUrl || undefined,
+      chatTranscriptAttached: d.chatTranscriptAttached,
+      conversationId: conv?.id,
+      status: 'under_review',
+      createdAt: nowIso,
+    };
+
+    contract.escrowStatus = 'disputed';
+    contract.dispute = dispute;
+    contract.updatedAt = nowIso;
+
+    if (contract.opportunityId) {
+      const opp = ws.opportunities.find((o) => o.id === contract.opportunityId);
+      if (opp) opp.status = 'disputed';
+    }
+
+    if (conv) {
+      const msg: ChatMessage = {
+        id: `msg_${crypto.randomBytes(4).toString('hex')}`,
+        conversationId: conv.id,
+        senderId: 'system',
+        senderName: 'TIMU',
+        body: `[SENGKETA / DALAM PENINJAUAN] ${
+          d.reportedByRole === 'employer' ? 'UMKM' : 'Talenta'
+        } mengajukan laporan: "${dispute.reason}". Dana Escrow dibekukan sementara hingga peninjauan selesai.${
+          dispute.chatTranscriptAttached ? ' Riwayat Chat TiMu ditautkan sebagai bukti sah.' : ''
+        }`,
+        createdAt: nowIso,
+      };
+      ws.messagesByConversation[conv.id] = [...(ws.messagesByConversation[conv.id] || []), msg];
+      conv.lastMessagePreview = msg.body.slice(0, 120);
+      conv.lastMessageAt = nowIso;
+      broadcastToRoom(conv.id, { type: 'message:created', message: msg, contract });
+    }
+
+    return res.status(201).json({
+      contract,
+      dispute,
+      opportunities: ws.opportunities,
+      conversations: ws.conversations,
+      messagesByConversation: ws.messagesByConversation,
+    });
   });
 
   // Atomic Escrow Release -> 90% to Talent Wallet, 10% Admin Fee logged, +EXP, Skill Badge, Verifiable Certificate
   app.post('/api/contracts/:id/release', async (req, res) => {
     const ws = getWorkspace(resolveSessionKey(req));
     const contract = ws.contracts.find((c) => c.id === req.params.id);
-    if (!contract) return res.status(404).json({ error: 'Contract not found.' });
+    if (!contract) return res.status(404).json({ error: 'Kontrak Escrow tidak ditemukan.' });
     if (contract.escrowStatus === 'released') {
-      return res.status(409).json({ error: 'Escrow funds were already released.' });
+      return res.status(409).json({ error: 'Dana Escrow sudah dicairkan sebelumnya.' });
+    }
+    if (!canEmployerApproveRelease(contract.escrowStatus)) {
+      return res.status(409).json({
+        error: 'Dana hanya dapat dicairkan setelah talenta mengunggah hasil kerja dan tidak dalam peninjauan sengketa.',
+      });
     }
 
     const provider = resolvePaymentProvider(contract.currency);
@@ -652,6 +918,11 @@ async function startServer() {
     contract.escrowStatus = 'released';
     contract.updatedAt = nowIso;
 
+    if (contract.opportunityId) {
+      const opp = ws.opportunities.find((o) => o.id === contract.opportunityId);
+      if (opp) opp.status = 'completed';
+    }
+
     // 1. Wallet credit (90%) + Platform Admin Fee log (10%)
     if (contract.talentId === ws.profile.id) {
       ws.walletTransactions.unshift(
@@ -660,7 +931,7 @@ async function startServer() {
           talentId: contract.talentId,
           contractId: contract.id,
           type: 'escrow_release',
-          description: `Escrow payout (90%) - ${contract.title}`,
+          description: `Pencairan Escrow (90%) - ${contract.title}`,
           amountMinor: contract.netTalentMinor,
           currency: contract.currency,
           status: 'available',
@@ -671,7 +942,7 @@ async function startServer() {
           talentId: contract.talentId,
           contractId: contract.id,
           type: 'platform_fee',
-          description: `Platform Admin Fee (10%) - ${contract.businessName}`,
+          description: `Biaya Admin Platform (10%) - ${contract.businessName}`,
           amountMinor: contract.platformFeeMinor,
           currency: contract.currency,
           status: 'completed',
@@ -725,7 +996,7 @@ async function startServer() {
         conversationId: conv.id,
         senderId: contract.employerId,
         senderName: contract.businessName,
-        body: `Approved work and released Escrow payout. Verifiable Certificate ${verificationCode} has been minted.`,
+        body: `Proyek disetujui selesai! Dana Escrow cair ke ${contract.talentName} (+${POST_PAYOUT_EXP_REWARD} EXP) dan Sertifikat ${verificationCode} terbit.`,
         createdAt: nowIso,
       };
       ws.messagesByConversation[conv.id] = [...(ws.messagesByConversation[conv.id] || []), releaseMsg];
@@ -740,7 +1011,10 @@ async function startServer() {
       certificate,
       badge,
       talentProfile: ws.talentProfile,
+      opportunities: ws.opportunities,
       walletTransactions: ws.walletTransactions,
+      conversations: ws.conversations,
+      messagesByConversation: ws.messagesByConversation,
     });
   });
 

@@ -1,0 +1,163 @@
+import React, { useMemo, useState } from 'react';
+import { Plus, X } from 'lucide-react';
+import { UMKM_PRESET_SKILLS } from '../lib/domain';
+
+interface SkillTagInputProps {
+  selectedSkills: string[];
+  onChange: (nextSkills: string[]) => void;
+  maxSkills?: number;
+  exactCount?: number;
+  presets?: readonly string[];
+  placeholder?: string;
+  label?: string;
+}
+
+export const SkillTagInput: React.FC<SkillTagInputProps> = ({
+  selectedSkills,
+  onChange,
+  maxSkills = 6,
+  exactCount,
+  presets = UMKM_PRESET_SKILLS,
+  placeholder = 'Ketik keahlian khusus (mis. Barista Manual Brew, Desain Canva) lalu Enter...',
+  label,
+}) => {
+  const [query, setQuery] = useState('');
+  const [hint, setHint] = useState('');
+
+  const normalizedSelected = useMemo(
+    () => new Set(selectedSkills.map((s) => s.trim().toLowerCase())),
+    [selectedSkills]
+  );
+
+  const addSkill = (rawSkill: string) => {
+    const clean = rawSkill.trim().replace(/\s+/g, ' ');
+    if (!clean) return;
+    if (clean.length > 60) {
+      setHint('Nama keahlian maksimal 60 karakter.');
+      return;
+    }
+    if (normalizedSelected.has(clean.toLowerCase())) {
+      setHint('Keahlian ini sudah ditambahkan.');
+      return;
+    }
+    if (selectedSkills.length >= maxSkills) {
+      setHint(`Maksimal ${maxSkills} keahlian dapat dipilih.`);
+      return;
+    }
+    setHint('');
+    onChange([...selectedSkills, clean]);
+    setQuery('');
+  };
+
+  const removeSkill = (skill: string) => {
+    setHint('');
+    onChange(selectedSkills.filter((s) => s !== skill));
+  };
+
+  const filteredPresets = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return presets
+      .filter((p) => !normalizedSelected.has(p.toLowerCase()))
+      .filter((p) => (!q ? true : p.toLowerCase().includes(q)))
+      .slice(0, 12);
+  }, [presets, normalizedSelected, query]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' || e.key === ',') {
+      e.preventDefault();
+      addSkill(query);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      {label && (
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-sm font-bold text-ink">{label}</label>
+          <span className="text-xs font-bold tabular-nums text-muted">
+            {selectedSkills.length}/{exactCount ?? maxSkills}
+          </span>
+        </div>
+      )}
+
+      {/* Selected skill chips */}
+      <div className="flex flex-wrap gap-2 min-h-[38px] rounded-xl border border-line bg-canvas p-2.5">
+        {selectedSkills.length === 0 ? (
+          <span className="text-xs text-muted self-center px-1">
+            Belum ada keahlian dipilih. Ketik di bawah atau pilih rekomendasi UMKM.
+          </span>
+        ) : (
+          selectedSkills.map((skill) => (
+            <span
+              key={skill}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-bold text-brand-fg"
+            >
+              <span>{skill}</span>
+              <button
+                type="button"
+                onClick={() => removeSkill(skill)}
+                aria-label={`Hapus keahlian ${skill}`}
+                className="rounded-full p-0.5 hover:bg-black/15"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </span>
+          ))
+        )}
+      </div>
+
+      {/* Custom skill text input + Add button */}
+      <div className="flex gap-2">
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            if (hint) setHint('');
+          }}
+          onKeyDown={handleKeyDown}
+          disabled={selectedSkills.length >= maxSkills}
+          placeholder={
+            selectedSkills.length >= maxSkills
+              ? `Batas ${maxSkills} keahlian tercapai (hapus salah satu untuk mengganti)`
+              : placeholder
+          }
+          className="flex-1 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/70"
+        />
+        <button
+          type="button"
+          onClick={() => addSkill(query)}
+          disabled={!query.trim() || selectedSkills.length >= maxSkills}
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-brand px-4 text-sm font-bold text-brand-fg hover:bg-brand-hover transition-colors whitespace-nowrap"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          <span>Tambah</span>
+        </button>
+      </div>
+
+      {hint && <p className="text-xs font-semibold text-status-error-text">{hint}</p>}
+
+      {/* Preset UMKM skill suggestions */}
+      {selectedSkills.length < maxSkills && filteredPresets.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-xs font-semibold text-muted">
+            Rekomendasi keahlian populer UMKM (klik untuk menambah):
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {filteredPresets.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => addSkill(preset)}
+                className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink hover:border-brand hover:bg-subtle transition-colors"
+              >
+                <Plus className="h-3 w-3 text-muted" aria-hidden="true" />
+                <span>{preset}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

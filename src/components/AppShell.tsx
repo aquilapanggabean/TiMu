@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  Eye,
   Home,
   Lock,
   MessageCircle,
@@ -34,8 +35,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     setCurrency,
     theme,
     toggleTheme,
+    easyMode,
+    toggleEasyMode,
+    profile,
     employerProfile,
     blindTalents,
+    contracts,
     isDemoWorkspace,
     demoBannerDismissed,
     dismissDemoBanner,
@@ -51,6 +56,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     [blindTalents]
   );
 
+  const pendingApprovalCount = useMemo(
+    () =>
+      contracts.filter(
+        (c) => c.employerId === profile?.id && c.escrowStatus === 'deliverable_submitted'
+      ).length,
+    [contracts, profile?.id]
+  );
+
   const handleModeChange = async (nextMode: WorkspaceMode) => {
     await switchMode(nextMode);
     if (nextMode === 'employer') {
@@ -64,31 +77,35 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     ? [
         {
           to: '/employer/discover',
-          label: isId ? 'Cari Talenta' : 'Discover',
-          mobileLabel: isId ? 'Beranda' : 'Discover',
+          label: easyMode ? 'Cari Pekerja' : isId ? 'Cari Talenta' : 'Discover',
+          mobileLabel: easyMode ? 'Pekerja' : isId ? 'Beranda' : 'Discover',
           icon: Compass,
           lockedBadge: false,
+          countBadge: 0,
         },
         {
           to: '/employer/projects',
-          label: isId ? 'Proyek Saya' : 'My Projects',
-          mobileLabel: isId ? 'Proyek' : 'Projects',
+          label: easyMode ? 'Pekerjaan Berjalan' : isId ? 'Proyek Saya' : 'My Projects',
+          mobileLabel: easyMode ? 'Pekerjaan' : isId ? 'Proyek' : 'Projects',
           icon: Briefcase,
           lockedBadge: false,
+          countBadge: pendingApprovalCount,
         },
         {
           to: '/employer/chat',
-          label: 'Chat',
-          mobileLabel: 'Chat',
+          label: easyMode ? 'Pesan' : 'Chat',
+          mobileLabel: easyMode ? 'Pesan' : 'Chat',
           icon: MessageCircle,
           lockedBadge: unlockedEmployerCount === 0,
+          countBadge: 0,
         },
         {
           to: '/employer/profile',
-          label: isId ? 'Profil & Token' : 'Profile',
-          mobileLabel: isId ? 'Profil' : 'Profile',
+          label: easyMode ? 'Akun Usaha' : isId ? 'Profil & Token' : 'Profile',
+          mobileLabel: easyMode ? 'Akun' : isId ? 'Profil' : 'Profile',
           icon: User,
           lockedBadge: false,
+          countBadge: 0,
         },
       ]
     : [
@@ -98,20 +115,23 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           mobileLabel: isId ? 'Beranda' : 'Home',
           icon: Home,
           lockedBadge: false,
+          countBadge: 0,
         },
         {
           to: '/talent/projects',
-          label: isId ? 'Cari Proyek' : 'Find Projects',
-          mobileLabel: isId ? 'Proyek' : 'Projects',
+          label: easyMode ? 'Cari Pekerjaan' : isId ? 'Cari Proyek' : 'Find Projects',
+          mobileLabel: easyMode ? 'Kerja' : isId ? 'Proyek' : 'Projects',
           icon: Search,
           lockedBadge: false,
+          countBadge: 0,
         },
         {
           to: '/talent/chat',
-          label: 'Chat',
-          mobileLabel: 'Chat',
+          label: easyMode ? 'Pesan' : 'Chat',
+          mobileLabel: easyMode ? 'Pesan' : 'Chat',
           icon: MessageCircle,
           lockedBadge: false,
+          countBadge: 0,
         },
         {
           to: '/talent/profile',
@@ -119,6 +139,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           mobileLabel: isId ? 'Profil' : 'Profile',
           icon: User,
           lockedBadge: false,
+          countBadge: 0,
         },
       ];
 
@@ -141,7 +162,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       <aside
         aria-label={isId ? 'Navigasi Utama' : 'Primary Navigation'}
         className={`hidden lg:flex lg:flex-col lg:sticky lg:top-0 lg:h-screen shrink-0 border-r border-line bg-surface transition-[width] duration-200 ${
-          railCollapsed ? 'w-[80px]' : 'w-[264px]'
+          railCollapsed ? 'w-[80px]' : easyMode ? 'w-[320px]' : 'w-[264px]'
         }`}
       >
         {/* Rail Header */}
@@ -185,7 +206,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         )}
 
         {/* Primary Links */}
-        <nav className="flex-1 space-y-1 px-3 py-4">
+        <nav className={`flex-1 px-3 py-4 ${easyMode ? 'space-y-2' : 'space-y-1'}`}>
           {navItems.map((item) => {
             const active = isNavActive(item.to);
             const Icon = item.icon;
@@ -195,29 +216,38 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 to={item.to}
                 aria-current={active ? 'page' : undefined}
                 title={railCollapsed ? item.label : undefined}
-                className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3 text-sm font-semibold transition-colors whitespace-nowrap ${
+                className={`flex items-center justify-between gap-2 rounded-xl px-3 font-semibold transition-colors whitespace-nowrap ${
+                  easyMode ? 'min-h-[52px] text-base' : 'min-h-[44px] text-sm'
+                } ${
                   active
                     ? 'bg-gold-soft text-gold-soft-fg font-bold'
                     : 'text-muted hover:bg-subtle hover:text-ink'
                 } ${railCollapsed ? 'justify-center px-0' : ''}`}
               >
-                <span className="relative flex items-center justify-center shrink-0">
-                  <Icon className="h-[19px] w-[19px]" strokeWidth={active ? 2.1 : 1.75} aria-hidden="true" />
-                  {item.lockedBadge && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute -top-1 -right-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-ink text-surface"
-                    >
-                      <Lock className="h-2 w-2" strokeWidth={2.5} />
-                    </span>
-                  )}
+                <span className="flex items-center gap-3 min-w-0">
+                  <span className="relative flex items-center justify-center shrink-0">
+                    <Icon className="h-[19px] w-[19px]" strokeWidth={active ? 2.1 : 1.75} aria-hidden="true" />
+                    {item.lockedBadge && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-1 -right-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-ink text-surface"
+                      >
+                        <Lock className="h-2 w-2" strokeWidth={2.5} />
+                      </span>
+                    )}
+                  </span>
+                  {!railCollapsed && <span className="truncate">{item.label}</span>}
                 </span>
-                {!railCollapsed && <span className="truncate">{item.label}</span>}
+                {!railCollapsed && item.countBadge > 0 && (
+                  <span className="inline-flex min-w-[22px] items-center justify-center rounded-full bg-indigo-600 px-1.5 py-0.5 text-[11px] font-extrabold text-white tabular-nums">
+                    {item.countBadge}
+                  </span>
+                )}
               </Link>
             );
           })}
 
-          {!isEmployerRoute && !railCollapsed && (
+          {!isEmployerRoute && !railCollapsed && !easyMode && (
             <Link
               to="/talent/first-quest"
               aria-current={pathname === '/talent/first-quest' ? 'page' : undefined}
@@ -235,7 +265,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
         {/* Bottom Token Summary (Employer) or Quick Theme/Locale Footer */}
         <div className="border-t border-line p-3 space-y-2.5">
-          {isEmployerRoute && !railCollapsed && (
+          {isEmployerRoute && !railCollapsed && !easyMode && (
             <Link
               to="/employer/profile"
               className="flex items-center justify-between rounded-xl border border-line bg-gold-soft px-3.5 py-2.5 text-xs font-bold text-gold-soft-fg transition-colors hover:opacity-90"
@@ -254,31 +284,35 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
           {!railCollapsed && (
             <div className="flex items-center justify-between gap-2 px-1 text-xs text-muted">
-              <button
-                type="button"
-                onClick={() => setLocale(isId ? 'en' : 'id')}
-                aria-label={isId ? 'Switch to English' : 'Ubah ke Bahasa Indonesia'}
-                className="min-h-[36px] rounded-lg border border-line bg-canvas px-2.5 font-semibold text-ink hover:bg-subtle"
-              >
-                {isId ? 'ID' : 'EN'}
-              </button>
-              <select
-                aria-label={isId ? 'Mata uang' : 'Currency'}
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                className="min-h-[36px] rounded-lg border border-line bg-canvas px-2 font-semibold text-ink"
-              >
-                <option value="IDR">IDR</option>
-                <option value="USD">USD</option>
-                <option value="SGD">SGD</option>
-                <option value="EUR">EUR</option>
-                <option value="GBP">GBP</option>
-              </select>
+              {!easyMode && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setLocale(isId ? 'en' : 'id')}
+                    aria-label={isId ? 'Switch to English' : 'Ubah ke Bahasa Indonesia'}
+                    className="min-h-[36px] rounded-lg border border-line bg-canvas px-2.5 font-semibold text-ink hover:bg-subtle"
+                  >
+                    {isId ? 'ID' : 'EN'}
+                  </button>
+                  <select
+                    aria-label={isId ? 'Mata uang' : 'Currency'}
+                    value={currency}
+                    onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+                    className="min-h-[36px] rounded-lg border border-line bg-canvas px-2 font-semibold text-ink"
+                  >
+                    <option value="IDR">IDR</option>
+                    <option value="USD">USD</option>
+                    <option value="SGD">SGD</option>
+                    <option value="EUR">EUR</option>
+                    <option value="GBP">GBP</option>
+                  </select>
+                </>
+              )}
               <button
                 type="button"
                 onClick={toggleTheme}
                 aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-canvas text-ink hover:bg-subtle"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-canvas text-ink hover:bg-subtle ml-auto"
               >
                 {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </button>
@@ -290,7 +324,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       {/* Right Main Column (Full-width responsive canvas) */}
       <div className="flex min-h-screen min-w-0 flex-1 flex-col">
         {/* Top Utility Header: Mobile/Tablet Compact Bar + Desktop Contextual Strip */}
-        <header className="sticky top-0 z-30 flex h-14 lg:h-16 items-center justify-between gap-4 border-b border-line bg-surface/95 px-4 sm:px-6 lg:px-8 backdrop-blur-md">
+        <header className="sticky top-0 z-30 flex min-h-[56px] lg:min-h-[64px] items-center justify-between gap-3 border-b border-line bg-surface/95 px-4 sm:px-6 lg:px-8 py-2 backdrop-blur-md">
           {/* Left: Brand on Mobile/Tablet, Section Title on Desktop */}
           <div className="flex items-center gap-3 min-w-0">
             <Link to="/" aria-label="TIMU Home" className="lg:hidden shrink-0">
@@ -299,8 +333,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             <span className="hidden lg:inline-block truncate font-display text-base font-bold text-ink">
               {currentSectionTitle}
             </span>
-            {isDemoWorkspace && !demoBannerDismissed && (
-              <div className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-subtle px-2.5 py-1 text-xs font-medium text-muted">
+            {isDemoWorkspace && !demoBannerDismissed && !easyMode && (
+              <div className="hidden xl:inline-flex items-center gap-1.5 rounded-full bg-subtle px-2.5 py-1 text-xs font-medium text-muted">
                 <span>Demo Workspace</span>
                 <button
                   type="button"
@@ -336,12 +370,27 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             })}
           </nav>
 
-          {/* Right: Employer Token Chip + Quick Utility Controls */}
+          {/* Right: Easy Mode Toggle + Employer Token Chip + Quick Utility Controls */}
           <div className="flex items-center gap-2 shrink-0">
-            {isEmployerRoute && (
+            <button
+              type="button"
+              onClick={toggleEasyMode}
+              aria-pressed={easyMode}
+              data-testid="easy-mode-toggle"
+              className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-colors whitespace-nowrap ${
+                easyMode
+                  ? 'border-brand bg-brand text-brand-fg shadow-xs'
+                  : 'border-line-strong bg-subtle text-ink hover:border-brand'
+              }`}
+            >
+              <Eye className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{easyMode ? 'Mode Sederhana: AKTIF' : 'Mode Sederhana'}</span>
+            </button>
+
+            {isEmployerRoute && !easyMode && (
               <Link
                 to="/employer/profile"
-                className="inline-flex min-h-[38px] items-center gap-2 rounded-full bg-gold-soft px-3 py-1 text-xs font-bold text-gold-soft-fg transition-opacity hover:opacity-90 whitespace-nowrap"
+                className="hidden sm:inline-flex min-h-[38px] items-center gap-2 rounded-full bg-gold-soft px-3 py-1 text-xs font-bold text-gold-soft-fg transition-opacity hover:opacity-90 whitespace-nowrap"
               >
                 <span className="flex h-5 w-5 items-center justify-center rounded-full bg-gold text-[10px] font-extrabold text-gold-fg">
                   T
@@ -352,14 +401,16 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               </Link>
             )}
 
-            <button
-              type="button"
-              onClick={() => setLocale(isId ? 'en' : 'id')}
-              aria-label={isId ? 'Switch to English' : 'Ubah ke Bahasa Indonesia'}
-              className="lg:hidden min-h-[38px] min-w-[38px] rounded-xl border border-line bg-canvas px-2.5 text-xs font-bold text-ink hover:bg-subtle"
-            >
-              {isId ? 'ID' : 'EN'}
-            </button>
+            {!easyMode && (
+              <button
+                type="button"
+                onClick={() => setLocale(isId ? 'en' : 'id')}
+                aria-label={isId ? 'Switch to English' : 'Ubah ke Bahasa Indonesia'}
+                className="lg:hidden min-h-[38px] min-w-[38px] rounded-xl border border-line bg-canvas px-2.5 text-xs font-bold text-ink hover:bg-subtle"
+              >
+                {isId ? 'ID' : 'EN'}
+              </button>
+            )}
 
             <button
               type="button"
@@ -373,7 +424,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         </header>
 
         {/* Main Scrollable Content Area */}
-        <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-5 pb-24 sm:px-6 sm:pb-10 lg:px-8 lg:py-7">
+        <main
+          className={`mx-auto w-full max-w-[1200px] flex-1 px-4 pb-24 sm:px-6 sm:pb-10 lg:px-8 ${
+            easyMode ? 'py-6 lg:py-8 space-y-6' : 'py-5 lg:py-7'
+          }`}
+        >
           {children}
         </main>
       </div>

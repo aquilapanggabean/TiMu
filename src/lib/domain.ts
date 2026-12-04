@@ -1,9 +1,13 @@
 import type {
+  ApplicationStatus,
   BlindTalentCardData,
   CurrencyCode,
   DistanceUnit,
+  EscrowStatus,
   FirstQuestDraft,
   LocaleCode,
+  Opportunity,
+  OpportunityStatus,
   PlanType,
   TalentPublicProfile,
   TalentRevealedIdentity,
@@ -13,7 +17,61 @@ export const PLATFORM_ADMIN_FEE_RATE = 0.1;
 export const STARTER_EMPLOYER_TOKENS = 3;
 export const FIRST_QUEST_TOTAL_EXP = 100;
 export const FIRST_QUEST_STEP_EXP = [17, 17, 17, 17, 16, 16] as const;
+export const PROFILE_COMPLETION_EXP_REWARD = 20;
 export const POST_PAYOUT_EXP_REWARD = 75;
+export const REVIEW_WINDOW_HOURS = 72; // 3 x 24 hours Shopee-style inspection window
+
+export const CAREER_FIELD_OPTIONS = [
+  'IT & Digital',
+  'Art, Desain & Kreatif',
+  'Hospitality & F&B',
+  'Pemasaran & Media Sosial',
+  'Administrasi & Keuangan',
+  'Operasional & Event',
+  'Penulisan & Konten',
+] as const;
+
+export const UMKM_PRESET_SKILLS = [
+  'Desain Feed IG/Canva',
+  'Edit Video TikTok/Reels',
+  'Admin Marketplace',
+  'Foto Produk',
+  'Copywriting',
+  'Pembuatan Website UMKM',
+  'Pembukuan Dasar',
+  'Barista/Waitstaff Event',
+  'Desain Kemasan & Menu',
+  'Meta & TikTok Ads',
+  'Excel & Laporan Kas',
+  'MC & Panitia Event',
+  'Customer Service Chat',
+] as const;
+
+export const COLLABORATION_INTEREST_OPTIONS = [
+  'UMKM Kuliner',
+  'Fesyen Lokal',
+  'Event Kampus',
+  'Konten Harian',
+  'Proyek Jangka Pendek',
+  'Kafe & Kedai Kopi',
+  'Toko Online / Marketplace',
+  'Branding Produk Baru',
+  'Kerja Paruh Waktu',
+] as const;
+
+export const EMPLOYER_REPORT_REASONS = [
+  'Melewati deadline yang disepakati',
+  'Talenta tidak dapat dihubungi (ghosting)',
+  'Hasil tidak sesuai brief / kesepakatan',
+  'Indikasi penipuan atau pelanggaran aturan',
+] as const;
+
+export const TALENT_REPORT_REASONS = [
+  'UMKM tidak merespons setelah hasil dikirim',
+  'Permintaan di luar kesepakatan awal (scope creep)',
+  'UMKM menolak menyelesaikan proyek tanpa alasan jelas',
+  'Indikasi pelanggaran aturan atau transaksi di luar Escrow',
+] as const;
 
 export interface CurrencyConfig {
   code: CurrencyCode;
@@ -53,10 +111,9 @@ export const SUBSCRIPTION_PRICING: Record<
   verification_badge: { priceIdrMinor: 50000, priceUsdMinor: 349, periodDays: 30 },
 };
 
-// Approximate FX rates relative to USD for display of EUR/GBP/SGD pack prices (exact rates preserved for USD & IDR)
 const USD_MINOR_MULTIPLIER: Record<CurrencyCode, number> = {
   USD: 1,
-  IDR: 100, // unused when IDR exact price is passed
+  IDR: 100,
   EUR: 0.92,
   GBP: 0.79,
   SGD: 1.34,
@@ -195,10 +252,184 @@ export function validateTopSkills(skills: string[]): { valid: boolean; count: nu
     return {
       valid: false,
       count: unique.length,
-      error: `Select exactly 3 top skills (${unique.length}/3 selected).`,
+      error: `Pilih tepat 3 keahlian utama (${unique.length}/3 terpilih).`,
     };
   }
   return { valid: true, count: 3 };
+}
+
+/**
+ * Computes review deadline ISO string (+72 hours / 3x24h Shopee-style inspection window).
+ */
+export function computeReviewDeadlineIso(submittedAtIso: string, hours = REVIEW_WINDOW_HOURS): string {
+  const baseMs = new Date(submittedAtIso).getTime();
+  const safeBase = Number.isFinite(baseMs) ? baseMs : Date.now();
+  return new Date(safeBase + hours * 3600000).toISOString();
+}
+
+/**
+ * State Machine Guards (Pre-Funded Escrow, Pre-Publish Lock, Shortlist Cancel, Dispute Freeze)
+ */
+export function canTalentSubmitDeliverable(status: EscrowStatus): boolean {
+  return status === 'funded' || status === 'revision_requested';
+}
+
+export function canEmployerApproveRelease(status: EscrowStatus): boolean {
+  return status === 'deliverable_submitted';
+}
+
+export function canEmployerRequestRevision(status: EscrowStatus): boolean {
+  return status === 'deliverable_submitted';
+}
+
+export function canFileDispute(status: EscrowStatus): boolean {
+  return status === 'funded' || status === 'deliverable_submitted' || status === 'revision_requested';
+}
+
+export function canCancelOpportunityWithRefund(opp: Pick<Opportunity, 'status' | 'quotaFilled'>): boolean {
+  if (opp.status === 'pending_payment') return true;
+  return opp.status === 'open' && (opp.quotaFilled ?? 0) === 0;
+}
+
+export function canCancelShortlist(appStatus: ApplicationStatus, hasActiveContract: boolean): boolean {
+  return appStatus === 'shortlisted' && !hasActiveContract;
+}
+
+export function isOpportunityVisibleToTalent(status: OpportunityStatus): boolean {
+  return status === 'open';
+}
+
+export function formatQuotaLabel(
+  quotaTotal: number,
+  quotaFilled: number,
+  isId = true,
+  easyMode = false
+): string {
+  const safeTotal = Math.max(1, Math.floor(quotaTotal || 1));
+  const safeFilled = Math.max(0, Math.min(safeTotal, Math.floor(quotaFilled || 0)));
+  if (safeTotal === 1) {
+    if (isId) {
+      return easyMode ? 'Butuh 1 Orang (Sendiri)' : 'Butuh 1 Orang (Individu)';
+    }
+    return 'Needs 1 Person (Individual)';
+  }
+  if (isId) {
+    return `Butuh ${safeTotal} Orang (Tim) · Terisi ${safeFilled}/${safeTotal}`;
+  }
+  return `Needs ${safeTotal} People (Team) · Filled ${safeFilled}/${safeTotal}`;
+}
+
+export function computeProfileCompleteness(talent: TalentPublicProfile, fullName: string): boolean {
+  return (
+    fullName.trim().length >= 2 &&
+    talent.educationDetail.trim().length >= 3 &&
+    talent.experienceSummary.trim().length >= 10 &&
+    talent.topSkills.length >= 3 &&
+    talent.interests.length >= 1 &&
+    talent.careerField.trim().length >= 2
+  );
+}
+
+/**
+ * Weighted Score Talent Ranking with Fair Rookie Rotation:
+ * - Skill & career field match: up to 45 pts
+ * - Level & EXP strength: up to 30 pts
+ * - Active & Verified trust signals: up to 25 pts
+ * Inserts an eligible Rookie (Lv <= 1 or completedGigs <= 1) into early slot #2 (index 1)
+ * and every 4th slot thereafter so emerging talents are never buried.
+ */
+export function calculateTalentWeightedScore(
+  card: BlindTalentCardData,
+  options?: { preferredField?: string; targetSkills?: string[] }
+): number {
+  const t = card.talent;
+  let score = 0;
+
+  // 1. Skill & field fit (max 45)
+  const prefField = options?.preferredField?.trim().toLowerCase();
+  if (prefField && prefField !== 'all') {
+    if (t.careerField.toLowerCase() === prefField) score += 25;
+  } else {
+    score += 15;
+  }
+
+  const targets = (options?.targetSkills || []).map((s) => s.toLowerCase());
+  if (targets.length > 0) {
+    const matched = t.topSkills.filter((sk) =>
+      targets.some((tg) => sk.toLowerCase().includes(tg) || tg.includes(sk.toLowerCase()))
+    ).length;
+    score += Math.min(20, matched * 7);
+  } else {
+    score += Math.min(20, t.topSkills.length * 6);
+  }
+
+  // 2. Level & EXP (max 30)
+  score += Math.min(18, t.tierLevel * 5);
+  score += Math.min(12, Math.floor(t.expPoints / 40));
+
+  // 3. Active & Verified status (max 25)
+  if (t.isVerified) score += 12;
+  if (t.firstQuestCompleted) score += 8;
+  if (t.isPremium) score += 5;
+
+  return Math.min(100, Math.round(score));
+}
+
+export function rankTalentsWithRookieRotation(
+  cards: BlindTalentCardData[],
+  options?: { preferredField?: string; targetSkills?: string[] }
+): BlindTalentCardData[] {
+  if (cards.length <= 1) {
+    return cards.map((c) => ({
+      ...c,
+      matchScore: calculateTalentWeightedScore(c, options),
+      isRookieSpotlight: c.talent.tierLevel <= 1 || c.talent.completedGigsCount <= 1,
+    }));
+  }
+
+  const scored = cards.map((c) => ({
+    card: {
+      ...c,
+      matchScore: calculateTalentWeightedScore(c, options),
+      isRookieSpotlight: false,
+    },
+    isRookie: c.talent.tierLevel <= 1 || c.talent.completedGigsCount <= 1,
+  }));
+
+  const established = scored
+    .filter((x) => !x.isRookie)
+    .sort((a, b) => (b.card.matchScore ?? 0) - (a.card.matchScore ?? 0));
+
+  const rookies = scored
+    .filter((x) => x.isRookie)
+    .sort((a, b) => (b.card.matchScore ?? 0) - (a.card.matchScore ?? 0));
+
+  if (established.length === 0 || rookies.length === 0) {
+    return scored
+      .sort((a, b) => (b.card.matchScore ?? 0) - (a.card.matchScore ?? 0))
+      .map((x) => ({ ...x.card, isRookieSpotlight: x.isRookie }));
+  }
+
+  const result: BlindTalentCardData[] = [];
+  let eIdx = 0;
+  let rIdx = 0;
+
+  while (eIdx < established.length || rIdx < rookies.length) {
+    // Position 1 (index 1), 4 (index 4), 8 (index 8)... weave in a Rookie spotlight
+    const isRookieSlot = (result.length === 1 || (result.length > 1 && result.length % 4 === 0)) && rIdx < rookies.length;
+    if (isRookieSlot) {
+      result.push({ ...rookies[rIdx].card, isRookieSpotlight: true });
+      rIdx += 1;
+    } else if (eIdx < established.length) {
+      result.push(established[eIdx].card);
+      eIdx += 1;
+    } else if (rIdx < rookies.length) {
+      result.push({ ...rookies[rIdx].card, isRookieSpotlight: true });
+      rIdx += 1;
+    }
+  }
+
+  return result;
 }
 
 /**

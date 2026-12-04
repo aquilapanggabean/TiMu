@@ -1,16 +1,23 @@
-import React, { useMemo, useState } from 'react';
-import { Crown, MapPin, Search } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Crown, MapPin, Search, Users } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type { Opportunity } from '../types/timu';
-import { calculateDistanceKm, formatMoney } from '../lib/domain';
+import {
+  calculateDistanceKm,
+  formatMoney,
+  formatQuotaLabel,
+  isOpportunityVisibleToTalent,
+} from '../lib/domain';
 import { Modal } from '../components/Modal';
 import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
+import { OpportunityStatusBadge, WorkTypeBadge } from '../components/StatusBadge';
 
-type FilterChip = 'mine' | 'all' | 'escrow' | 'jobs' | 'remote';
+type FilterChip = 'all' | 'mine' | 'escrow_gig' | 'part_time' | 'full_time' | 'remote';
 
 export const TalentOpportunitiesPage: React.FC = () => {
   const {
     locale,
+    easyMode,
     loading,
     error,
     retryLoad,
@@ -32,21 +39,29 @@ export const TalentOpportunitiesPage: React.FC = () => {
   const [applyBusy, setApplyBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  const myCareerField = talentProfile?.careerField || 'Desain';
+  useEffect(() => {
+    if (talentProfile?.portfolioUrl) {
+      setPortfolioLink(talentProfile.portfolioUrl);
+    }
+  }, [talentProfile?.portfolioUrl]);
+
+  const myCareerField = talentProfile?.careerField || 'Art, Desain & Kreatif';
 
   const appliedOppIds = useMemo(
     () => new Set(applications.filter((a) => a.talentId === profile?.id).map((a) => a.opportunityId)),
     [applications, profile?.id]
   );
 
+  // Only show opportunities that have completed Pre-Publish Escrow (status === 'open')
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return opportunities
-      .filter((o) => o.status === 'open')
+      .filter((o) => isOpportunityVisibleToTalent(o.status))
       .filter((o) => {
         if (activeChip === 'mine') return o.careerField === myCareerField;
-        if (activeChip === 'escrow') return o.opportunityType === 'escrow_gig';
-        if (activeChip === 'jobs') return o.opportunityType === 'part_time' || o.opportunityType === 'full_time';
+        if (activeChip === 'escrow_gig') return o.opportunityType === 'escrow_gig';
+        if (activeChip === 'part_time') return o.opportunityType === 'part_time';
+        if (activeChip === 'full_time') return o.opportunityType === 'full_time';
         if (activeChip === 'remote') return o.workMode === 'remote';
         return true;
       })
@@ -76,7 +91,7 @@ export const TalentOpportunitiesPage: React.FC = () => {
           : `Application submitted to ${applyOpp.businessName}.`,
       });
     } else {
-      setFeedback({ type: 'error', text: res.error || 'Unable to submit application.' });
+      setFeedback({ type: 'error', text: res.error || 'Gagal mengirim lamaran.' });
     }
   };
 
@@ -84,25 +99,27 @@ export const TalentOpportunitiesPage: React.FC = () => {
   if (error) return <PageErrorState message={error} onRetry={retryLoad} />;
 
   const chips: { id: FilterChip; label: string }[] = [
-    { id: 'all', label: isId ? 'Semua Proyek' : 'All Projects' },
-    { id: 'mine', label: isId ? `Bidang Saya (${myCareerField})` : `My Field (${myCareerField})` },
-    { id: 'escrow', label: isId ? 'Proyek Escrow' : 'Escrow Projects' },
-    { id: 'jobs', label: isId ? 'Part-Time / Full-Time' : 'Part-Time / Full-Time' },
-    { id: 'remote', label: isId ? 'Remote' : 'Remote' },
+    { id: 'all', label: 'Semua' },
+    { id: 'mine', label: `Bidang Saya (${myCareerField})` },
+    { id: 'escrow_gig', label: 'Proyek' },
+    { id: 'part_time', label: 'Part-Time' },
+    { id: 'full_time', label: 'Full-Time' },
+    { id: 'remote', label: 'Remote' },
   ];
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="type-h1 text-ink">{isId ? 'Cari Proyek' : 'Find Projects'}</h1>
+        <h1 className="type-h1 text-ink">
+          {easyMode ? 'Cari Pekerjaan Aman' : isId ? 'Cari Proyek & Lowongan' : 'Find Projects'}
+        </h1>
         <p className="mt-1 text-sm text-muted">
-          {isId
-            ? 'Temukan proyek ber-Escrow dan lowongan kerja dari UMKM lokal maupun remote.'
-            : 'Browse Escrow-protected projects and part-time or full-time jobs from local and remote SMEs.'}
+          Semua peluang yang tampil di sini sudah mengamankan dana di{' '}
+          {easyMode ? 'Rekening Bersama Aman' : 'Dompet Escrow TiMu'}.
         </p>
       </div>
 
-      {/* Prominent Clean White Search + Horizontal Filter Pills */}
+      {/* Prominent Search + Unified Work Type Filter Chips */}
       <div className="space-y-3.5">
         <div className="relative max-w-xl">
           <Search
@@ -113,8 +130,8 @@ export const TalentOpportunitiesPage: React.FC = () => {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={isId ? 'Cari judul proyek, bidang, atau nama UMKM...' : 'Search project title, skill field, or SME...'}
-            aria-label={isId ? 'Cari proyek atau UMKM' : 'Search projects or SMEs'}
+            placeholder="Cari judul proyek, bidang, atau nama UMKM..."
+            aria-label="Cari proyek atau UMKM"
             className="w-full min-h-[48px] rounded-xl border border-line bg-surface pr-4 pl-11 text-sm text-ink placeholder:text-muted/80 shadow-xs focus:border-line-strong"
           />
         </div>
@@ -125,7 +142,7 @@ export const TalentOpportunitiesPage: React.FC = () => {
               key={chip.id}
               type="button"
               onClick={() => setActiveChip(chip.id)}
-              className={`min-h-[40px] rounded-full px-4 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[40px] rounded-xl px-4 text-xs font-bold transition-colors whitespace-nowrap ${
                 activeChip === chip.id
                   ? 'bg-brand text-brand-fg'
                   : 'border border-line bg-surface text-muted hover:border-line-strong hover:text-ink'
@@ -150,16 +167,12 @@ export const TalentOpportunitiesPage: React.FC = () => {
         </div>
       )}
 
-      {/* Responsive Card Grid (1-col Mobile, 2-col Tablet & Desktop) */}
+      {/* Responsive Card Grid */}
       {filtered.length === 0 ? (
         <div className="rounded-[20px] border border-line bg-surface p-10 text-center space-y-3">
-          <h2 className="type-h2 text-ink">
-            {isId ? 'Tidak ada proyek yang cocok' : 'No projects match your filter'}
-          </h2>
+          <h2 className="type-h2 text-ink">Tidak ada peluang yang cocok</h2>
           <p className="text-sm text-muted">
-            {isId
-              ? 'Coba kata kunci lain atau tampilkan semua proyek yang tersedia.'
-              : 'Try a different keyword or reset filters to see all open projects.'}
+            Coba kata kunci lain atau tampilkan semua proyek & lowongan yang terbuka.
           </p>
           <button
             type="button"
@@ -169,7 +182,7 @@ export const TalentOpportunitiesPage: React.FC = () => {
             }}
             className="min-h-[44px] rounded-xl bg-brand px-5 text-sm font-bold text-brand-fg"
           >
-            {isId ? 'Tampilkan Semua Proyek' : 'Show All Projects'}
+            Tampilkan Semua
           </button>
         </div>
       ) : (
@@ -185,44 +198,46 @@ export const TalentOpportunitiesPage: React.FC = () => {
                 className="flex flex-col justify-between rounded-[20px] border border-line bg-surface p-5 sm:p-6 transition-all hover:border-line-strong hover:shadow-card"
               >
                 <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-muted">
-                        {opp.businessName}
-                        {opp.isPriority && (
-                          <span className="ml-2 inline-flex items-center gap-1 font-bold text-gold-soft-fg">
-                            <Crown className="h-3 w-3" aria-hidden="true" />
-                            {isId ? 'Prioritas' : 'Priority'}
-                          </span>
-                        )}
-                      </p>
-                      <h2 className="mt-1 font-display text-lg font-bold text-ink leading-snug">
-                        {opp.title}
-                      </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <OpportunityStatusBadge status={opp.status} easyMode={easyMode} />
+                      <WorkTypeBadge type={opp.opportunityType} easyMode={easyMode} />
                     </div>
-                    <span className="shrink-0 font-display text-lg font-extrabold text-brand tabular-nums">
+                    <span className="font-display text-lg font-extrabold text-brand tabular-nums">
                       {formatMoney(opp.budgetMinor, opp.currency, locale)}
                     </span>
                   </div>
 
-                  <p className="inline-flex items-center gap-1.5 text-xs text-muted">
-                    <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span className="tabular-nums">
-                      {opp.workMode === 'remote'
-                        ? `Remote · ${opp.timezone}`
-                        : `${opp.city} · ${dist} km`}
+                  <div>
+                    <p className="text-xs font-medium text-muted">
+                      {opp.businessName}
+                      {opp.isPriority && (
+                        <span className="ml-2 inline-flex items-center gap-1 font-bold text-gold-soft-fg">
+                          <Crown className="h-3 w-3" aria-hidden="true" />
+                          Prioritas
+                        </span>
+                      )}
+                    </p>
+                    <h2 className="mt-1 font-display text-lg font-bold text-ink leading-snug">
+                      {opp.title}
+                    </h2>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span className="tabular-nums">
+                        {opp.workMode === 'remote'
+                          ? `Remote · ${opp.timezone}`
+                          : `${opp.city} · ${dist} km`}
+                      </span>
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>
-                      {opp.opportunityType === 'escrow_gig'
-                        ? isId
-                          ? 'Proyek Escrow'
-                          : 'Escrow Project'
-                        : opp.opportunityType === 'part_time'
-                        ? 'Part-Time'
-                        : 'Full-Time'}
+                    <span className="inline-flex items-center gap-1 font-semibold text-ink">
+                      <Users className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+                      {formatQuotaLabel(opp.quotaTotal || 1, opp.quotaFilled || 0)}
                     </span>
-                  </p>
+                  </div>
 
                   <p className="line-clamp-2 text-sm text-muted leading-relaxed">
                     {opp.description}
@@ -230,7 +245,7 @@ export const TalentOpportunitiesPage: React.FC = () => {
                 </div>
 
                 <div className="mt-5 flex items-center justify-between gap-3 border-t border-line pt-4">
-                  <span className="rounded-full bg-brand px-3 py-1 text-xs font-semibold text-brand-fg">
+                  <span className="rounded-lg bg-subtle px-2.5 py-1 text-xs font-bold text-ink">
                     {opp.careerField}
                   </span>
                   <button
@@ -243,13 +258,7 @@ export const TalentOpportunitiesPage: React.FC = () => {
                         : 'bg-gold text-gold-fg hover:bg-gold-hover'
                     }`}
                   >
-                    {alreadyApplied
-                      ? isId
-                        ? 'Sudah Dilamar'
-                        : 'Applied'
-                      : isId
-                      ? 'Lamar Proyek'
-                      : 'Apply to Project'}
+                    {alreadyApplied ? 'Sudah Dilamar' : easyMode ? 'Lamar Pekerjaan' : 'Lamar Proyek'}
                   </button>
                 </div>
               </article>
@@ -262,27 +271,27 @@ export const TalentOpportunitiesPage: React.FC = () => {
       <Modal
         open={Boolean(applyOpp)}
         onClose={() => setApplyOpp(null)}
-        title={applyOpp ? `${isId ? 'Lamar Proyek' : 'Apply to Project'}: ${applyOpp.title}` : ''}
+        title={applyOpp ? `Lamar: ${applyOpp.title}` : ''}
         description={
           applyOpp
-            ? `${applyOpp.businessName} · ${formatMoney(applyOpp.budgetMinor, applyOpp.currency, locale)}`
+            ? `${applyOpp.businessName} · ${formatMoney(applyOpp.budgetMinor, applyOpp.currency, locale)} · ${formatQuotaLabel(
+                applyOpp.quotaTotal || 1,
+                applyOpp.quotaFilled || 0
+              )}`
             : undefined
         }
       >
         <form onSubmit={handleApply} className="space-y-4">
           <div>
             <label htmlFor="opp-pitch" className="block text-xs font-bold text-ink mb-1.5">
-              {isId ? 'Pesan Lamaran' : 'Application Pitch'}
+              Pesan Lamaran (Min. 10 Karakter)
             </label>
             <textarea
               id="opp-pitch"
               rows={3}
               required
-              placeholder={
-                isId
-                  ? 'Jelaskan pengalaman relevan dan estimasi waktu penyelesaian...'
-                  : 'Explain your relevant experience and timeline...'
-              }
+              minLength={10}
+              placeholder="Jelaskan pengalaman relevan dan estimasi waktu penyelesaian..."
               value={pitch}
               onChange={(e) => setPitch(e.target.value)}
               className="w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink"
@@ -290,7 +299,7 @@ export const TalentOpportunitiesPage: React.FC = () => {
           </div>
           <div>
             <label htmlFor="opp-port" className="block text-xs font-bold text-ink mb-1.5">
-              {isId ? 'Tautan Portofolio' : 'Portfolio Link'}
+              Tautan Portofolio
             </label>
             <input
               id="opp-port"
@@ -305,13 +314,7 @@ export const TalentOpportunitiesPage: React.FC = () => {
             disabled={applyBusy}
             className="w-full min-h-[48px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
           >
-            {applyBusy
-              ? isId
-                ? 'Mengirim...'
-                : 'Submitting...'
-              : isId
-              ? 'Kirim Lamaran'
-              : 'Apply to Project'}
+            {applyBusy ? 'Mengirim...' : 'Kirim Lamaran'}
           </button>
         </form>
       </Modal>

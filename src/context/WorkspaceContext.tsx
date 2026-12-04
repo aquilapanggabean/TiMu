@@ -57,6 +57,8 @@ interface WorkspaceContextValue {
   setDistanceUnit: (u: DistanceUnit) => void;
   theme: ThemeMode;
   toggleTheme: () => void;
+  easyMode: boolean;
+  toggleEasyMode: () => void;
 
   profile: UserProfile | null;
   talentProfile: TalentPublicProfile | null;
@@ -94,7 +96,10 @@ interface WorkspaceContextValue {
     linkedinUrl: string;
     city: string;
     timezone: string;
-  }) => Promise<{ ok: boolean; error?: string }>;
+    careerField?: string;
+    topSkills?: string[];
+    interests?: string[];
+  }) => Promise<{ ok: boolean; expAwarded?: number; error?: string }>;
   saveEmployerProfile: (payload: {
     businessName: string;
     industry: string;
@@ -114,7 +119,10 @@ interface WorkspaceContextValue {
     budgetMinor: number;
     currency: CurrencyCode;
     deadline: string;
+    quotaTotal?: number;
   }) => Promise<{ ok: boolean; opportunity?: Opportunity; error?: string }>;
+  confirmOpportunityEscrow: (opportunityId: string) => Promise<{ ok: boolean; opportunity?: Opportunity; error?: string }>;
+  cancelOpportunityWithRefund: (opportunityId: string) => Promise<{ ok: boolean; refundedMinor?: number; error?: string }>;
   applyToOpportunity: (opportunityId: string, pitch: string, portfolioLink: string) => Promise<{ ok: boolean; error?: string }>;
   updateApplicationStatus: (applicationId: string, status: ApplicationStatus) => Promise<{ ok: boolean; error?: string }>;
   fundContract: (payload: {
@@ -127,6 +135,19 @@ interface WorkspaceContextValue {
     currency: CurrencyCode;
   }) => Promise<{ ok: boolean; contract?: EscrowContract; error?: string }>;
   submitDeliverable: (contractId: string, deliverableUrl: string, deliverableNote: string) => Promise<{ ok: boolean; error?: string }>;
+  requestRevision: (contractId: string, note: string) => Promise<{ ok: boolean; error?: string }>;
+  reportDispute: (
+    contractId: string,
+    payload: {
+      reportedByRole: 'employer' | 'talent';
+      reason: string;
+      chronology: string;
+      evidenceFileName?: string;
+      evidenceUrl?: string;
+      chatTranscriptAttached: boolean;
+      conversationId?: string;
+    }
+  ) => Promise<{ ok: boolean; error?: string }>;
   releaseContract: (contractId: string) => Promise<{ ok: boolean; certificate?: VerifiableCertificate; error?: string }>;
   withdrawWallet: (amountMinor: number, currency: CurrencyCode, payoutDestination: string) => Promise<{ ok: boolean; error?: string }>;
   buyTokenPack: (packId: 'pack_1' | 'pack_5' | 'pack_15', currency: CurrencyCode) => Promise<{ ok: boolean; error?: string }>;
@@ -212,6 +233,13 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return 'light';
     }
   });
+  const [easyMode, setEasyMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('timu_easy_mode') === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [talentProfile, setTalentProfile] = useState<TalentPublicProfile | null>(null);
@@ -262,8 +290,27 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [theme]);
 
+  // Sync Easy Mode (+20% font scale & spacing) to documentElement
+  useEffect(() => {
+    document.documentElement.setAttribute('data-easy-mode', easyMode ? 'true' : 'false');
+    if (easyMode) {
+      document.documentElement.classList.add('easy-mode');
+    } else {
+      document.documentElement.classList.remove('easy-mode');
+    }
+    try {
+      localStorage.setItem('timu_easy_mode', easyMode ? 'true' : 'false');
+    } catch {
+      // ignore storage errors
+    }
+  }, [easyMode]);
+
   const toggleTheme = useCallback(() => {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+  }, []);
+
+  const toggleEasyMode = useCallback(() => {
+    setEasyMode((prev) => !prev);
   }, []);
 
   const setLocale = useCallback((loc: LocaleCode) => {
@@ -615,12 +662,15 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       linkedinUrl: string;
       city: string;
       timezone: string;
+      careerField?: string;
+      topSkills?: string[];
+      interests?: string[];
     }) => {
       if (backendModeRef.current === 'local') {
         const localRes = localWorkspaceEngine.saveTalentProfile(activeSessionKey, payload);
         setProfile(localRes.profile);
         setTalentProfile(localRes.talentProfile);
-        return { ok: true };
+        return { ok: true, expAwarded: localRes.expAwarded };
       }
       try {
         const res = await fetchJsonSafe('/api/talent/profile', {
@@ -632,17 +682,17 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           const localRes = localWorkspaceEngine.saveTalentProfile(activeSessionKey, payload);
           setProfile(localRes.profile);
           setTalentProfile(localRes.talentProfile);
-          return { ok: true };
+          return { ok: true, expAwarded: localRes.expAwarded };
         }
-        if (!res.ok) return { ok: false, error: res.data?.error || 'Failed to save profile.' };
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal menyimpan profil.' };
         setProfile(res.data.profile);
         setTalentProfile(res.data.talentProfile);
-        return { ok: true };
+        return { ok: true, expAwarded: res.data.expAwarded || 0 };
       } catch {
         const localRes = localWorkspaceEngine.saveTalentProfile(activeSessionKey, payload);
         setProfile(localRes.profile);
         setTalentProfile(localRes.talentProfile);
-        return { ok: true };
+        return { ok: true, expAwarded: localRes.expAwarded };
       }
     },
     [activeSessionKey, apiHeaders]
@@ -738,10 +788,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       budgetMinor: number;
       currency: CurrencyCode;
       deadline: string;
+      quotaTotal?: number;
     }) => {
       if (backendModeRef.current === 'local') {
         const localRes = localWorkspaceEngine.publishOpportunity(activeSessionKey, payload);
-        if (!localRes.ok) return { ok: false, error: localRes.error };
+        if (!localRes.ok) return { ok: false, error: 'Gagal membuat proyek.' };
         setOpportunities((prev) => [localRes.opportunity, ...prev]);
         setEmployerProfile(localRes.employerProfile);
         setTokenLedger(localRes.tokenLedger);
@@ -755,24 +806,93 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         });
         if (!res.isJson) {
           const localRes = localWorkspaceEngine.publishOpportunity(activeSessionKey, payload);
-          if (!localRes.ok) return { ok: false, error: localRes.error };
           setOpportunities((prev) => [localRes.opportunity, ...prev]);
           setEmployerProfile(localRes.employerProfile);
           setTokenLedger(localRes.tokenLedger);
           return { ok: true, opportunity: localRes.opportunity };
         }
-        if (!res.ok) return { ok: false, error: res.data?.error || 'Failed to publish project.' };
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal membuat proyek.' };
         setOpportunities((prev) => [res.data.opportunity, ...prev]);
         setEmployerProfile(res.data.employerProfile);
         setTokenLedger(res.data.tokenLedger);
         return { ok: true, opportunity: res.data.opportunity };
       } catch {
         const localRes = localWorkspaceEngine.publishOpportunity(activeSessionKey, payload);
-        if (!localRes.ok) return { ok: false, error: localRes.error };
         setOpportunities((prev) => [localRes.opportunity, ...prev]);
         setEmployerProfile(localRes.employerProfile);
         setTokenLedger(localRes.tokenLedger);
         return { ok: true, opportunity: localRes.opportunity };
+      }
+    },
+    [activeSessionKey, apiHeaders]
+  );
+
+  const confirmOpportunityEscrow = useCallback(
+    async (opportunityId: string) => {
+      const applyOpp = (opp: Opportunity) => {
+        setOpportunities((prev) => prev.map((o) => (o.id === opportunityId ? opp : o)));
+      };
+      if (backendModeRef.current === 'local') {
+        const localRes = localWorkspaceEngine.confirmOpportunityEscrow(activeSessionKey, opportunityId);
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        applyOpp(localRes.opportunity);
+        return { ok: true, opportunity: localRes.opportunity };
+      }
+      try {
+        const res = await fetchJsonSafe(`/api/employer/opportunities/${opportunityId}/confirm-escrow`, {
+          method: 'POST',
+          headers: apiHeaders(),
+        });
+        if (!res.isJson) {
+          const localRes = localWorkspaceEngine.confirmOpportunityEscrow(activeSessionKey, opportunityId);
+          if (!localRes.ok) return { ok: false, error: localRes.error };
+          applyOpp(localRes.opportunity);
+          return { ok: true, opportunity: localRes.opportunity };
+        }
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal mengonfirmasi pembayaran Escrow.' };
+        applyOpp(res.data.opportunity);
+        return { ok: true, opportunity: res.data.opportunity };
+      } catch {
+        const localRes = localWorkspaceEngine.confirmOpportunityEscrow(activeSessionKey, opportunityId);
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        applyOpp(localRes.opportunity);
+        return { ok: true, opportunity: localRes.opportunity };
+      }
+    },
+    [activeSessionKey, apiHeaders]
+  );
+
+  const cancelOpportunityWithRefund = useCallback(
+    async (opportunityId: string) => {
+      const applyCancel = (opp: Opportunity, updatedApps?: Application[]) => {
+        setOpportunities((prev) => prev.map((o) => (o.id === opportunityId ? opp : o)));
+        if (updatedApps) setApplications(updatedApps);
+      };
+      if (backendModeRef.current === 'local') {
+        const localRes = localWorkspaceEngine.cancelOpportunityWithRefund(activeSessionKey, opportunityId);
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        applyCancel(localRes.opportunity);
+        return { ok: true, refundedMinor: localRes.refundedMinor };
+      }
+      try {
+        const res = await fetchJsonSafe(`/api/employer/opportunities/${opportunityId}/cancel-refund`, {
+          method: 'POST',
+          headers: apiHeaders(),
+        });
+        if (!res.isJson) {
+          const localRes = localWorkspaceEngine.cancelOpportunityWithRefund(activeSessionKey, opportunityId);
+          if (!localRes.ok) return { ok: false, error: localRes.error };
+          applyCancel(localRes.opportunity);
+          return { ok: true, refundedMinor: localRes.refundedMinor };
+        }
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal membatalkan proyek.' };
+        applyCancel(res.data.opportunity, res.data.applications);
+        return { ok: true, refundedMinor: res.data.refundedMinor || 0 };
+      } catch {
+        const localRes = localWorkspaceEngine.cancelOpportunityWithRefund(activeSessionKey, opportunityId);
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        applyCancel(localRes.opportunity);
+        return { ok: true, refundedMinor: localRes.refundedMinor };
       }
     },
     [activeSessionKey, apiHeaders]
@@ -798,7 +918,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           setApplications((prev) => [localRes.application, ...prev]);
           return { ok: true };
         }
-        if (!res.ok) return { ok: false, error: res.data?.error || 'Could not submit application.' };
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal mengirim lamaran.' };
         setApplications((prev) => [res.data.application, ...prev]);
         return { ok: true };
       } catch {
@@ -831,7 +951,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           setApplications((prev) => prev.map((a) => (a.id === applicationId ? localRes.application : a)));
           return { ok: true };
         }
-        if (!res.ok) return { ok: false, error: res.data?.error || 'Could not update application.' };
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal memperbarui status lamaran.' };
         setApplications((prev) => prev.map((a) => (a.id === applicationId ? res.data.application : a)));
         return { ok: true };
       } catch {
@@ -854,18 +974,24 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       grossAmountMinor: number;
       currency: CurrencyCode;
     }) => {
-      const applyFunded = (contract: EscrowContract) => {
+      const applyFunded = (data: any) => {
+        const contract: EscrowContract = data.contract;
         setContracts((prev) => [contract, ...prev]);
-        if (payload.conversationId) {
+        if (data.opportunities) setOpportunities(data.opportunities);
+        if (data.applications) setApplications(data.applications);
+        if (data.conversations) {
+          setConversations(data.conversations);
+        } else if (payload.conversationId) {
           setConversations((prev) =>
             prev.map((c) => (c.id === payload.conversationId ? { ...c, contractId: contract.id } : c))
           );
         }
+        if (data.messagesByConversation) setMessagesByConversation(data.messagesByConversation);
       };
 
       if (backendModeRef.current === 'local') {
         const localRes = localWorkspaceEngine.fundContract(activeSessionKey, payload);
-        applyFunded(localRes.contract);
+        applyFunded(localRes);
         return { ok: true, contract: localRes.contract };
       }
       try {
@@ -876,15 +1002,15 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         });
         if (!res.isJson) {
           const localRes = localWorkspaceEngine.fundContract(activeSessionKey, payload);
-          applyFunded(localRes.contract);
+          applyFunded(localRes);
           return { ok: true, contract: localRes.contract };
         }
-        if (!res.ok) return { ok: false, error: res.data?.error || 'Could not fund Escrow contract.' };
-        applyFunded(res.data.contract);
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal membuka kontrak Escrow.' };
+        applyFunded(res.data);
         return { ok: true, contract: res.data.contract };
       } catch {
         const localRes = localWorkspaceEngine.fundContract(activeSessionKey, payload);
-        applyFunded(localRes.contract);
+        applyFunded(localRes);
         return { ok: true, contract: localRes.contract };
       }
     },
@@ -893,10 +1019,16 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const submitDeliverable = useCallback(
     async (contractId: string, deliverableUrl: string, deliverableNote: string) => {
+      const applySub = (data: any) => {
+        setContracts((prev) => prev.map((c) => (c.id === contractId ? data.contract : c)));
+        if (data.opportunities) setOpportunities(data.opportunities);
+        if (data.conversations) setConversations(data.conversations);
+        if (data.messagesByConversation) setMessagesByConversation(data.messagesByConversation);
+      };
       if (backendModeRef.current === 'local') {
         const localRes = localWorkspaceEngine.submitDeliverable(activeSessionKey, contractId, deliverableUrl, deliverableNote);
         if (!localRes.ok) return { ok: false, error: localRes.error };
-        setContracts((prev) => prev.map((c) => (c.id === contractId ? localRes.contract : c)));
+        applySub(localRes);
         return { ok: true };
       }
       try {
@@ -908,16 +1040,105 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (!res.isJson) {
           const localRes = localWorkspaceEngine.submitDeliverable(activeSessionKey, contractId, deliverableUrl, deliverableNote);
           if (!localRes.ok) return { ok: false, error: localRes.error };
-          setContracts((prev) => prev.map((c) => (c.id === contractId ? localRes.contract : c)));
+          applySub(localRes);
           return { ok: true };
         }
-        if (!res.ok) return { ok: false, error: res.data?.error || 'Could not submit deliverable.' };
-        setContracts((prev) => prev.map((c) => (c.id === contractId ? res.data.contract : c)));
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal mengirim hasil kerja.' };
+        applySub(res.data);
         return { ok: true };
       } catch {
         const localRes = localWorkspaceEngine.submitDeliverable(activeSessionKey, contractId, deliverableUrl, deliverableNote);
         if (!localRes.ok) return { ok: false, error: localRes.error };
-        setContracts((prev) => prev.map((c) => (c.id === contractId ? localRes.contract : c)));
+        applySub(localRes);
+        return { ok: true };
+      }
+    },
+    [activeSessionKey, apiHeaders]
+  );
+
+  const requestRevision = useCallback(
+    async (contractId: string, note: string) => {
+      const applyRev = (data: any) => {
+        setContracts((prev) => prev.map((c) => (c.id === contractId ? data.contract : c)));
+        if (data.opportunities) setOpportunities(data.opportunities);
+        if (data.conversations) setConversations(data.conversations);
+        if (data.messagesByConversation) setMessagesByConversation(data.messagesByConversation);
+      };
+      if (backendModeRef.current === 'local') {
+        const localRes = localWorkspaceEngine.requestRevision(activeSessionKey, contractId, note);
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        applyRev(localRes);
+        return { ok: true };
+      }
+      try {
+        const res = await fetchJsonSafe(`/api/contracts/${contractId}/revision`, {
+          method: 'POST',
+          headers: apiHeaders(),
+          body: JSON.stringify({ note }),
+        });
+        if (!res.isJson) {
+          const localRes = localWorkspaceEngine.requestRevision(activeSessionKey, contractId, note);
+          if (!localRes.ok) return { ok: false, error: localRes.error };
+          applyRev(localRes);
+          return { ok: true };
+        }
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal mengirim permintaan revisi.' };
+        applyRev(res.data);
+        return { ok: true };
+      } catch {
+        const localRes = localWorkspaceEngine.requestRevision(activeSessionKey, contractId, note);
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        applyRev(localRes);
+        return { ok: true };
+      }
+    },
+    [activeSessionKey, apiHeaders]
+  );
+
+  const reportDispute = useCallback(
+    async (
+      contractId: string,
+      payload: {
+        reportedByRole: 'employer' | 'talent';
+        reason: string;
+        chronology: string;
+        evidenceFileName?: string;
+        evidenceUrl?: string;
+        chatTranscriptAttached: boolean;
+        conversationId?: string;
+      }
+    ) => {
+      const applyDispute = (data: any) => {
+        setContracts((prev) => prev.map((c) => (c.id === contractId ? data.contract : c)));
+        if (data.opportunities) setOpportunities(data.opportunities);
+        if (data.conversations) setConversations(data.conversations);
+        if (data.messagesByConversation) setMessagesByConversation(data.messagesByConversation);
+      };
+      if (backendModeRef.current === 'local') {
+        const localRes = localWorkspaceEngine.reportDispute(activeSessionKey, contractId, payload);
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        applyDispute(localRes);
+        return { ok: true };
+      }
+      try {
+        const res = await fetchJsonSafe(`/api/contracts/${contractId}/dispute`, {
+          method: 'POST',
+          headers: apiHeaders(),
+          body: JSON.stringify(payload),
+        });
+        if (!res.isJson) {
+          const localRes = localWorkspaceEngine.reportDispute(activeSessionKey, contractId, payload);
+          if (!localRes.ok) return { ok: false, error: localRes.error };
+          applyDispute(localRes);
+          return { ok: true };
+        }
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal mengirim laporan sengketa.' };
+        applyDispute(res.data);
+        return { ok: true };
+      } catch {
+        const localRes = localWorkspaceEngine.reportDispute(activeSessionKey, contractId, payload);
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        applyDispute(localRes);
         return { ok: true };
       }
     },
@@ -928,6 +1149,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     async (contractId: string) => {
       const applyRelease = (data: any) => {
         setContracts((prev) => prev.map((c) => (c.id === contractId ? data.contract : c)));
+        if (data.opportunities) setOpportunities(data.opportunities);
         if (data.certificate) {
           setCertificates((prev) =>
             prev.some((c) => c.id === data.certificate.id) ? prev : [data.certificate, ...prev]
@@ -937,7 +1159,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           setSkillBadges((prev) => [data.badge, ...prev]);
         }
         if (data.talentProfile) setTalentProfile(data.talentProfile);
+        if (data.blindTalents) setBlindTalents(data.blindTalents);
         if (data.walletTransactions) setWalletTransactions(data.walletTransactions);
+        if (data.conversations) setConversations(data.conversations);
+        if (data.messagesByConversation) setMessagesByConversation(data.messagesByConversation);
       };
 
       if (backendModeRef.current === 'local') {
@@ -957,7 +1182,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           applyRelease(localRes);
           return { ok: true, certificate: localRes.certificate };
         }
-        if (!res.ok) return { ok: false, error: res.data?.error || 'Could not release Escrow funds.' };
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal mencairkan dana Escrow.' };
         applyRelease(res.data);
         return { ok: true, certificate: res.data.certificate };
       } catch {
@@ -1144,6 +1369,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setDistanceUnit,
     theme,
     toggleTheme,
+    easyMode,
+    toggleEasyMode,
     profile,
     talentProfile,
     employerProfile,
@@ -1169,10 +1396,14 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     saveEmployerProfile,
     unlockTalent,
     publishOpportunity,
+    confirmOpportunityEscrow,
+    cancelOpportunityWithRefund,
     applyToOpportunity,
     updateApplicationStatus,
     fundContract,
     submitDeliverable,
+    requestRevision,
+    reportDispute,
     releaseContract,
     withdrawWallet,
     buyTokenPack,

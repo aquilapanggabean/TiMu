@@ -5,6 +5,14 @@ import {
   calculateEscrowBreakdown,
   calculateFirstQuestExp,
   calculateTimezoneOverlapHours,
+  canCancelOpportunityWithRefund,
+  canCancelShortlist,
+  canEmployerApproveRelease,
+  canEmployerRequestRevision,
+  canFileDispute,
+  canTalentSubmitDeliverable,
+  computeProfileCompleteness,
+  computeReviewDeadlineIso,
   deductTokenAtomically,
   evaluateFirstQuestSteps,
   generateVerificationCode,
@@ -12,6 +20,7 @@ import {
   getTierFromExp,
   getTokenPackPriceMinor,
   POST_PAYOUT_EXP_REWARD,
+  PROFILE_COMPLETION_EXP_REWARD,
   TOKEN_PACKS,
   validateTopSkills,
 } from './domain';
@@ -22,6 +31,7 @@ import type {
   ChatMessage,
   Conversation,
   CurrencyCode,
+  DisputeReport,
   EscrowContract,
   FirstQuestDraft,
   Opportunity,
@@ -34,7 +44,8 @@ import type {
   WorkMode,
 } from '../types/timu';
 
-const STORAGE_PREFIX = 'timu_local_workspace_v2_';
+// Bump storage key to v3 so upgraded schema (quotaTotal, Shopee review flow, expanded career fields) initializes cleanly
+const STORAGE_PREFIX = 'timu_local_workspace_v3_';
 
 function randomId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
@@ -96,6 +107,26 @@ function buildCards(ws: WorkspaceState): BlindTalentCardData[] {
   });
 }
 
+function appendSystemMessage(ws: WorkspaceState, conversationId: string, body: string, senderName = 'TIMU') {
+  const conv = ws.conversations.find((c) => c.id === conversationId);
+  if (!conv) return;
+  const nowIso = new Date().toISOString();
+  const msg: ChatMessage = {
+    id: randomId('msg'),
+    conversationId,
+    senderId: 'system',
+    senderName,
+    body,
+    createdAt: nowIso,
+  };
+  ws.messagesByConversation[conversationId] = [
+    ...(ws.messagesByConversation[conversationId] || []),
+    msg,
+  ];
+  conv.lastMessagePreview = body.slice(0, 120);
+  conv.lastMessageAt = nowIso;
+}
+
 export const localWorkspaceEngine = {
   getWorkspaceSnapshot(sessionKey: string) {
     const ws = loadState(sessionKey);
@@ -144,7 +175,7 @@ export const localWorkspaceEngine = {
     const ws = loadState(sessionKey);
     const skillCheck = validateTopSkills(draft.topSkills);
     if (!skillCheck.valid) {
-      return { ok: false as const, error: skillCheck.error || 'Select exactly 3 Top Skills.' };
+      return { ok: false as const, error: skillCheck.error || 'Pilih tepat 3 Keahlian Utama.' };
     }
     const steps = evaluateFirstQuestSteps(draft);
     const questExp = calculateFirstQuestExp(steps);
@@ -155,13 +186,14 @@ export const localWorkspaceEngine = {
     ws.profile.timezone = draft.timezone.trim();
     ws.talentPhonePrivate = draft.phonePrivate.trim();
 
+    const nextExp = Math.max(ws.talentProfile.expPoints, questExp);
     ws.talentProfile = {
       ...ws.talentProfile,
       category: draft.category.trim(),
       educationDetail: draft.educationDetail.trim(),
       hasNoFormalExperience: draft.hasNoFormalExperience,
       experienceSummary: draft.hasNoFormalExperience
-        ? 'No formal work experience yet. Ready for mentored First Quest and SME Escrow projects.'
+        ? 'Belum ada pengalaman kerja formal. Siap belajar melalui proyek UMKM ber-Escrow.'
         : draft.experienceSummary.trim(),
       bootcampHistory: draft.bootcampHistory.trim(),
       interests: draft.interests,
@@ -172,8 +204,8 @@ export const localWorkspaceEngine = {
       city: draft.city.trim(),
       countryCode: draft.countryCode.trim(),
       timezone: draft.timezone.trim(),
-      expPoints: Math.max(ws.talentProfile.expPoints, questExp),
-      tierLevel: getTierFromExp(Math.max(ws.talentProfile.expPoints, questExp)).level,
+      expPoints: nextExp,
+      tierLevel: getTierFromExp(nextExp).level,
       firstQuestCompleted: questExp >= 100,
     };
 
@@ -192,12 +224,24 @@ export const localWorkspaceEngine = {
       linkedinUrl: string;
       city: string;
       timezone: string;
+      careerField?: string;
+      topSkills?: string[];
+      interests?: string[];
     }
   ) {
     const ws = loadState(sessionKey);
     ws.profile.fullName = payload.fullName.trim() || ws.profile.fullName;
     ws.profile.city = payload.city.trim() || ws.profile.city;
     ws.profile.timezone = payload.timezone.trim() || ws.profile.timezone;
+    const nextSkills =
+      payload.topSkills && payload.topSkills.length > 0
+        ? Array.from(new Set(payload.topSkills.map((s) => s.trim()).filter(Boolean))).slice(0, 6)
+        : ws.talentProfile.topSkills;
+    const nextInterests =
+      payload.interests && payload.interests.length > 0
+        ? Array.from(new Set(payload.interests.map((i) => i.trim()).filter(Boolean))).slice(0, 6)
+        : ws.talentProfile.interests;
+
     ws.talentProfile = {
       ...ws.talentProfile,
       educationDetail: payload.educationDetail.trim(),
@@ -207,9 +251,25 @@ export const localWorkspaceEngine = {
       linkedinUrl: payload.linkedinUrl.trim(),
       city: payload.city.trim() || ws.talentProfile.city,
       timezone: payload.timezone.trim() || ws.talentProfile.timezone,
+      careerField: payload.careerField?.trim() || ws.talentProfile.careerField,
+      topSkills: nextSkills,
+      interests: nextInterests,
     };
+
+    // Award one-time +20 EXP when profile is complete
+    let expAwarded = 0;
+    if (
+      !ws.talentProfile.profileCompletionExpAwarded &&
+      computeProfileCompleteness(ws.talentProfile, ws.profile.fullName)
+    ) {
+      ws.talentProfile.expPoints += PROFILE_COMPLETION_EXP_REWARD;
+      ws.talentProfile.tierLevel = getTierFromExp(ws.talentProfile.expPoints).level;
+      ws.talentProfile.profileCompletionExpAwarded = true;
+      expAwarded = PROFILE_COMPLETION_EXP_REWARD;
+    }
+
     saveState(sessionKey, ws);
-    return { ok: true as const, profile: ws.profile, talentProfile: ws.talentProfile };
+    return { ok: true as const, profile: ws.profile, talentProfile: ws.talentProfile, expAwarded };
   },
 
   saveEmployerProfile(
@@ -231,13 +291,13 @@ export const localWorkspaceEngine = {
   unlockTalent(sessionKey: string, talentId: string) {
     const ws = loadState(sessionKey);
     const cand = ws.candidates.find((c) => c.publicProfile.userId === talentId);
-    if (!cand) return { ok: false as const, error: 'Candidate not found.' };
+    if (!cand) return { ok: false as const, error: 'Kandidat tidak ditemukan.' };
 
     const alreadyUnlocked = ws.unlockedTalentIds.includes(talentId);
     if (!alreadyUnlocked) {
       const deduction = deductTokenAtomically(ws.employerProfile.tokenBalance, 1);
       if (!deduction.ok) {
-        return { ok: false as const, error: 'Insufficient Token balance. Top up Tokens to unlock.' };
+        return { ok: false as const, error: 'Saldo Token tidak cukup. Isi Token untuk membuka profil.' };
       }
       ws.employerProfile.tokenBalance = deduction.nextBalance;
       ws.unlockedTalentIds.push(talentId);
@@ -245,7 +305,7 @@ export const localWorkspaceEngine = {
         id: randomId('tl'),
         employerId: ws.profile.id,
         delta: -1,
-        reason: `Unlock Talent (${cand.publicProfile.candidateCode})`,
+        reason: `Buka Profil Talenta (${cand.publicProfile.candidateCode})`,
         referenceId: talentId,
         createdAt: new Date().toISOString(),
       });
@@ -264,7 +324,7 @@ export const localWorkspaceEngine = {
         talentName: cand.identity.fullName,
         talentAvatarUrl: cand.identity.avatarUrl,
         talentCandidateCode: cand.publicProfile.candidateCode,
-        lastMessagePreview: 'Profile unlocked. Start discussing project scope and Escrow.',
+        lastMessagePreview: 'Profil terbuka. Silakan diskusikan detail proyek dan Rekening Bersama (Escrow).',
         lastMessageAt: nowIso,
       };
       ws.conversations.unshift(conv);
@@ -274,7 +334,7 @@ export const localWorkspaceEngine = {
           conversationId: conv.id,
           senderId: 'system',
           senderName: 'TIMU',
-          body: `${cand.identity.fullName} unlocked (1 Token). Private WhatsApp/phone remains protected until the talent opts in.`,
+          body: `${cand.identity.fullName} terbuka (1 Token). Transaksi dan kesepakatan di chat TiMu dilindungi Escrow.`,
           createdAt: nowIso,
         },
       ];
@@ -308,6 +368,10 @@ export const localWorkspaceEngine = {
     };
   },
 
+  /**
+   * Pre-Publish Lock: Creating a project saves it as 'pending_payment'
+   * and does NOT publish it to the talent feed until Escrow payment is confirmed.
+   */
   publishOpportunity(
     sessionKey: string,
     payload: {
@@ -322,14 +386,11 @@ export const localWorkspaceEngine = {
       budgetMinor: number;
       currency: CurrencyCode;
       deadline: string;
+      quotaTotal?: number;
     }
   ) {
     const ws = loadState(sessionKey);
-    const deduction = deductTokenAtomically(ws.employerProfile.tokenBalance, 1);
-    if (!deduction.ok) {
-      return { ok: false as const, error: 'Insufficient Token balance. Top up 1 Token to post.' };
-    }
-    ws.employerProfile.tokenBalance = deduction.nextBalance;
+    const quotaTotal = Math.max(1, Math.min(20, Math.floor(payload.quotaTotal || 1)));
     const opportunity: Opportunity = {
       id: randomId('opp'),
       employerId: ws.profile.id,
@@ -348,19 +409,13 @@ export const localWorkspaceEngine = {
       budgetMinor: Math.max(1, Math.round(payload.budgetMinor)),
       currency: payload.currency,
       deadline: payload.deadline,
+      quotaTotal,
+      quotaFilled: 0,
       isPriority: ws.employerProfile.isPremium,
-      status: 'open',
+      status: 'pending_payment',
       createdAt: new Date().toISOString(),
     };
     ws.opportunities.unshift(opportunity);
-    ws.tokenLedger.unshift({
-      id: randomId('tl'),
-      employerId: ws.profile.id,
-      delta: -1,
-      reason: `Post Project: ${opportunity.title}`,
-      referenceId: opportunity.id,
-      createdAt: new Date().toISOString(),
-    });
     saveState(sessionKey, ws);
     return {
       ok: true as const,
@@ -370,15 +425,55 @@ export const localWorkspaceEngine = {
     };
   },
 
+  confirmOpportunityEscrow(sessionKey: string, opportunityId: string) {
+    const ws = loadState(sessionKey);
+    const opp = ws.opportunities.find((o) => o.id === opportunityId);
+    if (!opp) return { ok: false as const, error: 'Proyek tidak ditemukan.' };
+    if (opp.status !== 'pending_payment') {
+      return { ok: false as const, error: 'Escrow proyek ini sudah dibayar sebelumnya.' };
+    }
+    const nowIso = new Date().toISOString();
+    opp.status = 'open';
+    opp.escrowFundedMinor = opp.budgetMinor;
+    opp.escrowPaymentRef = `escrow_pre_${Math.random().toString(36).slice(2, 10)}`;
+    opp.escrowPaidAt = nowIso;
+    saveState(sessionKey, ws);
+    return { ok: true as const, opportunity: opp };
+  },
+
+  cancelOpportunityWithRefund(sessionKey: string, opportunityId: string) {
+    const ws = loadState(sessionKey);
+    const opp = ws.opportunities.find((o) => o.id === opportunityId);
+    if (!opp) return { ok: false as const, error: 'Proyek tidak ditemukan.' };
+    if (!canCancelOpportunityWithRefund(opp)) {
+      return {
+        ok: false as const,
+        error: 'Proyek yang sudah memiliki talenta aktif tidak dapat dibatalkan langsung.',
+      };
+    }
+    const wasPaid = opp.status === 'open' && (opp.escrowFundedMinor ?? 0) > 0;
+    opp.status = 'closed';
+    for (const app of ws.applications) {
+      if (app.opportunityId === opp.id && app.status !== 'hired') {
+        app.status = 'closed';
+      }
+    }
+    saveState(sessionKey, ws);
+    return { ok: true as const, opportunity: opp, refundedMinor: wasPaid ? opp.escrowFundedMinor || opp.budgetMinor : 0 };
+  },
+
   applyToOpportunity(sessionKey: string, opportunityId: string, pitch: string, portfolioLink: string) {
     const ws = loadState(sessionKey);
     const opp = ws.opportunities.find((o) => o.id === opportunityId);
-    if (!opp) return { ok: false as const, error: 'Project not found.' };
+    if (!opp) return { ok: false as const, error: 'Proyek tidak ditemukan.' };
+    if (opp.status !== 'open') {
+      return { ok: false as const, error: 'Proyek belum tayang atau sudah tidak menerima pelamar.' };
+    }
     const existing = ws.applications.find(
       (a) => a.opportunityId === opportunityId && a.talentId === ws.profile.id
     );
     if (existing) {
-      return { ok: false as const, error: 'You have already applied to this project.' };
+      return { ok: false as const, error: 'Anda sudah melamar proyek ini.' };
     }
     const application: Application = {
       id: `${opportunityId}_${ws.profile.id}`,
@@ -404,7 +499,24 @@ export const localWorkspaceEngine = {
   updateApplicationStatus(sessionKey: string, applicationId: string, status: ApplicationStatus) {
     const ws = loadState(sessionKey);
     const app = ws.applications.find((a) => a.id === applicationId);
-    if (!app) return { ok: false as const, error: 'Application not found.' };
+    if (!app) return { ok: false as const, error: 'Lamaran tidak ditemukan.' };
+
+    // Guard shortlist cancellation if contract already started
+    if (app.status === 'shortlisted' && status === 'applied') {
+      const hasActive = ws.contracts.some(
+        (c) =>
+          c.opportunityId === app.opportunityId &&
+          c.talentId === app.talentId &&
+          c.escrowStatus !== 'refunded'
+      );
+      if (!canCancelShortlist(app.status, hasActive)) {
+        return {
+          ok: false as const,
+          error: 'Shortlist tidak dapat dibatalkan karena kontrak Escrow sudah dimulai.',
+        };
+      }
+    }
+
     app.status = status;
     saveState(sessionKey, ws);
     return { ok: true as const, application: app };
@@ -448,41 +560,213 @@ export const localWorkspaceEngine = {
       providerPaymentIntentId: `escrow_sbx_${Math.random().toString(36).slice(2, 10)}`,
       deliverableUrl: '',
       deliverableNote: '',
+      revisionNotes: [],
       createdAt: nowIso,
       updatedAt: nowIso,
     };
     ws.contracts.unshift(contract);
-    if (payload.conversationId) {
-      const conv = ws.conversations.find((c) => c.id === payload.conversationId);
-      if (conv) conv.contractId = contract.id;
+
+    // Sync linked Opportunity status -> 'active' & increment quotaFilled
+    let updatedOpp: Opportunity | undefined;
+    if (payload.opportunityId) {
+      const opp = ws.opportunities.find((o) => o.id === payload.opportunityId);
+      if (opp) {
+        opp.quotaFilled = Math.min(opp.quotaTotal || 1, (opp.quotaFilled || 0) + 1);
+        opp.status = 'active';
+        opp.escrowFundedMinor = opp.escrowFundedMinor || breakdown.grossAmountMinor;
+        updatedOpp = opp;
+      }
+      // Mark matching application as hired
+      const matchingApp = ws.applications.find(
+        (a) => a.opportunityId === payload.opportunityId && a.talentId === payload.talentId
+      );
+      if (matchingApp) matchingApp.status = 'hired';
     }
+
+    const conv = payload.conversationId
+      ? ws.conversations.find((c) => c.id === payload.conversationId)
+      : ws.conversations.find((c) => c.talentId === payload.talentId && c.employerId === ws.profile.id);
+    if (conv) {
+      conv.contractId = contract.id;
+      appendSystemMessage(
+        ws,
+        conv.id,
+        `Dana Escrow untuk "${contract.title}" telah ditahan aman oleh sistem. Proyek kini berstatus Aktif.`,
+        ws.employerProfile.businessName
+      );
+    }
+
     saveState(sessionKey, ws);
-    return { ok: true as const, contract };
+    return { ok: true as const, contract, opportunity: updatedOpp, opportunities: ws.opportunities, applications: ws.applications };
   },
 
   submitDeliverable(sessionKey: string, contractId: string, deliverableUrl: string, deliverableNote: string) {
     const ws = loadState(sessionKey);
     const contract = ws.contracts.find((c) => c.id === contractId);
-    if (!contract) return { ok: false as const, error: 'Escrow contract not found.' };
+    if (!contract) return { ok: false as const, error: 'Kontrak Escrow tidak ditemukan.' };
+    if (!canTalentSubmitDeliverable(contract.escrowStatus)) {
+      return {
+        ok: false as const,
+        error:
+          contract.escrowStatus === 'pending_funding'
+            ? 'Dana Escrow belum masuk. Tunggu UMKM mengunci dana sebelum mengirim hasil kerja.'
+            : 'Hasil kerja tidak dapat dikirim pada status kontrak saat ini.',
+      };
+    }
+
+    const nowIso = new Date().toISOString();
     contract.deliverableUrl = deliverableUrl.trim();
     contract.deliverableNote = deliverableNote.trim();
     contract.escrowStatus = 'deliverable_submitted';
-    contract.updatedAt = new Date().toISOString();
+    contract.deliverableSubmittedAt = nowIso;
+    contract.reviewDeadlineAt = computeReviewDeadlineIso(nowIso);
+    contract.updatedAt = nowIso;
+
+    if (contract.opportunityId) {
+      const opp = ws.opportunities.find((o) => o.id === contract.opportunityId);
+      if (opp) opp.status = 'awaiting_approval';
+    }
+
+    const conv = ws.conversations.find((c) => c.contractId === contract.id);
+    if (conv) {
+      appendSystemMessage(
+        ws,
+        conv.id,
+        `Hasil kerja untuk "${contract.title}" telah diunggah. UMKM memiliki waktu 3x24 jam untuk memeriksa dan menyetujui.`,
+        contract.talentName
+      );
+    }
+
     saveState(sessionKey, ws);
-    return { ok: true as const, contract };
+    return { ok: true as const, contract, opportunities: ws.opportunities };
+  },
+
+  requestRevision(sessionKey: string, contractId: string, note: string) {
+    const ws = loadState(sessionKey);
+    const contract = ws.contracts.find((c) => c.id === contractId);
+    if (!contract) return { ok: false as const, error: 'Kontrak Escrow tidak ditemukan.' };
+    if (!canEmployerRequestRevision(contract.escrowStatus)) {
+      return { ok: false as const, error: 'Revisi hanya dapat diminta saat hasil kerja sedang menunggu persetujuan.' };
+    }
+    const cleanNote = note.trim();
+    if (cleanNote.length < 5) {
+      return { ok: false as const, error: 'Mohon isi catatan revisi minimal 5 karakter.' };
+    }
+
+    const nowIso = new Date().toISOString();
+    contract.escrowStatus = 'revision_requested';
+    contract.revisionNotes = [...(contract.revisionNotes || []), { note: cleanNote, requestedAt: nowIso }];
+    contract.updatedAt = nowIso;
+
+    if (contract.opportunityId) {
+      const opp = ws.opportunities.find((o) => o.id === contract.opportunityId);
+      if (opp) opp.status = 'active';
+    }
+
+    const conv = ws.conversations.find((c) => c.contractId === contract.id);
+    if (conv) {
+      appendSystemMessage(
+        ws,
+        conv.id,
+        `UMKM meminta revisi untuk "${contract.title}": ${cleanNote}`,
+        contract.businessName
+      );
+    }
+
+    saveState(sessionKey, ws);
+    return { ok: true as const, contract, opportunities: ws.opportunities };
+  },
+
+  reportDispute(
+    sessionKey: string,
+    contractId: string,
+    payload: {
+      reportedByRole: 'employer' | 'talent';
+      reason: string;
+      chronology: string;
+      evidenceFileName?: string;
+      evidenceUrl?: string;
+      chatTranscriptAttached: boolean;
+      conversationId?: string;
+    }
+  ) {
+    const ws = loadState(sessionKey);
+    const contract = ws.contracts.find((c) => c.id === contractId);
+    if (!contract) return { ok: false as const, error: 'Kontrak Escrow tidak ditemukan.' };
+    if (!canFileDispute(contract.escrowStatus)) {
+      return { ok: false as const, error: 'Laporan sengketa hanya bisa diajukan pada proyek aktif atau menunggu persetujuan.' };
+    }
+    if (!payload.reason.trim() || payload.chronology.trim().length < 10) {
+      return { ok: false as const, error: 'Pilih alasan laporan dan jelaskan kronologi minimal 10 karakter.' };
+    }
+
+    const nowIso = new Date().toISOString();
+    const conv = payload.conversationId
+      ? ws.conversations.find((c) => c.id === payload.conversationId)
+      : ws.conversations.find((c) => c.contractId === contract.id);
+
+    const dispute: DisputeReport = {
+      id: randomId('dsp'),
+      contractId: contract.id,
+      opportunityId: contract.opportunityId,
+      reportedByRole: payload.reportedByRole,
+      reason: payload.reason.trim(),
+      chronology: payload.chronology.trim(),
+      evidenceFileName: payload.evidenceFileName?.trim() || undefined,
+      evidenceUrl: payload.evidenceUrl?.trim() || undefined,
+      chatTranscriptAttached: payload.chatTranscriptAttached,
+      conversationId: conv?.id,
+      status: 'under_review',
+      createdAt: nowIso,
+    };
+
+    contract.escrowStatus = 'disputed';
+    contract.dispute = dispute;
+    contract.updatedAt = nowIso;
+
+    if (contract.opportunityId) {
+      const opp = ws.opportunities.find((o) => o.id === contract.opportunityId);
+      if (opp) opp.status = 'disputed';
+    }
+
+    if (conv) {
+      appendSystemMessage(
+        ws,
+        conv.id,
+        `[SENGKETA / DALAM PENINJAUAN] ${
+          payload.reportedByRole === 'employer' ? 'UMKM' : 'Talenta'
+        } mengajukan laporan: "${dispute.reason}". Dana Escrow dibekukan sementara hingga peninjauan selesai.${
+          dispute.chatTranscriptAttached ? ' Riwayat Chat TiMu ditautkan sebagai bukti sah.' : ''
+        }`
+      );
+    }
+
+    saveState(sessionKey, ws);
+    return { ok: true as const, contract, dispute, opportunities: ws.opportunities };
   },
 
   releaseContract(sessionKey: string, contractId: string) {
     const ws = loadState(sessionKey);
     const contract = ws.contracts.find((c) => c.id === contractId);
-    if (!contract) return { ok: false as const, error: 'Escrow contract not found.' };
+    if (!contract) return { ok: false as const, error: 'Kontrak Escrow tidak ditemukan.' };
     if (contract.escrowStatus === 'released') {
-      return { ok: false as const, error: 'Escrow funds have already been released.' };
+      return { ok: false as const, error: 'Dana Escrow sudah dicairkan sebelumnya.' };
+    }
+    if (!canEmployerApproveRelease(contract.escrowStatus)) {
+      return {
+        ok: false as const,
+        error: 'Dana hanya dapat dicairkan setelah talenta mengunggah hasil kerja dan tidak dalam sengketa.',
+      };
     }
 
     const nowIso = new Date().toISOString();
     contract.escrowStatus = 'released';
     contract.updatedAt = nowIso;
+
+    if (contract.opportunityId) {
+      const opp = ws.opportunities.find((o) => o.id === contract.opportunityId);
+      if (opp) opp.status = 'completed';
+    }
 
     ws.walletTransactions.unshift(
       {
@@ -490,7 +774,7 @@ export const localWorkspaceEngine = {
         talentId: contract.talentId,
         contractId: contract.id,
         type: 'escrow_release',
-        description: `Escrow Release (90%) - ${contract.title}`,
+        description: `Pencairan Escrow (90%) - ${contract.title}`,
         amountMinor: contract.netTalentMinor,
         currency: contract.currency,
         status: 'available',
@@ -501,7 +785,7 @@ export const localWorkspaceEngine = {
         talentId: contract.talentId,
         contractId: contract.id,
         type: 'platform_fee',
-        description: `Platform Admin Fee (10%) - ${contract.title}`,
+        description: `Biaya Admin Platform (10%) - ${contract.title}`,
         amountMinor: contract.platformFeeMinor,
         currency: contract.currency,
         status: 'completed',
@@ -510,10 +794,12 @@ export const localWorkspaceEngine = {
     );
 
     const cand = ws.candidates.find((c) => c.publicProfile.userId === contract.talentId);
-    const validatedSkills =
-      contract.talentId === ws.profile.id
-        ? ws.talentProfile.topSkills
-        : cand?.publicProfile.topSkills || ['Verified Skill'];
+    const targetTalent = cand ? cand.publicProfile : ws.talentProfile;
+    targetTalent.completedGigsCount += 1;
+    targetTalent.expPoints += POST_PAYOUT_EXP_REWARD;
+    targetTalent.tierLevel = getTierFromExp(targetTalent.expPoints).level;
+
+    const validatedSkills = targetTalent.topSkills.length ? targetTalent.topSkills : ['Verified Skill'];
 
     const certificate: VerifiableCertificate = {
       id: randomId('cert'),
@@ -532,17 +818,21 @@ export const localWorkspaceEngine = {
     const badge: SkillBadge = {
       id: randomId('badge'),
       talentId: contract.talentId,
-      badgeName: `Verified ${ws.talentProfile.careerField}`,
-      careerField: ws.talentProfile.careerField,
+      badgeName: `Verified ${targetTalent.careerField}`,
+      careerField: targetTalent.careerField,
       earnedFromContractId: contract.id,
       awardedAt: nowIso,
     };
     ws.skillBadges.unshift(badge);
 
-    if (contract.talentId === ws.profile.id) {
-      ws.talentProfile.completedGigsCount += 1;
-      ws.talentProfile.expPoints += POST_PAYOUT_EXP_REWARD;
-      ws.talentProfile.tierLevel = getTierFromExp(ws.talentProfile.expPoints).level;
+    const conv = ws.conversations.find((c) => c.contractId === contract.id);
+    if (conv) {
+      appendSystemMessage(
+        ws,
+        conv.id,
+        `Proyek disetujui selesai! Dana Escrow cair ke ${contract.talentName} (+${POST_PAYOUT_EXP_REWARD} EXP) dan Sertifikat ${certificate.verificationCode} terbit.`,
+        contract.businessName
+      );
     }
 
     saveState(sessionKey, ws);
@@ -552,6 +842,8 @@ export const localWorkspaceEngine = {
       certificate,
       badge,
       talentProfile: ws.talentProfile,
+      blindTalents: buildCards(ws),
+      opportunities: ws.opportunities,
       walletTransactions: ws.walletTransactions,
     };
   },
@@ -565,13 +857,13 @@ export const localWorkspaceEngine = {
       .filter((t) => t.currency === currency && t.type === 'withdrawal')
       .reduce((acc, t) => acc + t.amountMinor, 0);
     if (amountMinor > Math.max(0, available - withdrawn)) {
-      return { ok: false as const, error: 'Withdrawal amount exceeds available wallet balance.' };
+      return { ok: false as const, error: 'Nominal penarikan melebihi saldo tersedia.' };
     }
     ws.walletTransactions.unshift({
       id: randomId('wtx'),
       talentId: ws.profile.id,
       type: 'withdrawal',
-      description: `Withdrawal to ${payoutDestination.trim()}`,
+      description: `Penarikan ke ${payoutDestination.trim()}`,
       amountMinor,
       currency,
       status: 'completed',
@@ -584,14 +876,14 @@ export const localWorkspaceEngine = {
   buyTokenPack(sessionKey: string, packId: 'pack_1' | 'pack_5' | 'pack_15', currency: CurrencyCode) {
     const ws = loadState(sessionKey);
     const pack = TOKEN_PACKS.find((p) => p.id === packId);
-    if (!pack) return { ok: false as const, error: 'Invalid Token pack.' };
+    if (!pack) return { ok: false as const, error: 'Paket Token tidak valid.' };
     const price = getTokenPackPriceMinor(pack, currency);
     ws.employerProfile.tokenBalance += pack.tokens;
     ws.tokenLedger.unshift({
       id: randomId('tl'),
       employerId: ws.profile.id,
       delta: pack.tokens,
-      reason: `Token Top-Up (${pack.tokens} Tokens · ${currency} ${price})`,
+      reason: `Isi Token (${pack.tokens} Token · ${currency} ${price})`,
       referenceId: randomId('chk'),
       createdAt: new Date().toISOString(),
     });
@@ -625,7 +917,7 @@ export const localWorkspaceEngine = {
         id: randomId('tl'),
         employerId: ws.profile.id,
         delta: 5,
-        reason: 'Employer Priority Monthly Bonus Tokens',
+        reason: 'Bonus Token Prioritas UMKM',
         referenceId: subscription.id,
         createdAt: new Date().toISOString(),
       });
@@ -652,7 +944,7 @@ export const localWorkspaceEngine = {
   ) {
     const ws = loadState(sessionKey);
     const conv = ws.conversations.find((c) => c.id === conversationId);
-    if (!conv) return { ok: false as const, error: 'Conversation not found.' };
+    if (!conv) return { ok: false as const, error: 'Percakapan tidak ditemukan.' };
     const nowIso = new Date().toISOString();
     const senderName =
       ws.profile.activeMode === 'employer' ? ws.employerProfile.businessName : ws.profile.fullName;
