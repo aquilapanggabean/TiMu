@@ -1,4 +1,5 @@
 {
+  "installCommand": "npm install --legacy-peer-deps",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
@@ -9,11 +10,15 @@
     { "source": "/api/talent/profile", "destination": "/api/talent/profile" },
     { "source": "/api/employer/profile", "destination": "/api/employer/profile" },
     { "source": "/api/employer/unlock-talent", "destination": "/api/employer/unlock-talent" },
+    { "source": "/api/employer/opportunities/:id/confirm-escrow", "destination": "/api/employer/opportunities/[id]/confirm-escrow" },
+    { "source": "/api/employer/opportunities/:id/cancel-refund", "destination": "/api/employer/opportunities/[id]/cancel-refund" },
     { "source": "/api/employer/opportunities", "destination": "/api/employer/opportunities" },
     { "source": "/api/opportunities/:id/apply", "destination": "/api/opportunities/[id]/apply" },
     { "source": "/api/applications/:id/status", "destination": "/api/applications/[id]/status" },
     { "source": "/api/contracts/fund", "destination": "/api/contracts/fund" },
     { "source": "/api/contracts/:id/deliverable", "destination": "/api/contracts/[id]/deliverable" },
+    { "source": "/api/contracts/:id/revision", "destination": "/api/contracts/[id]/revision" },
+    { "source": "/api/contracts/:id/dispute", "destination": "/api/contracts/[id]/dispute" },
     { "source": "/api/contracts/:id/release", "destination": "/api/contracts/[id]/release" },
     { "source": "/api/wallet/withdraw", "destination": "/api/wallet/withdraw" },
     { "source": "/api/billing/tokens", "destination": "/api/billing/tokens" },

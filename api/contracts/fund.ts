@@ -63,6 +63,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   ws.contracts.unshift(contract);
 
+  if (d.opportunityId) {
+    const opp = ws.opportunities.find((o) => o.id === d.opportunityId);
+    if (opp) {
+      opp.quotaFilled = Math.min(opp.quotaTotal || 1, (opp.quotaFilled || 0) + 1);
+      opp.status = 'active';
+      opp.escrowFundedMinor = opp.escrowFundedMinor || breakdown.grossAmountMinor;
+    }
+    const matchingApp = ws.applications.find(
+      (a) => a.opportunityId === d.opportunityId && a.talentId === d.talentId
+    );
+    if (matchingApp) matchingApp.status = 'hired';
+  }
+
   const conv = d.conversationId
     ? ws.conversations.find((c) => c.id === d.conversationId)
     : ws.conversations.find((c) => c.talentId === d.talentId && c.employerId === ws.profile.id);
@@ -74,7 +87,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       conversationId: conv.id,
       senderId: ws.profile.id,
       senderName: ws.employerProfile.businessName,
-      body: `Funded Escrow contract "${contract.title}" via ${payment.providerLabel}. Funds are protected until deliverable approval.`,
+      body: `Dana Escrow untuk "${contract.title}" ditahan aman via ${payment.providerLabel}. Proyek kini berstatus Aktif.`,
       createdAt: nowIso,
     };
     ws.messagesByConversation[conv.id] = [...(ws.messagesByConversation[conv.id] || []), sysMsg];
@@ -82,5 +95,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     conv.lastMessageAt = nowIso;
   }
 
-  return res.status(201).json({ contract, payment });
+  return res.status(201).json({
+    contract,
+    payment,
+    opportunities: ws.opportunities,
+    applications: ws.applications,
+    conversations: ws.conversations,
+    messagesByConversation: ws.messagesByConversation,
+  });
 }

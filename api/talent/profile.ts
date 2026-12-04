@@ -1,6 +1,11 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { z } from 'zod';
-import { isSafeExternalUrl } from '../../src/lib/domain';
+import {
+  computeProfileCompleteness,
+  getTierFromExp,
+  isSafeExternalUrl,
+  PROFILE_COMPLETION_EXP_REWARD,
+} from '../../src/lib/domain';
 import { getWorkspace, resolveSessionKey } from '../_store';
 
 const profileSchema = z.object({
@@ -12,6 +17,9 @@ const profileSchema = z.object({
   linkedinUrl: z.string().trim().max(300).refine(isSafeExternalUrl, 'Invalid URL'),
   city: z.string().trim().min(2).max(80),
   timezone: z.string().trim().min(3).max(32),
+  careerField: z.string().trim().min(2).max(100).optional(),
+  topSkills: z.array(z.string().trim().min(1).max(60)).min(1).max(6).optional(),
+  interests: z.array(z.string().trim().min(1).max(60)).min(1).max(8).optional(),
 });
 
 export default function handler(req: VercelRequest, res: VercelResponse) {
@@ -34,7 +42,21 @@ export default function handler(req: VercelRequest, res: VercelResponse) {
     linkedinUrl: parsed.data.linkedinUrl,
     city: parsed.data.city,
     timezone: parsed.data.timezone,
+    ...(parsed.data.careerField ? { careerField: parsed.data.careerField } : {}),
+    ...(parsed.data.topSkills ? { topSkills: Array.from(new Set(parsed.data.topSkills)) } : {}),
+    ...(parsed.data.interests ? { interests: Array.from(new Set(parsed.data.interests)) } : {}),
   });
 
-  return res.json({ profile: ws.profile, talentProfile: ws.talentProfile });
+  let expAwarded = 0;
+  if (
+    !ws.talentProfile.profileCompletionExpAwarded &&
+    computeProfileCompleteness(ws.talentProfile, ws.profile.fullName)
+  ) {
+    ws.talentProfile.expPoints += PROFILE_COMPLETION_EXP_REWARD;
+    ws.talentProfile.tierLevel = getTierFromExp(ws.talentProfile.expPoints).level;
+    ws.talentProfile.profileCompletionExpAwarded = true;
+    expAwarded = PROFILE_COMPLETION_EXP_REWARD;
+  }
+
+  return res.json({ profile: ws.profile, talentProfile: ws.talentProfile, expAwarded });
 }

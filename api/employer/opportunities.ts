@@ -1,6 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { z } from 'zod';
-import { deductTokenAtomically, isSafeExternalUrl } from '../../src/lib/domain';
 import { getWorkspace, randomId, resolveSessionKey } from '../_store';
 import type { Opportunity } from '../../src/types/timu';
 

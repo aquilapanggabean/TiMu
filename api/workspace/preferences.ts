@@ -12,6 +12,7 @@ export default function handler(req: VercelRequest, res: VercelResponse) {
       preferredLocale: z.enum(['en', 'id']).optional(),
       preferredCurrency: z.enum(['USD', 'IDR', 'EUR', 'GBP', 'SGD']).optional(),
       themePreference: z.enum(['light', 'dark']).optional(),
+      easyMode: z.boolean().optional(),
     })
     .safeParse(req.body);
 

@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import {
+  canEmployerApproveRelease,
   generateVerificationCode,
   getTierFromExp,
   POST_PAYOUT_EXP_REWARD,
@@ -15,9 +16,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const ws = getWorkspace(resolveSessionKey(req));
   const { id: contractId } = req.query as { id: string };
   const contract = ws.contracts.find((c) => c.id === contractId);
-  if (!contract) return res.status(404).json({ error: 'Contract not found.' });
-  if (contract.escrowStatus === 'released') {
-    return res.status(409).json({ error: 'Escrow funds were already released.' });
+  if (!contract) return res.status(404).json({ error: 'Kontrak tidak ditemukan.' });
+  if (!canEmployerApproveRelease(contract.escrowStatus)) {
+    return res.status(409).json({
+      error:
+        contract.escrowStatus === 'released'
+          ? 'Dana Escrow sudah dicairkan sebelumnya.'
+          : 'Dana hanya bisa dicairkan setelah talenta mengunggah hasil kerja dan berstatus Menunggu Persetujuan.',
+    });
   }
 
   const provider = resolvePaymentProvider(contract.currency);
@@ -33,6 +39,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const nowIso = new Date().toISOString();
   contract.escrowStatus = 'released';
   contract.updatedAt = nowIso;
+
+  if (contract.opportunityId) {
+    const opp = ws.opportunities.find((o) => o.id === contract.opportunityId);
+    if (opp) opp.status = 'completed';
+  }
 
   // Credit 90% to talent wallet
   if (contract.talentId === ws.profile.id) {
@@ -122,5 +133,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     badge,
     talentProfile: ws.talentProfile,
     walletTransactions: ws.walletTransactions,
+    opportunities: ws.opportunities,
+    conversations: ws.conversations,
+    messagesByConversation: ws.messagesByConversation,
   });
 }
