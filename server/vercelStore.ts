@@ -1,14 +1,16 @@
 /**
- * Shared in-memory workspace store for Vercel Serverless Functions.
- * NOTE: Vercel serverless functions are stateless — each cold start resets state.
- * This is intentional for a demo/prototype; production would use a real DB.
+ * Shared in-memory workspace store for the consolidated Vercel Serverless Function.
+ * Stored under server/ (outside api/) so it does not consume a Vercel Hobby function slot.
  */
 import crypto from 'node:crypto';
-import { createInitialSeedWorkspace, type WorkspaceState } from '../server/seedData';
-import { buildBlindTalentCard, calculateDistanceKm, calculateTimezoneOverlapHours } from '../src/lib/domain';
+import { createInitialSeedWorkspace, type WorkspaceState } from './seedData';
+import {
+  buildBlindTalentCard,
+  calculateDistanceKm,
+  calculateTimezoneOverlapHours,
+} from '../src/lib/domain';
 import type { VerifiableCertificate } from '../src/types/timu';
 
-// Session-isolated workspaces keyed by session header
 const workspaces = new Map<string, WorkspaceState>();
 const publicCertificatesIndex = new Map<string, VerifiableCertificate>();
 
@@ -33,7 +35,9 @@ export function findCertificate(code: string): VerifiableCertificate | undefined
   return publicCertificatesIndex.get(code.trim().toUpperCase());
 }
 
-export function resolveSessionKey(req: { headers: Record<string, string | string[] | undefined> }): string {
+export function resolveSessionKey(req: {
+  headers: Record<string, string | string[] | undefined>;
+}): string {
   const hdr = req.headers['x-timu-session'];
   if (typeof hdr === 'string' && hdr.trim()) return hdr.trim();
   return 'demo_default';
@@ -49,8 +53,16 @@ export function buildBlindCards(ws: WorkspaceState) {
       talent: cand.publicProfile,
       identity: cand.identity,
       isUnlocked,
-      distanceKm: calculateDistanceKm(ws.profile.lat, ws.profile.lng, cand.publicProfile.lat, cand.publicProfile.lng),
-      timezoneOverlapHours: calculateTimezoneOverlapHours(ws.employerProfile.timezone, cand.publicProfile.timezone),
+      distanceKm: calculateDistanceKm(
+        ws.profile.lat,
+        ws.profile.lng,
+        cand.publicProfile.lat,
+        cand.publicProfile.lng
+      ),
+      timezoneOverlapHours: calculateTimezoneOverlapHours(
+        ws.employerProfile.timezone,
+        cand.publicProfile.timezone
+      ),
       conversationId: conv?.id,
     });
   });
@@ -60,5 +72,5 @@ export function randomId(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(4).toString('hex')}`;
 }
 
-// Seed default workspace so public cert verification works on cold start
+// Seed default workspace so public certificate verification works on cold start
 getWorkspace('demo_default');
