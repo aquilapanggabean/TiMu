@@ -31,6 +31,7 @@ import {
   isSafeExternalUrl,
   POST_PAYOUT_EXP_REWARD,
   PROFILE_COMPLETION_EXP_REWARD,
+  STARTER_EMPLOYER_TOKENS,
   TOKEN_PACKS,
   UNLOCK_TALENT_TOKEN_COST,
   validateTopSkills,
@@ -278,12 +279,16 @@ async function startServer() {
     res.json({ talents: cards });
   });
 
-  // Switch active workspace mode / preferences
+  // Switch active workspace mode / preferences (supports single-role login initialization)
   app.post('/api/workspace/preferences', (req, res) => {
     const ws = getWorkspace(resolveSessionKey(req));
     const parsed = z
       .object({
         activeMode: z.enum(['talent', 'employer']).optional(),
+        hasTalentProfile: z.boolean().optional(),
+        hasEmployerProfile: z.boolean().optional(),
+        fullName: z.string().trim().min(2).max(120).optional(),
+        email: z.string().trim().email().max(160).optional(),
         preferredLocale: z.enum(['en', 'id']).optional(),
         preferredCurrency: z.enum(['USD', 'IDR', 'EUR', 'GBP', 'SGD']).optional(),
         themePreference: z.enum(['light', 'dark']).optional(),
@@ -294,6 +299,65 @@ async function startServer() {
     }
     Object.assign(ws.profile, parsed.data);
     return res.json({ profile: ws.profile });
+  });
+
+  // Opt-in Role Activation: add Employer (UMKM) or Talent (Pencari Kerja) mode to existing account
+  app.post('/api/workspace/activate-role', (req, res) => {
+    const ws = getWorkspace(resolveSessionKey(req));
+    const parsed = z
+      .object({
+        role: z.enum(['talent', 'employer']),
+        businessName: z.string().trim().min(2).max(140).optional(),
+        industry: z.string().trim().min(2).max(100).optional(),
+        city: z.string().trim().min(2).max(80).optional(),
+        timezone: z.string().trim().min(3).max(32).optional(),
+        fullName: z.string().trim().min(2).max(120).optional(),
+        category: z.string().trim().min(2).max(80).optional(),
+        careerField: z.string().trim().min(2).max(100).optional(),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data aktivasi peran tidak valid.' });
+    }
+    const d = parsed.data;
+    if (d.role === 'employer') {
+      if (!d.businessName || !d.industry) {
+        return res.status(400).json({ error: 'Nama usaha dan bidang usaha wajib diisi untuk mengaktifkan mode UMKM.' });
+      }
+      ws.profile.hasEmployerProfile = true;
+      ws.profile.activeMode = 'employer';
+      ws.employerProfile = {
+        ...ws.employerProfile,
+        businessName: d.businessName,
+        industry: d.industry,
+        city: d.city || ws.profile.city || ws.employerProfile.city,
+        timezone: d.timezone || ws.profile.timezone || ws.employerProfile.timezone,
+        tokenBalance: Math.max(ws.employerProfile.tokenBalance, STARTER_EMPLOYER_TOKENS),
+      };
+      return res.json({
+        ok: true,
+        profile: ws.profile,
+        employerProfile: ws.employerProfile,
+        tokenLedger: ws.tokenLedger,
+      });
+    }
+
+    // Activate Talent (Pencari Kerja) mode
+    ws.profile.hasTalentProfile = true;
+    ws.profile.activeMode = 'talent';
+    if (d.fullName) ws.profile.fullName = d.fullName;
+    if (d.city) ws.profile.city = d.city;
+    ws.talentProfile = {
+      ...ws.talentProfile,
+      category: d.category || ws.talentProfile.category,
+      careerField: d.careerField || ws.talentProfile.careerField,
+      city: d.city || ws.profile.city || ws.talentProfile.city,
+    };
+    return res.json({
+      ok: true,
+      profile: ws.profile,
+      talentProfile: ws.talentProfile,
+    });
   });
 
   // Complete or save Talent First Quest (awards 100 EXP -> Rookie Lv 1)

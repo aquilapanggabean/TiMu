@@ -1,24 +1,39 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Briefcase, Moon, ShieldCheck, Sun, UserRound } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Briefcase, Layers, Moon, ShieldCheck, Sun, UserRound } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
+import { DEMO_PRESET_ACCOUNTS, type DemoPresetId } from '../lib/domain';
 import { TimuLogo } from '../components/TimuLogo';
 import type { WorkspaceMode } from '../types/timu';
 
 export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
-  const { locale, setLocale, theme, toggleTheme, signInWithAccount, enterDemoWorkspace } =
+  const { locale, setLocale, theme, toggleTheme, signInWithAccount, signInWithDemoPreset } =
     useWorkspace();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isId = locale === 'id';
 
-  const [selectedRole, setSelectedRole] = useState<WorkspaceMode>('talent');
+  const roleParam = searchParams.get('role');
+  const initialRole: WorkspaceMode = roleParam === 'employer' ? 'employer' : 'talent';
+
+  const [selectedRole, setSelectedRole] = useState<WorkspaceMode>(initialRole);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  const targetRoute = selectedRole === 'talent' ? '/talent/first-quest' : '/employer/discover';
+  useEffect(() => {
+    const param = searchParams.get('role');
+    if (param === 'employer' || param === 'talent') {
+      setSelectedRole(param);
+    }
+  }, [searchParams]);
+
+  const handleSelectRole = (role: WorkspaceMode) => {
+    setSelectedRole(role);
+    setSearchParams({ role }, { replace: true });
+  };
 
   const handleEmailForm = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,15 +56,21 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
     }
 
     setSubmitting(true);
-    const ok = await signInWithAccount({
+    const res = await signInWithAccount({
       fullName: fullName.trim() || undefined,
       email,
       role: selectedRole,
+      isSignup: mode === 'signup',
     });
     setSubmitting(false);
 
-    if (ok) {
-      navigate(targetRoute);
+    if (res.ok) {
+      const nextMode = res.activeMode || selectedRole;
+      if (nextMode === 'employer') {
+        navigate('/employer/discover');
+      } else {
+        navigate(res.isDualMode ? '/talent/dashboard' : '/talent/first-quest');
+      }
     } else {
       setStatusMessage(
         isId
@@ -59,9 +80,16 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
     }
   };
 
-  const handleDemoEnter = () => {
-    enterDemoWorkspace(selectedRole);
-    navigate(targetRoute);
+  const handlePresetLogin = async (presetId: DemoPresetId) => {
+    setSubmitting(true);
+    const res = await signInWithDemoPreset(presetId, selectedRole);
+    setSubmitting(false);
+    if (!res.ok) return;
+    if (res.activeMode === 'employer') {
+      navigate('/employer/discover');
+    } else {
+      navigate(res.isDualMode ? '/talent/dashboard' : '/talent/first-quest');
+    }
   };
 
   return (
@@ -112,8 +140,8 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
             </h1>
             <p className="mt-1.5 text-sm text-muted">
               {isId
-                ? 'Satu akun untuk akses Talenta dan UMKM. Pilih ruang kerja awal Anda.'
-                : 'One account gives you access to both Talent and Business (SME) workspaces. Choose where to start first.'}
+                ? 'Pilih peran akun Anda (Talenta atau UMKM). Peran lainnya dapat ditambahkan kapan saja jika dibutuhkan.'
+                : 'Choose your account role (Talent or SME). You can add the other mode anytime inside your workspace.'}
             </p>
           </div>
 
@@ -126,8 +154,9 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
             <button
               type="button"
               role="radio"
+              data-testid="auth-role-talent"
               aria-checked={selectedRole === 'talent'}
-              onClick={() => setSelectedRole('talent')}
+              onClick={() => handleSelectRole('talent')}
               className={`flex min-h-[58px] flex-col items-start justify-center rounded-xl border p-3 text-left transition-colors ${
                 selectedRole === 'talent'
                   ? 'border-brand bg-subtle text-ink'
@@ -146,8 +175,9 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
             <button
               type="button"
               role="radio"
+              data-testid="auth-role-employer"
               aria-checked={selectedRole === 'employer'}
-              onClick={() => setSelectedRole('employer')}
+              onClick={() => handleSelectRole('employer')}
               className={`flex min-h-[58px] flex-col items-start justify-center rounded-xl border p-3 text-left transition-colors ${
                 selectedRole === 'employer'
                   ? 'border-brand bg-subtle text-ink'
@@ -159,7 +189,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                 {isId ? 'UMKM' : 'Business (SME)'}
               </span>
               <span className="text-[11px] text-muted">
-                {isId ? 'Bonus 3 Token awal' : '3 starter Tokens'}
+                {isId ? 'Bonus 5 Token awal' : '5 starter Tokens'}
               </span>
             </button>
           </div>
@@ -245,20 +275,71 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
           <div className="relative flex items-center py-0.5">
             <div className="flex-grow border-t border-line-subtle" />
             <span className="mx-3 text-xs font-medium text-muted">
-              {isId ? 'atau langsung coba' : 'or explore directly'}
+              {isId ? 'atau coba akun dummy (1 klik)' : 'or try dummy accounts (1 click)'}
             </span>
             <div className="flex-grow border-t border-line-subtle" />
           </div>
 
-          <button
-            type="button"
-            onClick={handleDemoEnter}
-            className="w-full inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-gold px-4 py-2.5 text-sm font-bold text-gold-fg hover:bg-gold-hover transition-colors"
-          >
-            {isId
-              ? `Masuk Langsung (${selectedRole === 'talent' ? 'Talenta' : 'UMKM'})`
-              : `Continue in Demo Workspace (${selectedRole === 'talent' ? 'Talent' : 'Business SME'})`}
-          </button>
+          <div className="space-y-2" data-testid="demo-preset-list">
+            {DEMO_PRESET_ACCOUNTS.map((preset) => {
+              const Icon =
+                preset.id === 'dual_mode'
+                  ? Layers
+                  : preset.id === 'employer_only'
+                  ? Briefcase
+                  : UserRound;
+              const isHighlighted =
+                (preset.id === 'talent_only' && selectedRole === 'talent') ||
+                (preset.id === 'employer_only' && selectedRole === 'employer');
+
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  disabled={submitting}
+                  data-testid={`demo-preset-${preset.id}`}
+                  onClick={() => handlePresetLogin(preset.id)}
+                  className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors disabled:opacity-60 ${
+                    preset.id === 'dual_mode'
+                      ? 'border-brand/40 bg-subtle hover:border-brand hover:bg-gold-soft/60'
+                      : isHighlighted
+                      ? 'border-gold bg-gold-soft/50 hover:bg-gold-soft'
+                      : 'border-line bg-canvas hover:border-line-strong hover:bg-subtle'
+                  }`}
+                >
+                  <span
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                      preset.id === 'dual_mode'
+                        ? 'bg-brand text-brand-fg'
+                        : preset.id === 'employer_only'
+                        ? 'bg-ink text-surface'
+                        : 'bg-gold text-gold-fg'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-ink truncate">
+                        {isId ? preset.labelId : preset.labelEn}
+                      </span>
+                      <span className="shrink-0 rounded-md bg-surface px-1.5 py-0.5 text-[10px] font-bold text-brand border border-line">
+                        {isId ? preset.badgeId : preset.badgeEn}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-muted truncate">
+                      {preset.email} · {isId ? preset.descId : preset.descEn}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+            <p className="text-center text-[11px] text-muted pt-0.5">
+              {isId
+                ? 'Bisa juga login manual dengan email di atas · Sandi: timu123'
+                : 'Or sign in manually with any email above · Password: timu123'}
+            </p>
+          </div>
 
           <div className="flex items-center justify-between pt-2 text-xs text-muted border-t border-line-subtle">
             <span className="inline-flex items-center gap-1">
@@ -266,11 +347,17 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
               {isId ? 'Dilindungi Kebijakan Privasi TIMU' : 'Protected by TIMU Privacy Rules'}
             </span>
             {mode === 'login' ? (
-              <Link to="/signup" className="font-semibold text-brand hover:underline">
+              <Link
+                to={`/signup?role=${selectedRole}`}
+                className="font-semibold text-brand hover:underline"
+              >
                 {isId ? 'Belum punya akun? Daftar' : 'Need an account? Sign up'}
               </Link>
             ) : (
-              <Link to="/login" className="font-semibold text-brand hover:underline">
+              <Link
+                to={`/login?role=${selectedRole}`}
+                className="font-semibold text-brand hover:underline"
+              >
                 {isId ? 'Sudah punya akun? Masuk' : 'Have an account? Sign in'}
               </Link>
             )}

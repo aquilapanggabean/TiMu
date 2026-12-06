@@ -16,9 +16,11 @@ import {
   formatMoney,
   getSubscriptionPriceMinor,
   getTokenPackPriceMinor,
+  isDualModeAccount,
 } from '../lib/domain';
 import { DualModeSwitcher } from '../components/DualModeSwitcher';
 import { Modal } from '../components/Modal';
+import { RoleActivationModal } from '../components/RoleActivationModal';
 import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
 
 export const EmployerBillingPage: React.FC = () => {
@@ -33,6 +35,7 @@ export const EmployerBillingPage: React.FC = () => {
     loading,
     error,
     retryLoad,
+    profile,
     employerProfile,
     tokenLedger,
     buyTokenPack,
@@ -45,6 +48,7 @@ export const EmployerBillingPage: React.FC = () => {
   const isId = locale === 'id';
   const [busy, setBusy] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [addRoleTarget, setAddRoleTarget] = useState<WorkspaceMode | null>(null);
   const [businessName, setBusinessName] = useState(employerProfile?.businessName || 'Kopi Senja');
   const [industry, setIndustry] = useState(employerProfile?.industry || 'Food & Beverage');
   const [city, setCity] = useState(employerProfile?.city || 'Bandung');
@@ -103,7 +107,11 @@ export const EmployerBillingPage: React.FC = () => {
   };
 
   const handleModeSwitch = async (next: WorkspaceMode) => {
-    await switchMode(next);
+    const ok = await switchMode(next);
+    if (!ok) {
+      setAddRoleTarget(next);
+      return;
+    }
     if (next === 'talent') navigate('/talent/dashboard');
   };
 
@@ -185,12 +193,28 @@ export const EmployerBillingPage: React.FC = () => {
               {isId ? 'Mode Ruang Kerja' : 'Workspace Mode'}
             </h2>
             <p className="text-xs text-muted">
-              {isId
-                ? 'Satu akun untuk berpindah antara Talenta dan UMKM.'
-                : 'Switch cleanly between Talent and Employer workspaces.'}
+              {isDualModeAccount(profile)
+                ? isId
+                  ? 'Kedua mode aktif. Pindah langsung antara Talenta dan UMKM.'
+                  : 'Both modes active. Switch cleanly between Talent and Employer workspaces.'
+                : isId
+                ? 'Akun ini saat ini khusus mode UMKM. Tambahkan mode Pencari Kerja kapan saja jika ingin melamar proyek.'
+                : 'This account is currently SME-only. Add Job Seeker mode anytime to apply for projects.'}
             </p>
           </div>
-          <DualModeSwitcher mode="employer" onChange={handleModeSwitch} />
+          <DualModeSwitcher
+            mode="employer"
+            onChange={handleModeSwitch}
+            onRequestAddRole={(role) => setAddRoleTarget(role)}
+          />
+          <RoleActivationModal
+            targetRole={addRoleTarget}
+            onClose={() => setAddRoleTarget(null)}
+            onActivated={(role) => {
+              setAddRoleTarget(null);
+              navigate(role === 'talent' ? '/talent/first-quest' : '/employer/discover');
+            }}
+          />
         </section>
       </div>
 

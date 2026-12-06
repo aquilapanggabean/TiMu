@@ -27,6 +27,7 @@ import {
   isSafeExternalUrl,
   POST_PAYOUT_EXP_REWARD,
   PROFILE_COMPLETION_EXP_REWARD,
+  STARTER_EMPLOYER_TOKENS,
   TOKEN_PACKS,
   UNLOCK_TALENT_TOKEN_COST,
   validateTopSkills,
@@ -53,10 +54,25 @@ import {
 // Validation schemas
 const preferencesSchema = z.object({
   activeMode: z.enum(['talent', 'employer']).optional(),
+  hasTalentProfile: z.boolean().optional(),
+  hasEmployerProfile: z.boolean().optional(),
+  fullName: z.string().trim().min(2).max(120).optional(),
+  email: z.string().trim().email().max(160).optional(),
   preferredLocale: z.enum(['en', 'id']).optional(),
   preferredCurrency: z.enum(['USD', 'IDR', 'EUR', 'GBP', 'SGD']).optional(),
   themePreference: z.enum(['light', 'dark']).optional(),
   easyMode: z.boolean().optional(),
+});
+
+const activateRoleSchema = z.object({
+  role: z.enum(['talent', 'employer']),
+  businessName: z.string().trim().min(2).max(140).optional(),
+  industry: z.string().trim().min(2).max(100).optional(),
+  city: z.string().trim().min(2).max(80).optional(),
+  timezone: z.string().trim().min(3).max(32).optional(),
+  fullName: z.string().trim().min(2).max(120).optional(),
+  category: z.string().trim().min(2).max(80).optional(),
+  careerField: z.string().trim().min(2).max(100).optional(),
 });
 
 const firstQuestSchema = z.object({
@@ -237,6 +253,52 @@ export async function handleVercelApi(req: VercelRequest, res: VercelResponse) {
     if (!parsed.success) return res.status(400).json({ error: 'Invalid preferences payload.' });
     Object.assign(ws.profile, parsed.data);
     return res.json({ profile: ws.profile });
+  }
+
+  // 3b. POST /api/workspace/activate-role
+  if (path === '/api/workspace/activate-role') {
+    if (method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
+    const parsed = activateRoleSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data aktivasi peran tidak valid.' });
+    }
+    const d = parsed.data;
+    if (d.role === 'employer') {
+      if (!d.businessName || !d.industry) {
+        return res.status(400).json({ error: 'Nama usaha dan bidang usaha wajib diisi untuk mengaktifkan mode UMKM.' });
+      }
+      ws.profile.hasEmployerProfile = true;
+      ws.profile.activeMode = 'employer';
+      ws.employerProfile = {
+        ...ws.employerProfile,
+        businessName: d.businessName,
+        industry: d.industry,
+        city: d.city || ws.profile.city || ws.employerProfile.city,
+        timezone: d.timezone || ws.profile.timezone || ws.employerProfile.timezone,
+        tokenBalance: Math.max(ws.employerProfile.tokenBalance, STARTER_EMPLOYER_TOKENS),
+      };
+      return res.json({
+        ok: true,
+        profile: ws.profile,
+        employerProfile: ws.employerProfile,
+        tokenLedger: ws.tokenLedger,
+      });
+    }
+    ws.profile.hasTalentProfile = true;
+    ws.profile.activeMode = 'talent';
+    if (d.fullName) ws.profile.fullName = d.fullName;
+    if (d.city) ws.profile.city = d.city;
+    ws.talentProfile = {
+      ...ws.talentProfile,
+      category: d.category || ws.talentProfile.category,
+      careerField: d.careerField || ws.talentProfile.careerField,
+      city: d.city || ws.profile.city || ws.talentProfile.city,
+    };
+    return res.json({
+      ok: true,
+      profile: ws.profile,
+      talentProfile: ws.talentProfile,
+    });
   }
 
   // 4. POST /api/talent/first-quest

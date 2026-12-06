@@ -6,6 +6,7 @@ import {
   calculateEscrowBreakdown,
   calculateFirstQuestExp,
   calculateTimezoneOverlapHours,
+  canAccessWorkspaceMode,
   canCancelOpportunityWithRefund,
   canCancelShortlist,
   canEmployerApproveRelease,
@@ -16,8 +17,10 @@ import {
   COLLABORATION_INTEREST_OPTIONS,
   computeReviewDeadlineIso,
   deductTokenAtomically,
+  DEMO_PRESET_ACCOUNTS,
   enrichApplicationForEmployer,
   evaluateFirstQuestSteps,
+  findDemoPresetAccount,
   FIRST_QUEST_STEP_EXP,
   formatDistance,
   formatMoney,
@@ -25,18 +28,21 @@ import {
   formatWorkModeAvailability,
   generateVerificationCode,
   getCareerGroupForField,
+  getMissingWorkspaceMode,
   getOpportunityPostTokenCost,
   getSkillRecommendationsForField,
   getSubscriptionPriceMinor,
   getTierFromExp,
   getTokenPackPriceMinor,
   GROUPED_CAREER_FIELDS,
+  isDualModeAccount,
   isOpportunityVisibleToTalent,
   isSafeExternalUrl,
   parseMajorToMinor,
   POST_PROJECT_TOKEN_COST,
   POST_TEAM_OR_HIRE_TOKEN_COST,
   rankTalentsWithRookieRotation,
+  resolveInitialRoleFlags,
   TOKEN_PACKS,
   UMKM_PRESET_SKILLS,
   UNLOCK_TALENT_TOKEN_COST,
@@ -385,3 +391,55 @@ test('distance, work-mode availability, verification code, and safe URL checks w
   assert.equal(isSafeExternalUrl('javascript:alert(1)'), false);
   assert.equal(isSafeExternalUrl('data:text/html,<script>alert(1)</script>'), false);
 });
+
+test('single-role initialization and opt-in dual-mode helpers gate unactivated roles', () => {
+  const talentOnly = resolveInitialRoleFlags('talent');
+  assert.deepEqual(talentOnly, {
+    activeMode: 'talent',
+    hasTalentProfile: true,
+    hasEmployerProfile: false,
+  });
+  assert.equal(canAccessWorkspaceMode(talentOnly, 'talent'), true);
+  assert.equal(canAccessWorkspaceMode(talentOnly, 'employer'), false);
+  assert.equal(isDualModeAccount(talentOnly), false);
+  assert.equal(getMissingWorkspaceMode(talentOnly), 'employer');
+
+  const employerOnly = resolveInitialRoleFlags('employer');
+  assert.deepEqual(employerOnly, {
+    activeMode: 'employer',
+    hasTalentProfile: false,
+    hasEmployerProfile: true,
+  });
+  assert.equal(canAccessWorkspaceMode(employerOnly, 'employer'), true);
+  assert.equal(canAccessWorkspaceMode(employerOnly, 'talent'), false);
+  assert.equal(isDualModeAccount(employerOnly), false);
+  assert.equal(getMissingWorkspaceMode(employerOnly), 'talent');
+
+  const dualMode = { hasTalentProfile: true, hasEmployerProfile: true };
+  assert.equal(canAccessWorkspaceMode(dualMode, 'talent'), true);
+  assert.equal(canAccessWorkspaceMode(dualMode, 'employer'), true);
+  assert.equal(isDualModeAccount(dualMode), true);
+  assert.equal(getMissingWorkspaceMode(dualMode), null);
+
+  // Verify 3 dummy preset accounts cover talent-only, employer-only, and dual-mode
+  assert.equal(DEMO_PRESET_ACCOUNTS.length, 3);
+  const tOnly = findDemoPresetAccount('talenta@timu.demo');
+  assert.ok(tOnly);
+  assert.equal(tOnly.hasTalentProfile, true);
+  assert.equal(tOnly.hasEmployerProfile, false);
+  assert.equal(isDualModeAccount(tOnly), false);
+
+  const eOnly = findDemoPresetAccount('umkm@timu.demo');
+  assert.ok(eOnly);
+  assert.equal(eOnly.hasTalentProfile, false);
+  assert.equal(eOnly.hasEmployerProfile, true);
+  assert.equal(isDualModeAccount(eOnly), false);
+
+  const both = findDemoPresetAccount('dual@timu.demo');
+  assert.ok(both);
+  assert.equal(both.hasTalentProfile, true);
+  assert.equal(both.hasEmployerProfile, true);
+  assert.equal(isDualModeAccount(both), true);
+});
+
+

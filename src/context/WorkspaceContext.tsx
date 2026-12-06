@@ -3,6 +3,12 @@ import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { getDictionary, type Dictionary } from '../lib/i18n';
+import {
+  canAccessWorkspaceMode,
+  findDemoPresetAccount,
+  resolveInitialRoleFlags,
+  type DemoPresetId,
+} from '../lib/domain';
 import { localWorkspaceEngine } from '../lib/localWorkspaceEngine';
 import type {
   Application,
@@ -77,13 +83,28 @@ interface WorkspaceContextValue {
   paymentProviders: PaymentProvidersSummary;
 
   activeMode: WorkspaceMode;
-  switchMode: (mode: WorkspaceMode) => Promise<void>;
+  switchMode: (mode: WorkspaceMode) => Promise<boolean>;
+  activateRole: (payload: {
+    role: WorkspaceMode;
+    businessName?: string;
+    industry?: string;
+    city?: string;
+    timezone?: string;
+    fullName?: string;
+    category?: string;
+    careerField?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
   signInWithAccount: (payload: {
     fullName?: string;
     email: string;
     role?: WorkspaceMode;
-  }) => Promise<boolean>;
-  enterDemoWorkspace: (mode: WorkspaceMode) => void;
+    isSignup?: boolean;
+  }) => Promise<{ ok: boolean; activeMode?: WorkspaceMode; isDualMode?: boolean }>;
+  signInWithDemoPreset: (
+    presetId: DemoPresetId,
+    preferredMode?: WorkspaceMode
+  ) => Promise<{ ok: boolean; activeMode: WorkspaceMode; isDualMode: boolean }>;
+  enterDemoWorkspace: (mode: WorkspaceMode) => Promise<void>;
   logout: () => Promise<void>;
 
   completeFirstQuest: (draft: FirstQuestDraft) => Promise<{ ok: boolean; error?: string }>;
@@ -509,13 +530,48 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, []);
 
+  const persistRoleFlagsForEmail = useCallback(
+    (email: string, flags: { hasTalentProfile: boolean; hasEmployerProfile: boolean }) => {
+      try {
+        const raw = localStorage.getItem('timu_account_roles_v1');
+        const map = raw ? (JSON.parse(raw) as Record<string, { hasTalentProfile: boolean; hasEmployerProfile: boolean }>) : {};
+        map[email.trim().toLowerCase()] = flags;
+        localStorage.setItem('timu_account_roles_v1', JSON.stringify(map));
+      } catch {
+        // ignore storage errors
+      }
+    },
+    []
+  );
+
+  const readSavedRoleFlagsForEmail = useCallback(
+    (email: string): { hasTalentProfile: boolean; hasEmployerProfile: boolean } | null => {
+      try {
+        const raw = localStorage.getItem('timu_account_roles_v1');
+        if (!raw) return null;
+        const map = JSON.parse(raw) as Record<string, { hasTalentProfile: boolean; hasEmployerProfile: boolean }>;
+        const entry = map[email.trim().toLowerCase()];
+        if (entry && typeof entry.hasTalentProfile === 'boolean' && typeof entry.hasEmployerProfile === 'boolean') {
+          return entry;
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    },
+    []
+  );
+
   const switchMode = useCallback(
     async (mode: WorkspaceMode) => {
+      if (profile && !canAccessWorkspaceMode(profile, mode)) {
+        return false;
+      }
       setProfile((prev) => (prev ? { ...prev, activeMode: mode } : prev));
       if (backendModeRef.current === 'local') {
         const res = localWorkspaceEngine.updateActiveMode(activeSessionKey, mode);
         setProfile(res.profile);
-        return;
+        return true;
       }
       try {
         const res = await fetchJsonSafe('/api/workspace/preferences', {
@@ -529,20 +585,106 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       } catch {
         // local state already updated
       }
+      return true;
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiHeaders, profile]
+  );
+
+  const activateRole = useCallback(
+    async (payload: {
+      role: WorkspaceMode;
+      businessName?: string;
+      industry?: string;
+      city?: string;
+      timezone?: string;
+      fullName?: string;
+      category?: string;
+      careerField?: string;
+    }) => {
+      const applyResult = (data: {
+        profile: UserProfile;
+        employerProfile?: EmployerProfile;
+        talentProfile?: TalentPublicProfile;
+        tokenLedger?: TokenLedgerEntry[];
+      }) => {
+        setProfile(data.profile);
+        if (data.employerProfile) setEmployerProfile(data.employerProfile);
+        if (data.talentProfile) setTalentProfile(data.talentProfile);
+        if (data.tokenLedger) setTokenLedger(data.tokenLedger);
+        if (accountEmail) {
+          persistRoleFlagsForEmail(accountEmail, {
+            hasTalentProfile: data.profile.hasTalentProfile,
+            hasEmployerProfile: data.profile.hasEmployerProfile,
+          });
+        }
+      };
+
+      if (backendModeRef.current === 'local') {
+        const localRes = localWorkspaceEngine.activateRole(activeSessionKey, payload);
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        applyResult(localRes);
+        return { ok: true };
+      }
+
+      try {
+        const res = await fetchJsonSafe('/api/workspace/activate-role', {
+          method: 'POST',
+          headers: apiHeaders(),
+          body: JSON.stringify(payload),
+        });
+        if (!res.isJson) {
+          const localRes = localWorkspaceEngine.activateRole(activeSessionKey, payload);
+          if (!localRes.ok) return { ok: false, error: localRes.error };
+          applyResult(localRes);
+          return { ok: true };
+        }
+        if (!res.ok) {
+          return { ok: false, error: res.data?.error || 'Gagal mengaktifkan mode baru.' };
+        }
+        applyResult(res.data);
+        return { ok: true };
+      } catch {
+        const localRes = localWorkspaceEngine.activateRole(activeSessionKey, payload);
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        applyResult(localRes);
+        return { ok: true };
+      }
+    },
+    [accountEmail, activeSessionKey, apiHeaders, persistRoleFlagsForEmail]
   );
 
   const signInWithAccount = useCallback(
-    async (payload: { fullName?: string; email: string; role?: WorkspaceMode }) => {
+    async (payload: { fullName?: string; email: string; role?: WorkspaceMode; isSignup?: boolean }) => {
       const normalizedEmail = payload.email.trim().toLowerCase();
-      if (!normalizedEmail.includes('@')) return false;
-      const initialMode: WorkspaceMode = payload.role || 'talent';
+      if (!normalizedEmail.includes('@')) return { ok: false };
+      const preset = findDemoPresetAccount(normalizedEmail);
+      const initialMode: WorkspaceMode = payload.role || preset?.defaultMode || 'talent';
       const fallbackName = normalizedEmail
         .split('@')[0]
         .replace(/[._-]+/g, ' ')
         .replace(/\b\w/g, (ch) => ch.toUpperCase());
-      const resolvedName = (payload.fullName || '').trim() || fallbackName || 'TIMU Member';
+      const resolvedName = (payload.fullName || '').trim() || preset?.fullName || fallbackName || 'TIMU Member';
+
+      // Deterministic preset accounts always start in their exact role condition;
+      // normal accounts start single-mode unless previously expanded on this email.
+      let roleFlags: { activeMode: WorkspaceMode; hasTalentProfile: boolean; hasEmployerProfile: boolean };
+      if (preset) {
+        const presetDual = preset.hasTalentProfile && preset.hasEmployerProfile;
+        roleFlags = {
+          activeMode: presetDual ? initialMode : preset.defaultMode,
+          hasTalentProfile: preset.hasTalentProfile,
+          hasEmployerProfile: preset.hasEmployerProfile,
+        };
+      } else {
+        const savedFlags = payload.isSignup ? null : readSavedRoleFlagsForEmail(normalizedEmail);
+        roleFlags = savedFlags
+          ? {
+              activeMode: initialMode,
+              hasTalentProfile: savedFlags.hasTalentProfile || initialMode === 'talent',
+              hasEmployerProfile: savedFlags.hasEmployerProfile || initialMode === 'employer',
+            }
+          : resolveInitialRoleFlags(initialMode);
+      }
 
       try {
         localStorage.setItem(
@@ -552,54 +694,121 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       } catch {
         // ignore storage errors
       }
+      persistRoleFlagsForEmail(normalizedEmail, {
+        hasTalentProfile: roleFlags.hasTalentProfile,
+        hasEmployerProfile: roleFlags.hasEmployerProfile,
+      });
+
       setAccountEmail(normalizedEmail);
       setProfile((prev) =>
         prev
-          ? { ...prev, fullName: resolvedName, email: normalizedEmail, activeMode: initialMode }
+          ? {
+              ...prev,
+              fullName: resolvedName,
+              email: normalizedEmail,
+              activeMode: roleFlags.activeMode,
+              hasTalentProfile: roleFlags.hasTalentProfile,
+              hasEmployerProfile: roleFlags.hasEmployerProfile,
+            }
           : prev
       );
 
+      const prefPatch = {
+        activeMode: roleFlags.activeMode,
+        hasTalentProfile: roleFlags.hasTalentProfile,
+        hasEmployerProfile: roleFlags.hasEmployerProfile,
+        fullName: resolvedName,
+        email: normalizedEmail,
+      };
+
       if (backendModeRef.current === 'local') {
-        localWorkspaceEngine.updateActiveMode(activeSessionKey, initialMode);
-        if (profile && talentProfile) {
-          const updated = localWorkspaceEngine.saveTalentProfile(activeSessionKey, {
-            fullName: resolvedName,
-            educationDetail: talentProfile.educationDetail,
-            experienceSummary: talentProfile.experienceSummary,
-            bootcampHistory: talentProfile.bootcampHistory,
-            portfolioUrl: talentProfile.portfolioUrl,
-            linkedinUrl: talentProfile.linkedinUrl,
-            city: profile.city,
-            timezone: profile.timezone,
-          });
-          setProfile({ ...updated.profile, email: normalizedEmail, activeMode: initialMode });
-          setTalentProfile(updated.talentProfile);
-        }
-        return true;
+        const updated = localWorkspaceEngine.updatePreferences(activeSessionKey, prefPatch);
+        setProfile(updated.profile);
+        return {
+          ok: true,
+          activeMode: roleFlags.activeMode,
+          isDualMode: roleFlags.hasTalentProfile && roleFlags.hasEmployerProfile,
+        };
       }
 
       try {
         const res = await fetchJsonSafe('/api/workspace/preferences', {
           method: 'POST',
           headers: apiHeaders(),
-          body: JSON.stringify({ activeMode: initialMode }),
+          body: JSON.stringify(prefPatch),
         });
         if (res.ok && res.isJson && res.data?.profile) {
-          setProfile({ ...res.data.profile, fullName: resolvedName, email: normalizedEmail });
+          setProfile(res.data.profile);
         }
       } catch {
-        localWorkspaceEngine.updateActiveMode(activeSessionKey, initialMode);
+        const updated = localWorkspaceEngine.updatePreferences(activeSessionKey, prefPatch);
+        setProfile(updated.profile);
       }
-      return true;
+      return {
+        ok: true,
+        activeMode: roleFlags.activeMode,
+        isDualMode: roleFlags.hasTalentProfile && roleFlags.hasEmployerProfile,
+      };
     },
-    [activeSessionKey, apiHeaders, profile, talentProfile]
+    [activeSessionKey, apiHeaders, persistRoleFlagsForEmail, readSavedRoleFlagsForEmail]
+  );
+
+  const signInWithDemoPreset = useCallback(
+    async (presetId: DemoPresetId, preferredMode?: WorkspaceMode) => {
+      const preset = findDemoPresetAccount(presetId);
+      if (!preset) {
+        return { ok: false, activeMode: 'talent' as WorkspaceMode, isDualMode: false };
+      }
+      const res = await signInWithAccount({
+        email: preset.email,
+        fullName: preset.fullName,
+        role:
+          preset.hasTalentProfile && preset.hasEmployerProfile
+            ? preferredMode || preset.defaultMode
+            : preset.defaultMode,
+      });
+      return {
+        ok: res.ok,
+        activeMode: res.activeMode || preset.defaultMode,
+        isDualMode: Boolean(res.isDualMode),
+      };
+    },
+    [signInWithAccount]
   );
 
   const enterDemoWorkspace = useCallback(
-    (mode: WorkspaceMode) => {
-      void switchMode(mode);
+    async (mode: WorkspaceMode) => {
+      const roleFlags = resolveInitialRoleFlags(mode);
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              activeMode: roleFlags.activeMode,
+              hasTalentProfile: roleFlags.hasTalentProfile,
+              hasEmployerProfile: roleFlags.hasEmployerProfile,
+            }
+          : prev
+      );
+      if (backendModeRef.current === 'local') {
+        const updated = localWorkspaceEngine.updatePreferences(activeSessionKey, roleFlags);
+        setProfile(updated.profile);
+        return;
+      }
+      try {
+        const res = await fetchJsonSafe('/api/workspace/preferences', {
+          method: 'POST',
+          headers: apiHeaders(),
+          body: JSON.stringify(roleFlags),
+        });
+        if (res.ok && res.isJson && res.data?.profile) {
+          setProfile(res.data.profile);
+        }
+      } catch {
+        const updated = localWorkspaceEngine.updatePreferences(activeSessionKey, roleFlags);
+        setProfile(updated.profile);
+      }
     },
-    [switchMode]
+    [activeSessionKey, apiHeaders]
   );
 
   const logout = useCallback(async () => {
@@ -1464,7 +1673,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     paymentProviders,
     activeMode,
     switchMode,
+    activateRole,
     signInWithAccount,
+    signInWithDemoPreset,
     enterDemoWorkspace,
     logout,
     completeFirstQuest,

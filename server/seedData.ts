@@ -52,7 +52,7 @@ export function createInitialSeedWorkspace(userId = 'demo_user_1'): WorkspaceSta
     avatarUrl: '',
     activeMode: 'talent',
     hasTalentProfile: true,
-    hasEmployerProfile: true,
+    hasEmployerProfile: false,
     countryCode: 'ID',
     city: 'Bandung',
     lat: -6.9175,

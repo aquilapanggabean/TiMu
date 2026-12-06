@@ -10,16 +10,20 @@ import {
   Lock,
   MessageCircle,
   Moon,
+  PlusCircle,
   Search,
   Sparkles,
   Sun,
   User,
+  UserRound,
   X,
 } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
+import { canAccessWorkspaceMode } from '../lib/domain';
 import type { CurrencyCode, WorkspaceMode } from '../types/timu';
 import { TimuLogo } from './TimuLogo';
 import { DualModeSwitcher } from './DualModeSwitcher';
+import { RoleActivationModal } from './RoleActivationModal';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -48,7 +52,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   } = useWorkspace();
 
   const [railCollapsed, setRailCollapsed] = useState(false);
+  const [addRoleTarget, setAddRoleTarget] = useState<WorkspaceMode | null>(null);
   const isEmployerRoute = pathname.startsWith('/employer');
+  const requiredRouteMode: WorkspaceMode = isEmployerRoute ? 'employer' : 'talent';
+  const lacksRouteRole = Boolean(profile && !canAccessWorkspaceMode(profile, requiredRouteMode));
+  const effectiveIsEmployerNav = lacksRouteRole
+    ? Boolean(profile?.hasEmployerProfile && !profile?.hasTalentProfile)
+    : isEmployerRoute;
   const isId = locale === 'id';
 
   const unlockedEmployerCount = useMemo(
@@ -76,7 +86,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   );
 
   const handleModeChange = async (nextMode: WorkspaceMode) => {
-    await switchMode(nextMode);
+    const ok = await switchMode(nextMode);
+    if (!ok) {
+      setAddRoleTarget(nextMode);
+      return;
+    }
     if (nextMode === 'employer') {
       navigate('/employer/discover');
     } else {
@@ -84,7 +98,16 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     }
   };
 
-  const navItems = isEmployerRoute
+  const handleRoleActivated = (activated: WorkspaceMode) => {
+    setAddRoleTarget(null);
+    if (activated === 'employer') {
+      navigate('/employer/discover');
+    } else {
+      navigate('/talent/first-quest');
+    }
+  };
+
+  const navItems = effectiveIsEmployerNav
     ? [
         {
           to: '/employer/discover',
@@ -206,12 +229,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           </button>
         </div>
 
-        {/* Dual-Mode Switcher */}
+        {/* Dual-Mode Switcher / Opt-in Add Role */}
         {!railCollapsed && (
           <div className="px-4 pt-4">
             <DualModeSwitcher
-              mode={isEmployerRoute ? 'employer' : 'talent'}
+              mode={effectiveIsEmployerNav ? 'employer' : 'talent'}
               onChange={handleModeChange}
+              onRequestAddRole={(role) => setAddRoleTarget(role)}
               compact
             />
           </div>
@@ -259,7 +283,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             );
           })}
 
-          {!isEmployerRoute && !railCollapsed && !easyMode && (
+          {!effectiveIsEmployerNav && !railCollapsed && !easyMode && (
             <Link
               to="/talent/first-quest"
               aria-current={pathname === '/talent/first-quest' ? 'page' : undefined}
@@ -277,7 +301,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
         {/* Bottom Token Summary (Employer) or Quick Theme/Locale Footer */}
         <div className="border-t border-line p-3 space-y-2.5">
-          {isEmployerRoute && !railCollapsed && !easyMode && (
+          {effectiveIsEmployerNav && !railCollapsed && !easyMode && (
             <Link
               to="/employer/profile"
               className="flex items-center justify-between rounded-xl border border-line bg-gold-soft px-3.5 py-2.5 text-xs font-bold text-gold-soft-fg transition-colors hover:opacity-90"
@@ -441,9 +465,82 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             easyMode ? 'py-6 lg:py-8 space-y-6' : 'py-5 lg:py-7'
           }`}
         >
-          {children}
+          {lacksRouteRole ? (
+            <section
+              data-testid="role-gate-card"
+              className="mx-auto my-10 max-w-lg rounded-[24px] border border-line bg-surface p-6 sm:p-8 text-center shadow-card space-y-5"
+            >
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gold-soft text-gold-soft-fg">
+                {requiredRouteMode === 'employer' ? (
+                  <Briefcase className="h-7 w-7" aria-hidden="true" />
+                ) : (
+                  <UserRound className="h-7 w-7" aria-hidden="true" />
+                )}
+              </div>
+              <div className="space-y-2">
+                <h1 className="font-display text-xl font-extrabold text-ink">
+                  {requiredRouteMode === 'employer'
+                    ? isId
+                      ? 'Mode Pemberi Kerja (UMKM) Belum Aktif'
+                      : 'Employer (SME) Mode Not Active Yet'
+                    : isId
+                    ? 'Mode Pencari Kerja (Talenta) Belum Aktif'
+                    : 'Job Seeker (Talent) Mode Not Active Yet'}
+                </h1>
+                <p className="text-sm text-muted leading-relaxed">
+                  {requiredRouteMode === 'employer'
+                    ? isId
+                      ? 'Akun Anda saat ini hanya menggunakan mode Pencari Kerja. Tambahkan mode UMKM untuk mencari talenta dan memposting proyek.'
+                      : 'Your account is currently Talent-only. Add SME mode to discover talent and post projects.'
+                    : isId
+                    ? 'Akun Anda saat ini hanya menggunakan mode UMKM. Tambahkan mode Pencari Kerja untuk mengisi First Quest dan melamar proyek.'
+                    : 'Your account is currently SME-only. Add Talent mode to complete First Quest and apply to projects.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                <button
+                  type="button"
+                  data-testid="role-gate-activate-btn"
+                  onClick={() => setAddRoleTarget(requiredRouteMode)}
+                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-brand px-5 text-sm font-bold text-brand-fg hover:bg-brand-hover transition-colors"
+                >
+                  <PlusCircle className="h-4 w-4" aria-hidden="true" />
+                  {requiredRouteMode === 'employer'
+                    ? isId
+                      ? 'Tambah Mode UMKM'
+                      : 'Add SME Mode'
+                    : isId
+                    ? 'Tambah Mode Pencari Kerja'
+                    : 'Add Job Seeker Mode'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(requiredRouteMode === 'employer' ? '/talent/dashboard' : '/employer/discover')
+                  }
+                  className="inline-flex min-h-[46px] items-center rounded-xl border border-line-strong bg-canvas px-4 text-sm font-semibold text-ink hover:bg-subtle"
+                >
+                  {requiredRouteMode === 'employer'
+                    ? isId
+                      ? 'Kembali ke Mode Talenta'
+                      : 'Back to Talent Mode'
+                    : isId
+                    ? 'Kembali ke Mode UMKM'
+                    : 'Back to SME Mode'}
+                </button>
+              </div>
+            </section>
+          ) : (
+            children
+          )}
         </main>
       </div>
+
+      <RoleActivationModal
+        targetRole={addRoleTarget}
+        onClose={() => setAddRoleTarget(null)}
+        onActivated={handleRoleActivated}
+      />
 
       {/* Mobile Bottom Navigation Bar (< 640px / PWA only, clean 64px height) */}
       <nav

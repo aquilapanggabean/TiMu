@@ -21,11 +21,13 @@ import {
   getSkillRecommendationsForField,
   getSubscriptionPriceMinor,
   getTierFromExp,
+  isDualModeAccount,
   PROFILE_COMPLETION_EXP_REWARD,
 } from '../lib/domain';
 import { CareerFieldCombobox } from '../components/CareerFieldCombobox';
 import { DualModeSwitcher } from '../components/DualModeSwitcher';
 import { Modal } from '../components/Modal';
+import { RoleActivationModal } from '../components/RoleActivationModal';
 import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
 import { SkillTagInput } from '../components/SkillTagInput';
 
@@ -53,6 +55,7 @@ export const TalentProfilePage: React.FC = () => {
 
   const isId = locale === 'id';
   const [editOpen, setEditOpen] = useState(false);
+  const [addRoleTarget, setAddRoleTarget] = useState<WorkspaceMode | null>(null);
   const [busy, setBusy] = useState(false);
 
   const [fullName, setFullName] = useState('');
@@ -145,7 +148,11 @@ export const TalentProfilePage: React.FC = () => {
   };
 
   const handleModeSwitch = async (next: WorkspaceMode) => {
-    await switchMode(next);
+    const ok = await switchMode(next);
+    if (!ok) {
+      setAddRoleTarget(next);
+      return;
+    }
     if (next === 'employer') navigate('/employer/discover');
   };
 
@@ -277,10 +284,24 @@ export const TalentProfilePage: React.FC = () => {
           <div>
             <h2 className="font-display text-base font-bold text-ink">Mode Ruang Kerja</h2>
             <p className="text-xs text-muted">
-              Pindah langsung ke ruang kerja UMKM dengan akun yang sama.
+              {isDualModeAccount(profile)
+                ? 'Kedua mode aktif. Pindah langsung ke ruang kerja UMKM dengan akun yang sama.'
+                : 'Akun ini saat ini khusus mode Talenta. Tambahkan mode UMKM kapan saja jika ingin merekrut talenta.'}
             </p>
           </div>
-          <DualModeSwitcher mode="talent" onChange={handleModeSwitch} />
+          <DualModeSwitcher
+            mode="talent"
+            onChange={handleModeSwitch}
+            onRequestAddRole={(role) => setAddRoleTarget(role)}
+          />
+          <RoleActivationModal
+            targetRole={addRoleTarget}
+            onClose={() => setAddRoleTarget(null)}
+            onActivated={(role) => {
+              setAddRoleTarget(null);
+              navigate(role === 'employer' ? '/employer/discover' : '/talent/first-quest');
+            }}
+          />
         </section>
       </div>
 

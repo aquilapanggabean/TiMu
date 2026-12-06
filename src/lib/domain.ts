@@ -13,6 +13,8 @@ import type {
   PlanType,
   TalentPublicProfile,
   TalentRevealedIdentity,
+  UserProfile,
+  WorkspaceMode,
 } from '../types/timu';
 
 export const PLATFORM_ADMIN_FEE_RATE = 0.1;
@@ -815,3 +817,113 @@ export function deductTokenAtomically(
   }
   return { ok: true, nextBalance: currentBalance - cost };
 }
+
+export type RoleFlags = Pick<UserProfile, 'hasTalentProfile' | 'hasEmployerProfile'>;
+
+export function resolveInitialRoleFlags(initialRole: WorkspaceMode): RoleFlags & {
+  activeMode: WorkspaceMode;
+} {
+  return {
+    activeMode: initialRole,
+    hasTalentProfile: initialRole === 'talent',
+    hasEmployerProfile: initialRole === 'employer',
+  };
+}
+
+export function canAccessWorkspaceMode(
+  profile: RoleFlags | null | undefined,
+  mode: WorkspaceMode
+): boolean {
+  if (!profile) return false;
+  return mode === 'talent' ? Boolean(profile.hasTalentProfile) : Boolean(profile.hasEmployerProfile);
+}
+
+export function isDualModeAccount(profile: RoleFlags | null | undefined): boolean {
+  return Boolean(profile?.hasTalentProfile && profile?.hasEmployerProfile);
+}
+
+export function getMissingWorkspaceMode(profile: RoleFlags | null | undefined): WorkspaceMode | null {
+  if (!profile) return null;
+  if (profile.hasTalentProfile && profile.hasEmployerProfile) return null;
+  if (profile.hasTalentProfile && !profile.hasEmployerProfile) return 'employer';
+  if (!profile.hasTalentProfile && profile.hasEmployerProfile) return 'talent';
+  return 'talent';
+}
+
+export type DemoPresetId = 'talent_only' | 'employer_only' | 'dual_mode';
+
+export interface DemoPresetAccount {
+  id: DemoPresetId;
+  email: string;
+  passwordHint: string;
+  fullName: string;
+  businessName?: string;
+  hasTalentProfile: boolean;
+  hasEmployerProfile: boolean;
+  defaultMode: WorkspaceMode;
+  labelId: string;
+  labelEn: string;
+  badgeId: string;
+  badgeEn: string;
+  descId: string;
+  descEn: string;
+}
+
+export const DEMO_PRESET_ACCOUNTS: readonly DemoPresetAccount[] = [
+  {
+    id: 'talent_only',
+    email: 'talenta@timu.demo',
+    passwordHint: 'timu123',
+    fullName: 'Aldi Pratama',
+    hasTalentProfile: true,
+    hasEmployerProfile: false,
+    defaultMode: 'talent',
+    labelId: 'Akun Talenta Saja',
+    labelEn: 'Talent-Only Account',
+    badgeId: 'Talenta Only',
+    badgeEn: 'Talent Only',
+    descId: 'Hanya mode Pencari Kerja (bisa coba + Tambah Mode UMKM)',
+    descEn: 'Talent mode only (try + Add SME Mode anytime)',
+  },
+  {
+    id: 'employer_only',
+    email: 'umkm@timu.demo',
+    passwordHint: 'timu123',
+    fullName: 'Sari Wulandari',
+    businessName: 'Kopi Senja',
+    hasTalentProfile: false,
+    hasEmployerProfile: true,
+    defaultMode: 'employer',
+    labelId: 'Akun UMKM Saja',
+    labelEn: 'SME-Only Account',
+    badgeId: 'UMKM Only',
+    badgeEn: 'SME Only',
+    descId: 'Hanya mode UMKM (bisa coba + Tambah Mode Talenta)',
+    descEn: 'SME mode only (try + Add Talent Mode anytime)',
+  },
+  {
+    id: 'dual_mode',
+    email: 'dual@timu.demo',
+    passwordHint: 'timu123',
+    fullName: 'Raka Pratama',
+    businessName: 'Kopi Senja',
+    hasTalentProfile: true,
+    hasEmployerProfile: true,
+    defaultMode: 'talent',
+    labelId: 'Akun Dual Mode (Keduanya)',
+    labelEn: 'Dual-Mode Account (Both)',
+    badgeId: 'Talenta + UMKM',
+    badgeEn: 'Talent + SME',
+    descId: 'Sudah aktif Talenta & UMKM sekaligus (langsung bisa switch)',
+    descEn: 'Both Talent & SME modes active (instant mode switcher)',
+  },
+] as const;
+
+export function findDemoPresetAccount(emailOrId: string): DemoPresetAccount | undefined {
+  const normalized = emailOrId.trim().toLowerCase();
+  return DEMO_PRESET_ACCOUNTS.find(
+    (acc) => acc.email.toLowerCase() === normalized || acc.id === normalized
+  );
+}
+
+

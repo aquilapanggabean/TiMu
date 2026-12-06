@@ -54,8 +54,8 @@ export const GatewayPage: React.FC = () => {
     setLocale,
     theme,
     toggleTheme,
-    enterDemoWorkspace,
     accountEmail,
+    profile,
     activeMode,
     blindTalents,
   } = useWorkspace();
@@ -67,14 +67,17 @@ export const GatewayPage: React.FC = () => {
     : SAMPLE_PREVIEW_CARD;
 
   const handleChooseTalent = () => {
-    enterDemoWorkspace('talent');
-    navigate('/talent/first-quest');
+    navigate('/login?role=talent');
   };
 
   const handleChooseEmployer = () => {
-    enterDemoWorkspace('employer');
-    navigate('/employer/discover');
+    navigate('/login?role=employer');
   };
+
+  const talentNavTarget =
+    accountEmail && profile?.hasTalentProfile ? '/talent/dashboard' : '/login?role=talent';
+  const employerNavTarget =
+    accountEmail && profile?.hasEmployerProfile ? '/employer/discover' : '/login?role=employer';
 
   return (
     <div className="min-h-screen w-full bg-canvas text-ink flex flex-col">
@@ -90,18 +93,16 @@ export const GatewayPage: React.FC = () => {
             className="hidden md:flex items-center gap-6 text-sm font-medium text-muted"
           >
             <Link
-              to="/talent/dashboard"
-              onClick={() => enterDemoWorkspace('talent')}
+              to={talentNavTarget}
               className="hover:text-ink transition-colors whitespace-nowrap"
             >
-              {isId ? 'Dasbor Talenta' : 'Talent Workspace'}
+              {isId ? 'Masuk Talenta' : 'Talent Login'}
             </Link>
             <Link
-              to="/employer/discover"
-              onClick={() => enterDemoWorkspace('employer')}
+              to={employerNavTarget}
               className="hover:text-ink transition-colors whitespace-nowrap"
             >
-              {isId ? 'Cari Talenta' : 'Browse Talent'}
+              {isId ? 'Masuk UMKM' : 'SME Login'}
             </Link>
             <Link
               to="/verify/TIMU-2026-A84K2P"
@@ -170,6 +171,7 @@ export const GatewayPage: React.FC = () => {
               {/* Role 1: Job Seeker (Talent) */}
               <button
                 type="button"
+                data-testid="gateway-choose-talent"
                 onClick={handleChooseTalent}
                 className="group flex w-full items-center gap-4 rounded-[20px] border border-line bg-surface p-5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-card"
               >
@@ -186,7 +188,7 @@ export const GatewayPage: React.FC = () => {
                       : 'Complete First Quest, apply to Escrow projects, and earn verified certificates.'}
                   </p>
                   <span className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-brand">
-                    {isId ? 'Mulai First Quest' : 'Start First Quest'}
+                    {isId ? 'Lanjut ke Login Talenta' : 'Continue to Talent Login'}
                     <ArrowRight
                       className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
                       aria-hidden="true"
@@ -198,6 +200,7 @@ export const GatewayPage: React.FC = () => {
               {/* Role 2: Employer (SME) */}
               <button
                 type="button"
+                data-testid="gateway-choose-employer"
                 onClick={handleChooseEmployer}
                 className="group flex w-full items-center gap-4 rounded-[20px] border border-line bg-surface p-5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-card"
               >
@@ -210,11 +213,11 @@ export const GatewayPage: React.FC = () => {
                   </p>
                   <p className="mt-0.5 text-sm text-muted">
                     {isId
-                      ? 'Temukan talenta terverifikasi secara objektif dan mulai kontrak aman dengan 3 Token awal.'
-                      : 'Review verified skills objectively and hire safely with 3 starter Tokens included.'}
+                      ? 'Temukan talenta terverifikasi secara objektif dan mulai kontrak aman dengan 5 Token awal.'
+                      : 'Review verified skills objectively and hire safely with 5 starter Tokens included.'}
                   </p>
                   <span className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-brand">
-                    {isId ? 'Cari Talenta Tanpa Bias' : 'Browse Blind Talent'}
+                    {isId ? 'Lanjut ke Login UMKM' : 'Continue to SME Login'}
                     <ArrowRight
                       className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
                       aria-hidden="true"
@@ -225,16 +228,12 @@ export const GatewayPage: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-4 text-xs text-muted">
-              <button
-                type="button"
-                onClick={() => {
-                  enterDemoWorkspace('talent');
-                  navigate('/talent/dashboard');
-                }}
+              <Link
+                to="/signup"
                 className="font-semibold text-brand hover:underline"
               >
-                {isId ? 'Langsung ke Dasbor Talenta' : 'Go straight to Talent Dashboard'}
-              </button>
+                {isId ? 'Belum punya akun? Daftar sekarang' : 'New to TIMU? Create an account'}
+              </Link>
               <span aria-hidden="true">·</span>
               <Link
                 to="/verify/TIMU-2026-A84K2P"

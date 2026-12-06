@@ -24,6 +24,7 @@ import {
   getTokenPackPriceMinor,
   POST_PAYOUT_EXP_REWARD,
   PROFILE_COMPLETION_EXP_REWARD,
+  STARTER_EMPLOYER_TOKENS,
   TOKEN_PACKS,
   UNLOCK_TALENT_TOKEN_COST,
   validateTopSkills,
@@ -48,8 +49,8 @@ import type {
   WorkMode,
 } from '../types/timu';
 
-// Bump storage key to v5 so posted-job open applicant identities initialize cleanly
-const STORAGE_PREFIX = 'timu_local_workspace_v5_';
+// Bump storage key to v6 for opt-in single-mode -> dual-mode role activation
+const STORAGE_PREFIX = 'timu_local_workspace_v6_';
 
 function randomId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
@@ -176,6 +177,82 @@ export const localWorkspaceEngine = {
     ws.profile.activeMode = activeMode;
     saveState(sessionKey, ws);
     return { profile: ws.profile };
+  },
+
+  updatePreferences(
+    sessionKey: string,
+    patch: {
+      activeMode?: WorkspaceMode;
+      hasTalentProfile?: boolean;
+      hasEmployerProfile?: boolean;
+      fullName?: string;
+      email?: string;
+    }
+  ) {
+    const ws = loadState(sessionKey);
+    Object.assign(ws.profile, patch);
+    saveState(sessionKey, ws);
+    return { profile: ws.profile };
+  },
+
+  activateRole(
+    sessionKey: string,
+    payload: {
+      role: WorkspaceMode;
+      businessName?: string;
+      industry?: string;
+      city?: string;
+      timezone?: string;
+      fullName?: string;
+      category?: string;
+      careerField?: string;
+    }
+  ) {
+    const ws = loadState(sessionKey);
+    if (payload.role === 'employer') {
+      const bName = (payload.businessName || '').trim();
+      const ind = (payload.industry || '').trim();
+      if (bName.length < 2 || ind.length < 2) {
+        return {
+          ok: false as const,
+          error: 'Nama usaha dan bidang usaha wajib diisi untuk mengaktifkan mode UMKM.',
+        };
+      }
+      ws.profile.hasEmployerProfile = true;
+      ws.profile.activeMode = 'employer';
+      ws.employerProfile = {
+        ...ws.employerProfile,
+        businessName: bName,
+        industry: ind,
+        city: (payload.city || '').trim() || ws.profile.city || ws.employerProfile.city,
+        timezone: (payload.timezone || '').trim() || ws.profile.timezone || ws.employerProfile.timezone,
+        tokenBalance: Math.max(ws.employerProfile.tokenBalance, STARTER_EMPLOYER_TOKENS),
+      };
+      saveState(sessionKey, ws);
+      return {
+        ok: true as const,
+        profile: ws.profile,
+        employerProfile: ws.employerProfile,
+        tokenLedger: ws.tokenLedger,
+      };
+    }
+
+    ws.profile.hasTalentProfile = true;
+    ws.profile.activeMode = 'talent';
+    if (payload.fullName?.trim()) ws.profile.fullName = payload.fullName.trim();
+    if (payload.city?.trim()) ws.profile.city = payload.city.trim();
+    ws.talentProfile = {
+      ...ws.talentProfile,
+      category: payload.category?.trim() || ws.talentProfile.category,
+      careerField: payload.careerField?.trim() || ws.talentProfile.careerField,
+      city: payload.city?.trim() || ws.profile.city || ws.talentProfile.city,
+    };
+    saveState(sessionKey, ws);
+    return {
+      ok: true as const,
+      profile: ws.profile,
+      talentProfile: ws.talentProfile,
+    };
   },
 
   completeFirstQuest(sessionKey: string, draft: FirstQuestDraft) {
