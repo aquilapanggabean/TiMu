@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -104,15 +104,19 @@ export const ChatPage: React.FC<ChatPageProps> = ({
     return conversations.filter((c) => c.talentId === profile.id);
   }, [conversations, profile, role]);
 
+  const [searchParams] = useSearchParams();
+  const queryConvId = searchParams.get('conv');
+  const preferredConvId = initialConversationId || queryConvId;
+
   useEffect(() => {
-    if (initialConversationId && roleConversations.some((c) => c.id === initialConversationId)) {
-      setSelectedConvId(initialConversationId);
+    if (preferredConvId && roleConversations.some((c) => c.id === preferredConvId)) {
+      setSelectedConvId(preferredConvId);
       return;
     }
     if (!selectedConvId && roleConversations.length > 0 && typeof window !== 'undefined' && window.innerWidth >= 1024) {
       setSelectedConvId(roleConversations[0].id);
     }
-  }, [roleConversations, selectedConvId, initialConversationId]);
+  }, [roleConversations, selectedConvId, preferredConvId]);
 
   const activeConv = roleConversations.find((c) => c.id === selectedConvId) || null;
   const activeMessages = activeConv ? messagesByConversation[activeConv.id] || [] : [];

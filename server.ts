@@ -20,8 +20,11 @@ import {
   computeProfileCompleteness,
   computeReviewDeadlineIso,
   deductTokenAtomically,
+  enrichApplicationForEmployer,
   evaluateFirstQuestSteps,
   generateVerificationCode,
+  getOpportunityPostTierLabel,
+  getOpportunityPostTokenCost,
   getSubscriptionPriceMinor,
   getTierFromExp,
   getTokenPackPriceMinor,
@@ -29,6 +32,7 @@ import {
   POST_PAYOUT_EXP_REWARD,
   PROFILE_COMPLETION_EXP_REWARD,
   TOKEN_PACKS,
+  UNLOCK_TALENT_TOKEN_COST,
   validateTopSkills,
 } from './src/lib/domain.ts';
 import {
@@ -83,7 +87,7 @@ const firstQuestSchema = z.object({
   bootcampHistory: z.string().trim().max(240),
   interests: z.array(z.string().trim().min(1).max(60)).min(1).max(10),
   careerField: z.string().trim().min(2).max(100),
-  topSkills: z.array(z.string().trim().min(1).max(60)).length(3),
+  topSkills: z.array(z.string().trim().min(1).max(60)).min(3).max(10),
   portfolioUrl: z.string().trim().max(300).refine(isSafeExternalUrl, 'Invalid URL protocol'),
 });
 
@@ -232,13 +236,18 @@ async function startServer() {
       });
     });
 
+    const enrichedApplications = ws.applications.map((a) => {
+      const cand = ws.candidates.find((c) => c.publicProfile.userId === a.talentId);
+      return enrichApplicationForEmployer(a, cand);
+    });
+
     res.json({
       profile: ws.profile,
       talentProfile: ws.talentProfile,
       employerProfile: ws.employerProfile,
       blindTalents: blindCards,
       opportunities: ws.opportunities,
-      applications: ws.applications,
+      applications: enrichedApplications,
       tokenLedger: ws.tokenLedger,
       subscriptions: ws.subscriptions,
       contracts: ws.contracts,
@@ -356,8 +365,8 @@ async function startServer() {
         city: z.string().trim().min(2).max(80),
         timezone: z.string().trim().min(3).max(32),
         careerField: z.string().trim().min(2).max(100).optional(),
-        topSkills: z.array(z.string().trim().min(1).max(60)).min(1).max(6).optional(),
-        interests: z.array(z.string().trim().min(1).max(60)).min(1).max(8).optional(),
+        topSkills: z.array(z.string().trim().min(1).max(60)).min(1).max(10).optional(),
+        interests: z.array(z.string().trim().min(1).max(60)).min(1).max(10).optional(),
       })
       .safeParse(req.body);
     if (!parsed.success) {
@@ -522,7 +531,7 @@ async function startServer() {
     });
   });
 
-  // Confirm Pre-Publish Mandatory Escrow Payment -> status changes from 'pending_payment' to 'open'
+  // Confirm Pre-Publish Mandatory Escrow Payment -> deducts 5 Tokens (solo gig) or 10 Tokens (part-time/full-time/team)
   app.post('/api/employer/opportunities/:id/confirm-escrow', (req, res) => {
     const ws = getWorkspace(resolveSessionKey(req));
     const opp = ws.opportunities.find((o) => o.id === req.params.id);
@@ -530,12 +539,38 @@ async function startServer() {
     if (opp.status !== 'pending_payment') {
       return res.status(409).json({ error: 'Escrow untuk proyek ini sudah dibayar.' });
     }
+
+    const requiredTokens = getOpportunityPostTokenCost(opp);
+    const tierLabel = getOpportunityPostTierLabel(opp, true);
+    const deduction = deductTokenAtomically(ws.employerProfile.tokenBalance, requiredTokens);
+    if (!deduction.ok) {
+      return res.status(402).json({
+        error: `Saldo Token tidak mencukupi. Dibutuhkan ${requiredTokens} Token untuk menayangkan ${tierLabel} (saldo saat ini: ${ws.employerProfile.tokenBalance} Token).`,
+        insufficientTokens: true,
+        requiredTokens,
+      });
+    }
+
     const nowIso = new Date().toISOString();
+    ws.employerProfile.tokenBalance = deduction.nextBalance;
+    ws.tokenLedger.unshift({
+      id: `tl_${crypto.randomBytes(4).toString('hex')}`,
+      employerId: ws.profile.id,
+      delta: -requiredTokens,
+      reason: `Posting ${tierLabel}: ${opp.title}`,
+      referenceId: opp.id,
+      createdAt: nowIso,
+    });
+
     opp.status = 'open';
     opp.escrowFundedMinor = opp.budgetMinor;
     opp.escrowPaymentRef = `escrow_pre_${crypto.randomBytes(4).toString('hex')}`;
     opp.escrowPaidAt = nowIso;
-    return res.json({ opportunity: opp });
+    return res.json({
+      opportunity: opp,
+      employerProfile: ws.employerProfile,
+      tokenLedger: ws.tokenLedger,
+    });
   });
 
   // Cancel Project & Refund Escrow (only when open with 0 hired talent, or pending_payment)
@@ -588,6 +623,13 @@ async function startServer() {
       businessName: opp.businessName,
       talentId: ws.profile.id,
       candidateCode: ws.talentProfile.candidateCode,
+      talentName: ws.profile.fullName,
+      talentHeadline: `${ws.talentProfile.category} · ${ws.talentProfile.careerField}`,
+      talentEducation: ws.talentProfile.educationDetail,
+      talentCity: ws.talentProfile.city,
+      talentCareerField: ws.talentProfile.careerField,
+      talentCompletedGigsCount: ws.talentProfile.completedGigsCount,
+      talentAvatarUrl: ws.profile.avatarUrl,
       talentSkills: ws.talentProfile.topSkills,
       talentTierLevel: ws.talentProfile.tierLevel,
       talentVerified: ws.talentProfile.isVerified,
@@ -598,6 +640,55 @@ async function startServer() {
     };
     ws.applications.unshift(application);
     return res.status(201).json({ application });
+  });
+
+  // Open direct chat with a posted-job applicant at 0 Token cost (covered by 5-Token project post)
+  app.post('/api/applications/:id/open-chat', (req, res) => {
+    const ws = getWorkspace(resolveSessionKey(req));
+    const appRec = ws.applications.find((a) => a.id === req.params.id);
+    if (!appRec) return res.status(404).json({ error: 'Lamaran tidak ditemukan.' });
+    if (appRec.employerId !== ws.profile.id) {
+      return res.status(403).json({ error: 'Tidak memiliki akses ke lamaran ini.' });
+    }
+
+    const cand = ws.candidates.find((c) => c.publicProfile.userId === appRec.talentId);
+    const talentName = appRec.talentName || cand?.identity.fullName || appRec.candidateCode;
+    const talentAvatarUrl = appRec.talentAvatarUrl || cand?.identity.avatarUrl || '';
+    const nowIso = new Date().toISOString();
+
+    let conversation = ws.conversations.find(
+      (c) => c.employerId === ws.profile.id && c.talentId === appRec.talentId
+    );
+    if (!conversation) {
+      const convId = `conv_${ws.profile.id}_${appRec.talentId}`;
+      conversation = {
+        id: convId,
+        employerId: ws.profile.id,
+        businessName: ws.employerProfile.businessName,
+        talentId: appRec.talentId,
+        talentName,
+        talentAvatarUrl,
+        talentCandidateCode: appRec.candidateCode,
+        lastMessagePreview: `Diskusi pelamar untuk proyek "${appRec.opportunityTitle}".`,
+        lastMessageAt: nowIso,
+      };
+      ws.conversations.unshift(conversation);
+      ws.messagesByConversation[convId] = [
+        {
+          id: `msg_${crypto.randomBytes(4).toString('hex')}`,
+          conversationId: convId,
+          senderId: 'system',
+          senderName: 'TIMU',
+          body: `Ruang chat dengan ${talentName} dibuka otomatis untuk "${appRec.opportunityTitle}" (termasuk dalam biaya tayang, tanpa potongan token tambahan).`,
+          createdAt: nowIso,
+        },
+      ];
+    }
+
+    return res.json({
+      conversation,
+      messages: ws.messagesByConversation[conversation.id] || [],
+    });
   });
 
   // Update application status (Employer) with shortlist cancellation guard
@@ -687,10 +778,27 @@ async function startServer() {
       if (matchingApp) matchingApp.status = 'hired';
     }
 
-    // Attach to conversation if present
-    const conv = d.conversationId
+    // Attach to existing conversation, or create one automatically at 0 Token cost for posted-job hires
+    let conv = d.conversationId
       ? ws.conversations.find((c) => c.id === d.conversationId)
       : ws.conversations.find((c) => c.talentId === d.talentId && c.employerId === ws.profile.id);
+    if (!conv) {
+      const convId = `conv_${ws.profile.id}_${d.talentId}`;
+      conv = {
+        id: convId,
+        employerId: ws.profile.id,
+        businessName: ws.employerProfile.businessName,
+        talentId: d.talentId,
+        talentName,
+        talentAvatarUrl: candidate?.identity.avatarUrl || '',
+        talentCandidateCode: candidate?.publicProfile.candidateCode || 'TM-TALENT',
+        contractId,
+        lastMessagePreview: `Dana Escrow untuk "${contract.title}" ditahan aman.`,
+        lastMessageAt: nowIso,
+      };
+      ws.conversations.unshift(conv);
+      ws.messagesByConversation[convId] = [];
+    }
     if (conv) {
       conv.contractId = contractId;
       const sysMsg: ChatMessage = {

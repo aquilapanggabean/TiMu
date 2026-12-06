@@ -10,7 +10,7 @@ import {
   Unlock,
 } from 'lucide-react';
 import type { BlindTalentCardData } from '../types/timu';
-import { formatDistance, isSafeExternalUrl } from '../lib/domain';
+import { formatDistance, formatWorkModeAvailability, isSafeExternalUrl } from '../lib/domain';
 import { useWorkspace } from '../context/WorkspaceContext';
 
 interface BlindTalentCardProps {
@@ -19,8 +19,8 @@ interface BlindTalentCardProps {
 }
 
 export const BlindTalentCard: React.FC<BlindTalentCardProps> = ({ card, previewMode = false }) => {
-  const { locale, distanceUnit } = useWorkspace();
-  const { talent, isUnlocked, revealedIdentity, distanceKm, timezoneOverlapHours } = card;
+  const { locale } = useWorkspace();
+  const { talent, isUnlocked, revealedIdentity, distanceKm } = card;
   const isId = locale === 'id';
 
   const initials = revealedIdentity?.fullName
@@ -34,19 +34,21 @@ export const BlindTalentCard: React.FC<BlindTalentCardProps> = ({ card, previewM
 
   const locationLabel =
     typeof distanceKm === 'number' && distanceKm < 50
-      ? formatDistance(distanceKm, distanceUnit)
+      ? formatDistance(distanceKm, 'km')
       : `${isId ? 'Remote' : 'Remote'} · ${talent.timezone}`;
+
+  const availabilityLabel = formatWorkModeAvailability(talent.workModes, isId);
 
   return (
     <article className="overflow-hidden rounded-3xl border border-line bg-surface shadow-card select-none">
-      {/* Top 136px Deep-Olive Gradient Banner */}
+      {/* Top 140px Deep-Olive Gradient Banner */}
       <div className="relative flex h-[140px] w-full items-center justify-between overflow-hidden bg-gradient-to-br from-[#3B4D0C] to-[#233008] px-5">
         {/* Top-left Gold Category Tag */}
         <span className="absolute top-3.5 left-4 z-10 rounded-full bg-gold px-3 py-1 text-xs font-bold text-gold-fg">
           {talent.category}
         </span>
 
-        {/* Top-right Clean White Location / Timezone Pill */}
+        {/* Top-right Clean White Location / Distance (km) Pill */}
         <span className="absolute top-3.5 right-4 z-10 inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-bold text-[#1B2408] tabular-nums shadow-xs">
           <MapPin className="h-3.5 w-3.5 text-[#3B4D0C]" aria-hidden="true" />
           {locationLabel}
@@ -82,11 +84,9 @@ export const BlindTalentCard: React.FC<BlindTalentCardProps> = ({ card, previewM
                 {isId ? 'Identitas tersembunyi sampai dibuka' : 'Identity hidden until unlocked'}
               </span>
             )}
-            {typeof timezoneOverlapHours === 'number' && (
-              <p className="mt-1.5 text-xs text-[#D5E0BE] tabular-nums">
-                {talent.city} · {timezoneOverlapHours}h {isId ? 'overlap jam kerja' : 'workday overlap'}
-              </p>
-            )}
+            <p className="mt-1.5 text-xs text-[#D5E0BE] truncate">
+              {talent.city} · {availabilityLabel}
+            </p>
           </div>
         </div>
       </div>

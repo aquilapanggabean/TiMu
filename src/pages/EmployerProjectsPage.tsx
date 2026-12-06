@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  BadgeCheck,
   CheckCircle2,
   Clock,
   CreditCard,
   ExternalLink,
+  MapPin,
   MessageCircle,
   Plus,
   RefreshCcw,
@@ -31,7 +33,13 @@ import {
   CAREER_FIELD_OPTIONS,
   formatMoney,
   formatQuotaLabel,
+  getOpportunityPostTierLabel,
+  getOpportunityPostTokenCost,
+  getTokenPackPriceMinor,
   parseMajorToMinor,
+  POST_PROJECT_TOKEN_COST,
+  POST_TEAM_OR_HIRE_TOKEN_COST,
+  TOKEN_PACKS,
 } from '../lib/domain';
 import { EscrowBreakdownBox } from '../components/EscrowBreakdownBox';
 import { Modal } from '../components/Modal';
@@ -58,6 +66,17 @@ function formatDateId(iso?: string): string {
   }
 }
 
+function getApplicantName(app: Application): string {
+  return app.talentName?.trim() || app.candidateCode;
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'TM';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
 export const EmployerProjectsPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -79,12 +98,13 @@ export const EmployerProjectsPage: React.FC = () => {
     publishOpportunity,
     confirmOpportunityEscrow,
     cancelOpportunityWithRefund,
+    openApplicantChat,
     updateApplicationStatus,
-    unlockTalent,
     fundContract,
     requestRevision,
     reportDispute,
     releaseContract,
+    buyTokenPack,
   } = useWorkspace();
 
   const isId = locale === 'id';
@@ -220,24 +240,46 @@ export const EmployerProjectsPage: React.FC = () => {
     setPendingEscrowOpp(res.opportunity);
   };
 
+  const [modalTokenError, setModalTokenError] = useState<string | null>(null);
+  const [quickTopUpBusy, setQuickTopUpBusy] = useState(false);
+
   const handleConfirmPrePublishEscrow = async () => {
     if (!pendingEscrowOpp || !prePublishChecked) return;
+    const requiredTokens = getOpportunityPostTokenCost(pendingEscrowOpp);
     setBusy(true);
     setFeedback(null);
+    setModalTokenError(null);
     const res = await confirmOpportunityEscrow(pendingEscrowOpp.id);
     setBusy(false);
     if (!res.ok) {
-      setFeedback({ type: 'error', text: res.error || 'Gagal mengonfirmasi pembayaran Escrow.' });
+      if (res.insufficientTokens) {
+        setModalTokenError(
+          res.error || `Saldo Token tidak mencukupi (butuh ${requiredTokens} Token).`
+        );
+      } else {
+        setFeedback({ type: 'error', text: res.error || 'Gagal mengonfirmasi pembayaran Escrow.' });
+      }
       return;
     }
     setPendingEscrowOpp(null);
     setPrePublishChecked(false);
+    setModalTokenError(null);
     setFeedback({
       type: 'success',
       text: easyMode
-        ? 'Dana sudah aman di Rekening Bersama! Pekerjaan Anda sekarang tayang dan bisa dilamar pekerja.'
-        : 'Pembayaran Escrow berhasil! Status proyek berubah menjadi Terbuka dan tayang di pencarian talenta.',
+        ? `Dana sudah aman di Rekening Bersama dan ${requiredTokens} Token tayang terpotong! Pekerjaan Anda sekarang tayang dan bisa dilamar pekerja.`
+        : `Pembayaran Escrow & pemotongan ${requiredTokens} Token berhasil! Status berubah menjadi Terbuka dan semua pelamar langsung terlihat.`,
     });
+  };
+
+  const handleQuickBuyTokens = async (packId: 'pack_5' | 'pack_15') => {
+    setQuickTopUpBusy(true);
+    setModalTokenError(null);
+    const res = await buyTokenPack(packId, currency);
+    setQuickTopUpBusy(false);
+    if (!res.ok) {
+      setModalTokenError(res.error || 'Gagal membeli paket Token.');
+    }
   };
 
   const handleConfirmCancelRefund = async () => {
@@ -283,27 +325,32 @@ export const EmployerProjectsPage: React.FC = () => {
     });
   };
 
+  const handleOpenApplicantChat = async (app: Application) => {
+    setBusy(true);
+    setFeedback(null);
+    const res = await openApplicantChat(app.id);
+    setBusy(false);
+    if (!res.ok || !res.conversationId) {
+      setFeedback({ type: 'error', text: res.error || 'Gagal membuka ruang chat pelamar.' });
+      return;
+    }
+    navigate(`/employer/chat?conv=${encodeURIComponent(res.conversationId)}`);
+  };
+
   const handleConfirmHireWithEscrow = async () => {
     if (!hireConfirmTarget || !hireEscrowChecked) return;
     const { app, opp } = hireConfirmTarget;
     setBusy(true);
     setFeedback(null);
 
-    const card = blindTalents.find((c) => c.talent.userId === app.talentId);
-    let conversationId = card?.conversationId;
-    if (card && !card.isUnlocked) {
-      const unlockRes = await unlockTalent(app.talentId);
-      if (!unlockRes.ok) {
-        setBusy(false);
-        setFeedback({ type: 'error', text: unlockRes.error || 'Gagal membuka profil pelamar.' });
-        return;
-      }
-      conversationId = unlockRes.conversationId;
-    }
+    // No extra token deduction: applicants on 5-Token posted jobs are already open
+    const existingConv = conversations.find(
+      (c) => c.employerId === profile?.id && c.talentId === app.talentId
+    );
 
     await updateApplicationStatus(app.id, 'hired');
     const fundRes = await fundContract({
-      conversationId,
+      conversationId: existingConv?.id,
       opportunityId: opp.id,
       talentId: app.talentId,
       title: opp.title,
@@ -324,8 +371,8 @@ export const EmployerProjectsPage: React.FC = () => {
     setFeedback({
       type: 'success',
       text: easyMode
-        ? 'Pekerja resmi dipilih dan dana ditahan di Rekening Bersama Aman. Pekerjaan kini berstatus Aktif.'
-        : 'Talenta resmi di-hire dan dana ditahan di Escrow. Status proyek kini Aktif.',
+        ? `${getApplicantName(app)} resmi dipilih dan dana ditahan di Rekening Bersama Aman. Pekerjaan kini berstatus Aktif.`
+        : `${getApplicantName(app)} resmi di-hire dan dana ditahan di Escrow (tanpa potongan token tambahan). Status proyek kini Aktif.`,
     });
   };
 
@@ -549,7 +596,8 @@ export const EmployerProjectsPage: React.FC = () => {
               </div>
             ) : (
               myOpportunities.map((opp) => {
-                const appCount = applications.filter((a) => a.opportunityId === opp.id).length;
+                const oppApps = applications.filter((a) => a.opportunityId === opp.id);
+                const appCount = oppApps.length;
                 const canRefund = canCancelOpportunityWithRefund(opp);
                 return (
                   <div
@@ -581,6 +629,51 @@ export const EmployerProjectsPage: React.FC = () => {
                       </div>
 
                       <p className="mt-3 line-clamp-2 text-sm text-muted">{opp.description}</p>
+
+                      {/* Immediate Open Applicant Preview on Card (included in 5-Token job post) */}
+                      {appCount > 0 && (
+                        <div
+                          data-testid={`opp-applicants-preview-${opp.id}`}
+                          className="mt-3.5 rounded-xl border border-brand/25 bg-subtle/80 p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-brand">
+                            <span>Pelamar Masuk ({appCount}) · Profil Terbuka</span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedOppId(opp.id)}
+                              className="underline hover:text-brand-hover"
+                            >
+                              Lihat Semua
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {oppApps.slice(0, 3).map((app) => {
+                              const name = getApplicantName(app);
+                              return (
+                                <button
+                                  key={app.id}
+                                  type="button"
+                                  onClick={() => setSelectedOppId(opp.id)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-bold text-ink hover:border-brand transition-colors"
+                                >
+                                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand text-[10px] font-extrabold text-brand-fg">
+                                    {getInitials(name)}
+                                  </span>
+                                  <span>{name}</span>
+                                  {app.status === 'shortlisted' && (
+                                    <span className="text-[10px] font-extrabold text-brand">★</span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                            {appCount > 3 && (
+                              <span className="inline-flex items-center rounded-lg bg-surface px-2 py-1 text-xs font-bold text-muted">
+                                +{appCount - 3} lainnya
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     <div className="mt-5 space-y-2.5 border-t border-line pt-4">
@@ -622,6 +715,7 @@ export const EmployerProjectsPage: React.FC = () => {
                           )}
                           <button
                             type="button"
+                            data-testid={`manage-opp-${opp.id}`}
                             onClick={() => setSelectedOppId(opp.id)}
                             className="inline-flex min-h-[38px] items-center rounded-xl bg-subtle px-3.5 text-xs font-bold text-ink hover:bg-line"
                           >
@@ -1068,104 +1162,199 @@ export const EmployerProjectsPage: React.FC = () => {
             currency={budgetCurrency}
           />
 
-          <button
-            type="submit"
-            disabled={busy}
-            data-testid="submit-create-project-btn"
-            className="w-full min-h-[50px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
-          >
-            {busy ? 'Menyimpan...' : `Lanjut ke Pembayaran ${escrowLabel} →`}
-          </button>
+          {(() => {
+            const draftTokenCost = getOpportunityPostTokenCost({ opportunityType: oppType, quotaTotal });
+            const draftTierLabel = getOpportunityPostTierLabel({ opportunityType: oppType, quotaTotal }, isId);
+            return (
+              <>
+                <div
+                  data-testid="create-project-token-summary"
+                  className="rounded-xl border border-gold/50 bg-gold-soft px-3.5 py-2.5 text-xs text-gold-soft-fg space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 font-extrabold">
+                    <span>Biaya Tayang · {draftTierLabel}</span>
+                    <span className="tabular-nums">{draftTokenCost} Token</span>
+                  </div>
+                  <p className="opacity-90 leading-relaxed">
+                    <strong>{POST_PROJECT_TOKEN_COST} Token</strong> untuk Proyek Satuan (1 orang) ·{' '}
+                    <strong>{POST_TEAM_OR_HIRE_TOKEN_COST} Token</strong> untuk Part-Time, Full-Time, atau Proyek Tim (&gt;1 orang).
+                    Sudah termasuk <strong>akses terbuka ke semua profil &amp; chat pelamar</strong> (saldo saat ini:{' '}
+                    <strong>{employerProfile?.tokenBalance ?? 0} Token</strong>).
+                  </p>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  data-testid="submit-create-project-btn"
+                  className="w-full min-h-[50px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+                >
+                  {busy
+                    ? 'Menyimpan...'
+                    : `Lanjut ke Pembayaran ${escrowLabel} (${draftTokenCost} Token) →`}
+                </button>
+              </>
+            );
+          })()}
         </form>
       </Modal>
 
-      {/* MODAL: PRE-PUBLISH MANDATORY ESCROW PAYMENT */}
+      {/* MODAL: PRE-PUBLISH MANDATORY ESCROW PAYMENT + TIERED TOKEN PUBLISHING FEE (5 OR 10 TOKENS) */}
       <Modal
         open={Boolean(pendingEscrowOpp)}
-        onClose={() => setPendingEscrowOpp(null)}
+        onClose={() => {
+          setPendingEscrowOpp(null);
+          setModalTokenError(null);
+        }}
         title={easyMode ? 'Setor Dana ke Rekening Bersama Aman' : 'Pembayaran Escrow Wajib (Pra-Tayang)'}
-        description="Proyek belum tampil ke talenta sebelum dana ditahan aman di Dompet Escrow."
+        description={
+          pendingEscrowOpp
+            ? `Belum tampil ke talenta sebelum dana Escrow & ${getOpportunityPostTokenCost(pendingEscrowOpp)} Token biaya tayang dikonfirmasi.`
+            : 'Proyek belum tampil ke talenta sebelum dana Escrow & Token biaya tayang dikonfirmasi.'
+        }
       >
-        {pendingEscrowOpp && (
-          <div className="space-y-4">
-            <div className="rounded-2xl border border-line bg-subtle p-4 space-y-2 text-sm">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-ink">{pendingEscrowOpp.title}</span>
-                <OpportunityStatusBadge status={pendingEscrowOpp.status} easyMode={easyMode} />
-              </div>
-              <p className="text-xs text-muted">
-                {formatQuotaLabel(pendingEscrowOpp.quotaTotal || 1, pendingEscrowOpp.quotaFilled || 0)} ·{' '}
-                {pendingEscrowOpp.careerField}
-              </p>
-            </div>
+        {pendingEscrowOpp && (() => {
+          const bd = calculateEscrowBreakdown(pendingEscrowOpp.budgetMinor);
+          const requiredTokens = getOpportunityPostTokenCost(pendingEscrowOpp);
+          const tierLabel = getOpportunityPostTierLabel(pendingEscrowOpp, isId);
+          const currentTokens = employerProfile?.tokenBalance ?? 0;
+          const shortfall = Math.max(0, requiredTokens - currentTokens);
+          const hasEnoughTokens = currentTokens >= requiredTokens;
+          const recommendedPackId: 'pack_5' | 'pack_15' = shortfall <= 5 ? 'pack_5' : 'pack_15';
+          const recommendedPack =
+            TOKEN_PACKS.find((p) => p.id === recommendedPackId) ?? TOKEN_PACKS[1];
+          const recommendedPackPrice = getTokenPackPriceMinor(recommendedPack, currency);
 
-            {(() => {
-              const bd = calculateEscrowBreakdown(pendingEscrowOpp.budgetMinor);
-              return (
-                <div className="rounded-2xl border border-line bg-canvas p-4 space-y-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-muted">Nominal {projectWord}</span>
-                    <span className="font-bold text-ink tabular-nums">
-                      {formatMoney(bd.grossAmountMinor, pendingEscrowOpp.currency, locale)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted">Biaya Admin Platform (10% · dipotong saat cair)</span>
-                    <span className="font-semibold text-ink tabular-nums">
-                      {formatMoney(bd.platformFeeMinor, pendingEscrowOpp.currency, locale)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted">Dana Bersih untuk Talenta (90%)</span>
-                    <span className="font-semibold text-status-success-text tabular-nums">
-                      {formatMoney(bd.netTalentMinor, pendingEscrowOpp.currency, locale)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between border-t border-line pt-2 text-base font-extrabold text-ink">
-                    <span>Total Setor ke {escrowLabel}</span>
-                    <span className="tabular-nums text-brand">
-                      {formatMoney(bd.grossAmountMinor, pendingEscrowOpp.currency, locale)}
-                    </span>
-                  </div>
+          return (
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-line bg-subtle p-4 space-y-2 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-ink">{pendingEscrowOpp.title}</span>
+                  <OpportunityStatusBadge status={pendingEscrowOpp.status} easyMode={easyMode} />
                 </div>
-              );
-            })()}
+                <p className="text-xs text-muted">
+                  {tierLabel} ·{' '}
+                  {formatQuotaLabel(pendingEscrowOpp.quotaTotal || 1, pendingEscrowOpp.quotaFilled || 0)} ·{' '}
+                  {pendingEscrowOpp.careerField}
+                </p>
+              </div>
 
-            <label className="flex items-start gap-3 rounded-xl border border-brand/40 bg-subtle p-3.5 text-xs font-semibold text-ink cursor-pointer">
-              <input
-                type="checkbox"
-                data-testid="prepublish-escrow-checkbox"
-                checked={prePublishChecked}
-                onChange={(e) => setPrePublishChecked(e.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-brand"
-              />
-              <span>
-                {easyMode
-                  ? 'Saya paham dana akan ditahan aman di Rekening Bersama sampai pekerjaan selesai dan saya setujui.'
-                  : 'Saya paham dana akan ditahan di Dompet Escrow hingga proyek disetujui selesai.'}
-              </span>
-            </label>
+              {/* Token Cost + Escrow Cost Breakdown */}
+              <div className="rounded-2xl border border-line bg-canvas p-4 space-y-2 text-sm">
+                <div className="flex justify-between gap-2">
+                  <span className="text-muted">Biaya Tayang ({tierLabel})</span>
+                  <span data-testid="modal-required-tokens" className="font-extrabold text-ink tabular-nums">
+                    {requiredTokens} Token
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted">Saldo Token Saat Ini</span>
+                  <span
+                    data-testid="modal-token-balance"
+                    className={`font-extrabold tabular-nums ${
+                      hasEnoughTokens ? 'text-status-success-text' : 'text-status-error-text'
+                    }`}
+                  >
+                    {currentTokens} Token {hasEnoughTokens ? '✓' : `(kurang ${shortfall})`}
+                  </span>
+                </div>
+                <div className="border-t border-line pt-2 flex justify-between">
+                  <span className="text-muted">Dana {escrowLabel} Proyek</span>
+                  <span className="font-bold text-ink tabular-nums">
+                    {formatMoney(bd.grossAmountMinor, pendingEscrowOpp.currency, locale)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-xs">
+                  <span className="text-muted">Biaya Admin Platform (10% · dipotong saat cair)</span>
+                  <span className="font-semibold text-ink tabular-nums">
+                    {formatMoney(bd.platformFeeMinor, pendingEscrowOpp.currency, locale)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-xs">
+                  <span className="text-muted">Dana Bersih untuk Talenta (90%)</span>
+                  <span className="font-semibold text-status-success-text tabular-nums">
+                    {formatMoney(bd.netTalentMinor, pendingEscrowOpp.currency, locale)}
+                  </span>
+                </div>
+                <div className="flex justify-between border-t border-line pt-2 text-base font-extrabold text-ink">
+                  <span>Total Konfirmasi</span>
+                  <span className="tabular-nums text-brand">
+                    {formatMoney(bd.grossAmountMinor, pendingEscrowOpp.currency, locale)} + {requiredTokens} Token
+                  </span>
+                </div>
+              </div>
 
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setPendingEscrowOpp(null)}
-                className="flex-1 min-h-[46px] rounded-xl border border-line bg-surface text-xs font-bold text-muted hover:text-ink"
-              >
-                Bayar Nanti (Tetap Draf)
-              </button>
-              <button
-                type="button"
-                data-testid="confirm-prepublish-escrow-btn"
-                disabled={!prePublishChecked || busy}
-                onClick={handleConfirmPrePublishEscrow}
-                className="flex-1 min-h-[46px] rounded-xl bg-gold text-xs font-extrabold text-gold-fg hover:bg-gold-hover"
-              >
-                {busy ? 'Memproses...' : 'Bayar & Tayangkan Proyek'}
-              </button>
+              {/* Explicit Refund & Non-Refundable Token Policy */}
+              <div className="rounded-xl bg-subtle px-3.5 py-2.5 text-xs text-muted leading-relaxed">
+                <strong className="text-ink">Transparansi Pembatalan:</strong> Jika proyek dibatalkan sebelum ada pekerja,{' '}
+                <strong className="text-ink">100% Dana {escrowLabel} dikembalikan</strong>. Biaya tayang{' '}
+                <strong className="text-ink">{requiredTokens} Token bersifat non-refundable</strong> (sudah termasuk akses terbuka semua pelamar; tidak hangus jika masih draf).
+              </div>
+
+              {/* Insufficient Token Quick Top-Up Box */}
+              {(!hasEnoughTokens || modalTokenError) && (
+                <div
+                  role="alert"
+                  data-testid="insufficient-tokens-box"
+                  className="rounded-2xl border border-rose-500/40 bg-rose-50 p-4 space-y-3 text-rose-900 dark:bg-rose-950/60 dark:text-rose-100"
+                >
+                  <p className="text-xs font-bold leading-relaxed">
+                    {modalTokenError ||
+                      `Saldo Token Anda tidak mencukupi (${currentTokens}/${requiredTokens} Token). Isi paket token di bawah untuk langsung menayangkan ${tierLabel.toLowerCase()}.`}
+                  </p>
+                  <button
+                    type="button"
+                    data-testid="quick-buy-tokens-btn"
+                    disabled={quickTopUpBusy}
+                    onClick={() => void handleQuickBuyTokens(recommendedPackId)}
+                    className="w-full min-h-[44px] rounded-xl bg-gold px-4 text-xs font-extrabold text-gold-fg hover:bg-gold-hover shadow-xs"
+                  >
+                    {quickTopUpBusy
+                      ? 'Memproses Pembelian Token...'
+                      : `Beli Paket ${recommendedPack.tokens} Token (${formatMoney(recommendedPackPrice, currency, locale)})`}
+                  </button>
+                </div>
+              )}
+
+              <label className="flex items-start gap-3 rounded-xl border border-brand/40 bg-subtle p-3.5 text-xs font-semibold text-ink cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-testid="prepublish-escrow-checkbox"
+                  checked={prePublishChecked}
+                  onChange={(e) => setPrePublishChecked(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-brand"
+                />
+                <span>
+                  {easyMode
+                    ? `Saya setuju memotong ${requiredTokens} Token biaya tayang dan menahan dana di Rekening Bersama sampai pekerjaan selesai dan saya setujui.`
+                    : `Saya setuju memotong ${requiredTokens} Token biaya tayang (non-refundable) dan menahan dana di Dompet Escrow hingga proyek disetujui selesai.`}
+                </span>
+              </label>
+
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingEscrowOpp(null);
+                    setModalTokenError(null);
+                  }}
+                  className="flex-1 min-h-[46px] rounded-xl border border-line bg-surface text-xs font-bold text-muted hover:text-ink"
+                >
+                  Bayar Nanti (Tetap Draf)
+                </button>
+                <button
+                  type="button"
+                  data-testid="confirm-prepublish-escrow-btn"
+                  disabled={!prePublishChecked || busy || !hasEnoughTokens}
+                  onClick={handleConfirmPrePublishEscrow}
+                  className="flex-1 min-h-[46px] rounded-xl bg-gold text-xs font-extrabold text-gold-fg hover:bg-gold-hover"
+                >
+                  {busy ? 'Memproses...' : `Bayar & Tayangkan (${requiredTokens} Token)`}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
 
       {/* MODAL: CANCEL PROJECT & REFUND */}
@@ -1176,17 +1365,22 @@ export const EmployerProjectsPage: React.FC = () => {
       >
         {cancelRefundOpp && (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-rose-500/40 bg-rose-50 p-4 text-sm text-rose-900 dark:bg-rose-950/50 dark:text-rose-200">
+            <div className="rounded-2xl border border-rose-500/40 bg-rose-50 p-4 text-sm text-rose-900 dark:bg-rose-950/50 dark:text-rose-200 space-y-1.5">
               <p className="font-bold">Yakin ingin membatalkan "{cancelRefundOpp.title}"?</p>
-              <p className="mt-1 text-xs">
+              <p className="text-xs leading-relaxed">
                 {cancelRefundOpp.status === 'open'
                   ? `Belum ada talenta aktif (0/${cancelRefundOpp.quotaTotal || 1}). Dana Escrow sebesar ${formatMoney(
                       cancelRefundOpp.escrowFundedMinor || cancelRefundOpp.budgetMinor,
                       cancelRefundOpp.currency,
                       locale
-                    )} akan dikembalikan penuh ke saldo Anda.`
-                  : 'Draf yang belum dibayar akan ditutup dan tidak ditampilkan.'}
+                    )} akan dikembalikan 100% ke saldo Anda.`
+                  : 'Draf yang belum dibayar akan ditutup tanpa memotong Token maupun Dana Escrow.'}
               </p>
+              {cancelRefundOpp.status === 'open' && (
+                <p className="text-xs font-semibold">
+                  Catatan: Biaya tayang {getOpportunityPostTokenCost(cancelRefundOpp)} Token yang telah terpakai bersifat non-refundable.
+                </p>
+              )}
             </div>
             <div className="flex gap-3">
               <button
@@ -1300,16 +1494,28 @@ export const EmployerProjectsPage: React.FC = () => {
             )}
 
             <div className="space-y-3">
-              <h3 className="inline-flex items-center gap-1.5 text-xs font-bold text-ink">
-                <Users className="h-4 w-4 text-brand-fresh" aria-hidden="true" />
-                Pelamar ({selectedApps.length})
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="inline-flex items-center gap-1.5 text-xs font-bold text-ink">
+                  <Users className="h-4 w-4 text-brand-fresh" aria-hidden="true" />
+                  Pelamar ({selectedApps.length})
+                </h3>
+                <span className="rounded-full bg-status-success-bg px-2.5 py-0.5 text-[11px] font-bold text-status-success-text">
+                  Identitas Terbuka Penuh (Termasuk {getOpportunityPostTokenCost(selectedOpp)} Token)
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-brand/25 bg-subtle px-3.5 py-2.5 text-xs text-muted leading-relaxed">
+                Karena {getOpportunityPostTierLabel(selectedOpp, isId).toLowerCase()} ini ditayangkan dengan{' '}
+                <strong className="text-ink">{getOpportunityPostTokenCost(selectedOpp)} Token</strong>, nama lengkap, portofolio, dan ruang chat seluruh pelamar langsung terbuka tanpa biaya token tambahan.
+              </div>
+
               {selectedApps.length === 0 ? (
                 <p className="rounded-xl bg-subtle p-4 text-center text-sm text-muted">
                   Belum ada pelamar untuk proyek ini.
                 </p>
               ) : (
                 selectedApps.map((app) => {
+                  const applicantName = getApplicantName(app);
                   const hasActiveContract = employerContracts.some(
                     (c) =>
                       c.opportunityId === app.opportunityId &&
@@ -1320,16 +1526,53 @@ export const EmployerProjectsPage: React.FC = () => {
                   return (
                     <div
                       key={app.id}
+                      data-testid={`applicant-card-${app.id}`}
                       className="rounded-2xl border border-line bg-surface p-4 space-y-3"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <p className="text-sm font-bold text-ink">
-                            {app.candidateCode} · Lv {app.talentTierLevel}
-                          </p>
-                          <p className="text-xs text-muted">{app.talentSkills.join(' · ')}</p>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand font-display text-sm font-extrabold text-brand-fg">
+                            {getInitials(applicantName)}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="text-sm font-extrabold text-ink">{applicantName}</p>
+                              {app.talentVerified && (
+                                <span
+                                  title="Terverifikasi"
+                                  className="inline-flex items-center gap-0.5 rounded-full bg-status-success-bg px-1.5 py-0.5 text-[10px] font-bold text-status-success-text"
+                                >
+                                  <BadgeCheck className="h-3 w-3" aria-hidden="true" />
+                                  Terverifikasi
+                                </span>
+                              )}
+                              <span className="rounded-md bg-subtle px-1.5 py-0.5 text-[10px] font-bold text-muted">
+                                Lv {app.talentTierLevel} · {app.candidateCode}
+                              </span>
+                            </div>
+                            {app.talentHeadline && (
+                              <p className="mt-0.5 text-xs font-semibold text-ink/90">
+                                {app.talentHeadline}
+                              </p>
+                            )}
+                            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
+                              {app.talentEducation && <span>{app.talentEducation}</span>}
+                              {app.talentCity && (
+                                <span className="inline-flex items-center gap-0.5">
+                                  <MapPin className="h-3 w-3" aria-hidden="true" />
+                                  {app.talentCity}
+                                </span>
+                              )}
+                              {typeof app.talentCompletedGigsCount === 'number' && (
+                                <span>
+                                  · {app.talentCompletedGigsCount} proyek selesai
+                                </span>
+                              )}
+                            </p>
+                          </div>
                         </div>
-                        <span className="rounded-full bg-subtle px-2.5 py-0.5 text-xs font-bold text-ink">
+
+                        <span className="shrink-0 rounded-full bg-subtle px-2.5 py-0.5 text-xs font-bold text-ink">
                           {app.status === 'shortlisted'
                             ? easyMode
                               ? 'Calon Pilihan'
@@ -1339,8 +1582,51 @@ export const EmployerProjectsPage: React.FC = () => {
                             : 'Melamar'}
                         </span>
                       </div>
-                      <p className="text-xs leading-relaxed text-muted">{app.pitch}</p>
-                      <div className="flex flex-wrap gap-2">
+
+                      {/* Skill Tags */}
+                      <div className="flex flex-wrap gap-1.5">
+                        {app.talentSkills.map((sk) => (
+                          <span
+                            key={sk}
+                            className="rounded-lg bg-subtle px-2 py-0.5 text-[11px] font-semibold text-ink"
+                          >
+                            {sk}
+                          </span>
+                        ))}
+                      </div>
+
+                      {/* Applicant Pitch */}
+                      <p className="rounded-xl bg-canvas px-3 py-2.5 text-xs leading-relaxed text-ink/90">
+                        “{app.pitch}”
+                      </p>
+
+                      {/* Direct Portfolio & Free Chat Bar */}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {app.portfolioLink && (
+                          <a
+                            href={app.portfolioLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-line bg-canvas px-3 text-xs font-bold text-brand hover:bg-subtle"
+                          >
+                            <span>Lihat Portofolio</span>
+                            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          data-testid={`chat-applicant-${app.id}`}
+                          disabled={busy}
+                          onClick={() => void handleOpenApplicantChat(app)}
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-brand/35 bg-surface px-3 text-xs font-bold text-brand hover:bg-subtle"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{easyMode ? 'Kirim Pesan (Gratis)' : 'Chat Pelamar (Gratis)'}</span>
+                        </button>
+                      </div>
+
+                      {/* Shortlist & Hire Action Row */}
+                      <div className="flex flex-wrap gap-2 border-t border-line pt-2.5">
                         {app.status === 'applied' && (
                           <button
                             type="button"
@@ -1365,6 +1651,7 @@ export const EmployerProjectsPage: React.FC = () => {
                         {app.status !== 'hired' ? (
                           <button
                             type="button"
+                            data-testid={`hire-applicant-${app.id}`}
                             disabled={busy || selectedOpp.status === 'pending_payment'}
                             onClick={() => {
                               setHireEscrowChecked(false);
@@ -1377,11 +1664,11 @@ export const EmployerProjectsPage: React.FC = () => {
                         ) : (
                           <button
                             type="button"
-                            onClick={() => navigate('/employer/chat')}
+                            onClick={() => void handleOpenApplicantChat(app)}
                             className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1 rounded-xl bg-brand text-xs font-bold text-brand-fg"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Buka Chat</span>
+                            <span>Terpilih · Buka Chat</span>
                           </button>
                         )}
                       </div>
@@ -1404,7 +1691,7 @@ export const EmployerProjectsPage: React.FC = () => {
           <div className="space-y-4">
             <p className="text-sm text-muted">
               Apakah Anda yakin membatalkan{' '}
-              <strong className="text-ink">{cancelShortlistApp.candidateCode}</strong> dari daftar{' '}
+              <strong className="text-ink">{getApplicantName(cancelShortlistApp)}</strong> ({cancelShortlistApp.candidateCode}) dari daftar{' '}
               {easyMode ? 'Calon Pilihan' : 'Shortlist'}? Karena kontrak {escrowLabel} belum dimulai,
               status pelamar akan dikembalikan ke daftar pelamar biasa.
             </p>
@@ -1442,9 +1729,11 @@ export const EmployerProjectsPage: React.FC = () => {
           return (
             <div className="space-y-4">
               <div className="rounded-2xl border border-line bg-subtle p-4 space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-muted">Nama / Kode Talenta</span>
-                  <span className="font-bold text-ink">{app.candidateCode}</span>
+                <div className="flex justify-between gap-4">
+                  <span className="text-muted">Nama Talenta</span>
+                  <span className="font-bold text-ink text-right">
+                    {getApplicantName(app)} ({app.candidateCode})
+                  </span>
                 </div>
                 <div className="flex justify-between gap-4">
                   <span className="text-muted">Judul Proyek</span>

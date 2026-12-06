@@ -1,25 +1,29 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { CheckCircle2, Plus, X } from 'lucide-react';
 import { UMKM_PRESET_SKILLS } from '../lib/domain';
 
 interface SkillTagInputProps {
   selectedSkills: string[];
   onChange: (nextSkills: string[]) => void;
+  minSkills?: number;
   maxSkills?: number;
   exactCount?: number;
   presets?: readonly string[];
   placeholder?: string;
   label?: string;
+  recommendationLabel?: string;
 }
 
 export const SkillTagInput: React.FC<SkillTagInputProps> = ({
   selectedSkills,
   onChange,
-  maxSkills = 6,
+  minSkills,
+  maxSkills = 10,
   exactCount,
   presets = UMKM_PRESET_SKILLS,
-  placeholder = 'Ketik keahlian khusus (mis. Barista Manual Brew, Desain Canva) lalu Enter...',
+  placeholder = 'Ketik keahlian khusus (mis. Latte Art, CapCut, Kasir POS) lalu Enter...',
   label,
+  recommendationLabel = 'Rekomendasi keahlian populer UMKM (klik untuk menambah):',
 }) => {
   const [query, setQuery] = useState('');
   const [hint, setHint] = useState('');
@@ -69,22 +73,40 @@ export const SkillTagInput: React.FC<SkillTagInputProps> = ({
     }
   };
 
+  const meetsMinimum = typeof minSkills === 'number' ? selectedSkills.length >= minSkills : false;
+
   return (
     <div className="space-y-3">
-      {label && (
-        <div className="flex items-center justify-between gap-2">
-          <label className="text-sm font-bold text-ink">{label}</label>
-          <span className="text-xs font-bold tabular-nums text-muted">
-            {selectedSkills.length}/{exactCount ?? maxSkills}
-          </span>
+      {(label || typeof minSkills === 'number') && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {label && <label className="text-sm font-bold text-ink">{label}</label>}
+          {typeof minSkills === 'number' ? (
+            <span
+              data-testid="skill-min-progress"
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold tabular-nums ${
+                meetsMinimum
+                  ? 'bg-status-success-bg text-status-success-text'
+                  : 'bg-subtle text-muted'
+              }`}
+            >
+              {meetsMinimum && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+              {meetsMinimum
+                ? `${selectedSkills.length} skill dipilih (min. ${minSkills} terpenuhi)`
+                : `Minimal ${minSkills} skill (${selectedSkills.length}/${minSkills})`}
+            </span>
+          ) : (
+            <span className="text-xs font-bold tabular-nums text-muted">
+              {selectedSkills.length}/{exactCount ?? maxSkills}
+            </span>
+          )}
         </div>
       )}
 
       {/* Selected skill chips */}
-      <div className="flex flex-wrap gap-2 min-h-[38px] rounded-xl border border-line bg-canvas p-2.5">
+      <div className="flex flex-wrap gap-2 min-h-[42px] rounded-xl border border-line bg-canvas p-2.5">
         {selectedSkills.length === 0 ? (
           <span className="text-xs text-muted self-center px-1">
-            Belum ada keahlian dipilih. Ketik di bawah atau pilih rekomendasi UMKM.
+            Belum ada keahlian dipilih. Ketik di bawah atau klik rekomendasi yang relevan.
           </span>
         ) : (
           selectedSkills.map((skill) => (
@@ -110,6 +132,7 @@ export const SkillTagInput: React.FC<SkillTagInputProps> = ({
       <div className="flex gap-2">
         <input
           type="text"
+          data-testid="skill-tag-input"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -137,12 +160,10 @@ export const SkillTagInput: React.FC<SkillTagInputProps> = ({
 
       {hint && <p className="text-xs font-semibold text-status-error-text">{hint}</p>}
 
-      {/* Preset UMKM skill suggestions */}
+      {/* Dynamic skill suggestions */}
       {selectedSkills.length < maxSkills && filteredPresets.length > 0 && (
         <div className="space-y-1.5">
-          <p className="text-xs font-semibold text-muted">
-            Rekomendasi keahlian populer UMKM (klik untuk menambah):
-          </p>
+          <p className="text-xs font-semibold text-muted">{recommendationLabel}</p>
           <div className="flex flex-wrap gap-1.5">
             {filteredPresets.map((preset) => (
               <button

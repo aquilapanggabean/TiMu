@@ -1,4 +1,5 @@
 import type {
+  Application,
   ApplicationStatus,
   BlindTalentCardData,
   CurrencyCode,
@@ -8,56 +9,270 @@ import type {
   LocaleCode,
   Opportunity,
   OpportunityStatus,
+  OpportunityType,
   PlanType,
   TalentPublicProfile,
   TalentRevealedIdentity,
 } from '../types/timu';
 
 export const PLATFORM_ADMIN_FEE_RATE = 0.1;
-export const STARTER_EMPLOYER_TOKENS = 3;
+export const STARTER_EMPLOYER_TOKENS = 5;
+export const UNLOCK_TALENT_TOKEN_COST = 1;
+export const POST_PROJECT_TOKEN_COST = 5;
+export const POST_TEAM_OR_HIRE_TOKEN_COST = 10;
 export const FIRST_QUEST_TOTAL_EXP = 100;
-export const FIRST_QUEST_STEP_EXP = [17, 17, 17, 17, 16, 16] as const;
+export const FIRST_QUEST_STEP_EXP = [17, 17, 17, 16, 33] as const;
 export const PROFILE_COMPLETION_EXP_REWARD = 20;
 export const POST_PAYOUT_EXP_REWARD = 75;
 export const REVIEW_WINDOW_HOURS = 72; // 3 x 24 hours Shopee-style inspection window
 
-export const CAREER_FIELD_OPTIONS = [
-  'IT & Digital',
-  'Art, Desain & Kreatif',
-  'Hospitality & F&B',
-  'Pemasaran & Media Sosial',
-  'Administrasi & Keuangan',
-  'Operasional & Event',
-  'Penulisan & Konten',
+export interface CareerFieldGroup {
+  group: string;
+  roles: readonly string[];
+}
+
+export const GROUPED_CAREER_FIELDS: readonly CareerFieldGroup[] = [
+  {
+    group: 'IT, Web & Digital',
+    roles: [
+      'UI/UX & Product Design',
+      'Frontend / Backend / Full-Stack Developer',
+      'Mobile App Developer',
+      'Pembuatan Website UMKM / WordPress',
+      'IT Support & Troubleshooting',
+      'Data Entry & Analyst',
+    ],
+  },
+  {
+    group: 'Art, Desain & Kreatif',
+    roles: [
+      'Desain Grafis & Feed Medsos',
+      'Ilustrator',
+      'Video Editor (Reels/TikTok/YouTube)',
+      'Fotografer Produk',
+      'Motion Graphics',
+      'Branding & Logo Design',
+    ],
+  },
+  {
+    group: 'Marketing & Media Sosial',
+    roles: [
+      'Social Media Manager',
+      'Content Creator / KOL',
+      'Copywriter & Penulis Artikel',
+      'Digital Ads Specialist (Meta/TikTok Ads)',
+      'Admin Marketplace (Shopee/Tokopedia)',
+      'Live Host / Presenter',
+    ],
+  },
+  {
+    group: 'Hospitality, F&B & Event',
+    roles: [
+      'Barista',
+      'Waitstaff / Crew F&B',
+      'Event Crew / Usher',
+      'MC / Moderator',
+      'Resepsionis & Customer Service',
+      'Kitchen Helper / Baker',
+    ],
+  },
+  {
+    group: 'Bisnis, Administrasi & Keuangan',
+    roles: [
+      'Admin Operasional',
+      'Pembukuan & Akuntansi UMKM',
+      'Virtual Assistant',
+      'Sales & Business Development',
+      'Kasir / Store Crew',
+    ],
+  },
+  {
+    group: 'Pendidikan & Jasa Umum',
+    roles: [
+      'Tutor / Pengajar Les',
+      'Penerjemah (Translator)',
+      'MC / Voice Over',
+      'Kurir / Logistik Lokal',
+    ],
+  },
 ] as const;
+
+export const CAREER_FIELD_OPTIONS = [
+  'IT, Web & Digital',
+  'Art, Desain & Kreatif',
+  'Marketing & Media Sosial',
+  'Hospitality, F&B & Event',
+  'Bisnis, Administrasi & Keuangan',
+  'Pendidikan & Jasa Umum',
+] as const;
+
+export const SKILL_RECOMMENDATIONS_BY_GROUP: Record<string, readonly string[]> = {
+  'IT, Web & Digital': [
+    'Figma / UI Design',
+    'React / TypeScript',
+    'WordPress & Landing Page',
+    'Pembuatan Website UMKM',
+    'Data Entry & Spreadsheet',
+    'IT Support & Troubleshooting',
+    'HTML / CSS / Tailwind',
+    'Integrasi WhatsApp Web',
+  ],
+  'Art, Desain & Kreatif': [
+    'Desain Feed IG/Canva',
+    'Desain Kemasan & Menu',
+    'Edit Video TikTok/Reels',
+    'CapCut / Premiere Pro',
+    'Foto Produk',
+    'Adobe Illustrator / Photoshop',
+    'Branding & Logo Design',
+    'Ilustrasi Digital',
+  ],
+  'Marketing & Media Sosial': [
+    'Canva',
+    'CapCut',
+    'Meta Ads',
+    'TikTok Ads',
+    'Admin Shopee / Tokopedia',
+    'Copywriting',
+    'Content Planning Medsos',
+    'Live Streaming Host',
+  ],
+  'Hospitality, F&B & Event': [
+    'Latte Art',
+    'Kasir POS',
+    'Customer Service',
+    'Food Handling',
+    'Barista/Waitstaff Event',
+    'Event Crew & Usher',
+    'MC & Moderator Event',
+    'Manual Brew Kopi',
+  ],
+  'Bisnis, Administrasi & Keuangan': [
+    'Pembukuan & Arus Kas',
+    'Excel & Laporan Keuangan',
+    'Admin Operasional',
+    'Customer Service Chat',
+    'Virtual Assistant',
+    'Kasir POS & Stok',
+    'Sales & Follow-up Klien',
+    'Data Entry',
+  ],
+  'Pendidikan & Jasa Umum': [
+    'Mengajar / Les Privat',
+    'Penerjemah EN-ID',
+    'Voice Over & MC',
+    'Public Speaking',
+    'Kurir & Logistik Lokal',
+    'Dokumentasi Acara',
+    'Penulisan Modul',
+    'Customer Service',
+  ],
+};
 
 export const UMKM_PRESET_SKILLS = [
   'Desain Feed IG/Canva',
   'Edit Video TikTok/Reels',
-  'Admin Marketplace',
+  'Admin Shopee / Tokopedia',
   'Foto Produk',
   'Copywriting',
   'Pembuatan Website UMKM',
-  'Pembukuan Dasar',
+  'Pembukuan & Arus Kas',
   'Barista/Waitstaff Event',
   'Desain Kemasan & Menu',
-  'Meta & TikTok Ads',
-  'Excel & Laporan Kas',
-  'MC & Panitia Event',
-  'Customer Service Chat',
+  'Meta Ads',
+  'Latte Art',
+  'Kasir POS',
+  'Customer Service',
 ] as const;
 
 export const COLLABORATION_INTEREST_OPTIONS = [
-  'UMKM Kuliner',
-  'Fesyen Lokal',
-  'Event Kampus',
-  'Konten Harian',
-  'Proyek Jangka Pendek',
-  'Kafe & Kedai Kopi',
-  'Toko Online / Marketplace',
-  'Branding Produk Baru',
-  'Kerja Paruh Waktu',
+  'UMKM Kuliner & F&B',
+  'Fesyen & Kecantikan',
+  'Konten Harian Medsos',
+  'Proyek Desain & Website',
+  'Event & Booth Akhir Pekan',
+  'Kerja Part-Time Rutin',
+  'Proyek Jangka Pendek (1–7 Hari)',
 ] as const;
+
+const LEGACY_GROUP_MAP: Record<string, string> = {
+  'it & digital': 'IT, Web & Digital',
+  'art, desain & kreatif': 'Art, Desain & Kreatif',
+  'pemasaran & media sosial': 'Marketing & Media Sosial',
+  'hospitality & f&b': 'Hospitality, F&B & Event',
+  'operasional & event': 'Hospitality, F&B & Event',
+  'administrasi & keuangan': 'Bisnis, Administrasi & Keuangan',
+  'penulisan & konten': 'Marketing & Media Sosial',
+};
+
+export function getCareerGroupForField(field: string): string {
+  const normalized = field.trim().toLowerCase();
+  if (!normalized) return CAREER_FIELD_OPTIONS[1];
+
+  if (LEGACY_GROUP_MAP[normalized]) return LEGACY_GROUP_MAP[normalized];
+
+  for (const entry of GROUPED_CAREER_FIELDS) {
+    if (entry.group.toLowerCase() === normalized) return entry.group;
+    if (entry.roles.some((r) => r.toLowerCase() === normalized)) return entry.group;
+  }
+
+  // Keyword heuristics for custom user-typed roles
+  if (/(barista|waitstaff|chef|baker|kitchen|event|usher|f&b|kafe|kopi|hotel|resepsionis)/i.test(normalized)) {
+    return 'Hospitality, F&B & Event';
+  }
+  if (/(dev|web|mobile|ui\/ux|ux|frontend|backend|fullstack|it |software|data|wordpress|programmer)/i.test(normalized)) {
+    return 'IT, Web & Digital';
+  }
+  if (/(desain|design|grafis|ilustra|video|foto|motion|logo|brand|kreatif|editor)/i.test(normalized)) {
+    return 'Art, Desain & Kreatif';
+  }
+  if (/(market|sosial|medsos|konten|content|copywrit|ads|iklan|shopee|tokopedia|kol|live host|tiktok|ig)/i.test(normalized)) {
+    return 'Marketing & Media Sosial';
+  }
+  if (/(admin|akuntansi|pembukuan|keuangan|kasir|sales|bisnis|virtual assistant|operasional|finance)/i.test(normalized)) {
+    return 'Bisnis, Administrasi & Keuangan';
+  }
+  if (/(tutor|les|ajar|guru|terjemah|translat|voice|kurir|logistik|mc)/i.test(normalized)) {
+    return 'Pendidikan & Jasa Umum';
+  }
+
+  return '';
+}
+
+export function getSkillRecommendationsForField(field: string): readonly string[] {
+  const group = getCareerGroupForField(field);
+  if (group && SKILL_RECOMMENDATIONS_BY_GROUP[group]) {
+    return SKILL_RECOMMENDATIONS_BY_GROUP[group];
+  }
+  return UMKM_PRESET_SKILLS;
+}
+
+export function formatWorkModeAvailability(workModes: readonly string[], isId = true): string {
+  const set = new Set(workModes.map((m) => m.toLowerCase()));
+  const hasOnsite = set.has('onsite');
+  const hasRemote = set.has('remote');
+  const hasHybrid = set.has('hybrid');
+
+  if (hasOnsite && hasRemote) {
+    return isId ? 'Siap Onsite & Remote' : 'Ready Onsite & Remote';
+  }
+  if (hasOnsite && hasHybrid) {
+    return isId ? 'Tersedia: Onsite & Hybrid' : 'Available: Onsite & Hybrid';
+  }
+  if (hasRemote && hasHybrid) {
+    return isId ? 'Tersedia: Remote & Hybrid' : 'Available: Remote & Hybrid';
+  }
+  if (hasOnsite) {
+    return isId ? 'Tersedia: Onsite' : 'Available: Onsite';
+  }
+  if (hasRemote) {
+    return isId ? 'Tersedia: Remote' : 'Available: Remote';
+  }
+  if (hasHybrid) {
+    return isId ? 'Tersedia: Fleksibel' : 'Available: Flexible';
+  }
+  return isId ? 'Tersedia: Fleksibel' : 'Available: Flexible';
+}
 
 export const EMPLOYER_REPORT_REASONS = [
   'Melewati deadline yang disepakati',
@@ -227,13 +442,11 @@ export function evaluateFirstQuestSteps(draft: FirstQuestDraft): boolean[] {
 
   const step3 = draft.hasNoFormalExperience || draft.experienceSummary.trim().length >= 10;
 
-  const step4 = draft.interests.length >= 1;
+  const step4 = draft.careerField.trim().length >= 2;
 
-  const step5 = draft.careerField.trim().length >= 2;
+  const step5 = validateTopSkills(draft.topSkills).valid && draft.interests.length >= 1;
 
-  const step6 = validateTopSkills(draft.topSkills).valid;
-
-  return [step1, step2, step3, step4, step5, step6];
+  return [step1, step2, step3, step4, step5];
 }
 
 export function calculateFirstQuestExp(stepCompletion: boolean[]): number {
@@ -248,14 +461,21 @@ export function calculateFirstQuestExp(stepCompletion: boolean[]): number {
 
 export function validateTopSkills(skills: string[]): { valid: boolean; count: number; error?: string } {
   const unique = Array.from(new Set(skills.map((s) => s.trim()).filter(Boolean)));
-  if (unique.length !== 3) {
+  if (unique.length < 3) {
     return {
       valid: false,
       count: unique.length,
-      error: `Pilih tepat 3 keahlian utama (${unique.length}/3 terpilih).`,
+      error: `Pilih minimal 3 keahlian utama (${unique.length}/3 terpilih).`,
     };
   }
-  return { valid: true, count: 3 };
+  if (unique.length > 10) {
+    return {
+      valid: false,
+      count: unique.length,
+      error: `Maksimal 10 keahlian utama (${unique.length}/10 terpilih).`,
+    };
+  }
+  return { valid: true, count: unique.length };
 }
 
 /**
@@ -343,14 +563,22 @@ export function calculateTalentWeightedScore(
   options?: { preferredField?: string; targetSkills?: string[] }
 ): number {
   const t = card.talent;
-  let score = 0;
+  // Base readiness score so match percentage reads naturally (e.g. 72% - 98%)
+  let score = 20;
 
-  // 1. Skill & field fit (max 45)
-  const prefField = options?.preferredField?.trim().toLowerCase();
-  if (prefField && prefField !== 'all') {
-    if (t.careerField.toLowerCase() === prefField) score += 25;
+  // 1. Skill & career field / group fit (max 40)
+  const prefField = options?.preferredField?.trim();
+  if (prefField && prefField.toLowerCase() !== 'all') {
+    const exactMatch = t.careerField.toLowerCase() === prefField.toLowerCase();
+    const talentGroup = getCareerGroupForField(t.careerField);
+    const prefGroup = getCareerGroupForField(prefField);
+    if (exactMatch) {
+      score += 24;
+    } else if (talentGroup && prefGroup && talentGroup === prefGroup) {
+      score += 20;
+    }
   } else {
-    score += 15;
+    score += 18;
   }
 
   const targets = (options?.targetSkills || []).map((s) => s.toLowerCase());
@@ -358,21 +586,21 @@ export function calculateTalentWeightedScore(
     const matched = t.topSkills.filter((sk) =>
       targets.some((tg) => sk.toLowerCase().includes(tg) || tg.includes(sk.toLowerCase()))
     ).length;
-    score += Math.min(20, matched * 7);
+    score += Math.min(16, matched * 6);
   } else {
-    score += Math.min(20, t.topSkills.length * 6);
+    score += Math.min(16, t.topSkills.length * 5);
   }
 
-  // 2. Level & EXP (max 30)
-  score += Math.min(18, t.tierLevel * 5);
-  score += Math.min(12, Math.floor(t.expPoints / 40));
+  // 2. Level & EXP strength (max 22)
+  score += Math.min(12, t.tierLevel * 4);
+  score += Math.min(10, Math.floor(t.expPoints / 45));
 
-  // 3. Active & Verified status (max 25)
-  if (t.isVerified) score += 12;
-  if (t.firstQuestCompleted) score += 8;
-  if (t.isPremium) score += 5;
+  // 3. Active & Verified trust signals (max 16)
+  if (t.isVerified) score += 8;
+  if (t.firstQuestCompleted) score += 5;
+  if (t.isPremium) score += 3;
 
-  return Math.min(100, Math.round(score));
+  return Math.min(99, Math.max(50, Math.round(score)));
 }
 
 export function rankTalentsWithRookieRotation(
@@ -468,6 +696,36 @@ export function buildBlindTalentCard(params: {
   };
 }
 
+/**
+ * Posted-Job Open Applicant Profile:
+ * Because UMKM already paid 5 Tokens to post a project, every applicant's profile
+ * (name, headline, education, city, portfolio, completed gigs) is immediately visible
+ * without blind masking or extra token fees. Private phone stays strictly stripped.
+ */
+export function enrichApplicationForEmployer(
+  app: Application,
+  candidate?: {
+    publicProfile: TalentPublicProfile;
+    identity: TalentRevealedIdentity & { phonePrivate?: string };
+  }
+): Application {
+  if (!candidate) return { ...app };
+  return {
+    ...app,
+    talentName: app.talentName || candidate.identity.fullName,
+    talentHeadline: app.talentHeadline || candidate.identity.headline,
+    talentEducation: app.talentEducation || candidate.publicProfile.educationDetail,
+    talentCity: app.talentCity || candidate.publicProfile.city,
+    talentCareerField: app.talentCareerField || candidate.publicProfile.careerField,
+    talentCompletedGigsCount:
+      typeof app.talentCompletedGigsCount === 'number'
+        ? app.talentCompletedGigsCount
+        : candidate.publicProfile.completedGigsCount,
+    talentAvatarUrl: app.talentAvatarUrl || candidate.identity.avatarUrl,
+    portfolioLink: app.portfolioLink || candidate.publicProfile.portfolioUrl,
+  };
+}
+
 export function calculateDistanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371;
   const toRad = (deg: number) => (deg * Math.PI) / 180;
@@ -518,6 +776,34 @@ export function isSafeExternalUrl(raw: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function getOpportunityPostTokenCost(params: {
+  opportunityType: OpportunityType;
+  quotaTotal?: number;
+}): number {
+  const quota = Math.max(1, Math.floor(params.quotaTotal || 1));
+  if (params.opportunityType === 'part_time' || params.opportunityType === 'full_time' || quota > 1) {
+    return POST_TEAM_OR_HIRE_TOKEN_COST;
+  }
+  return POST_PROJECT_TOKEN_COST;
+}
+
+export function getOpportunityPostTierLabel(
+  params: { opportunityType: OpportunityType; quotaTotal?: number },
+  isId = true
+): string {
+  const quota = Math.max(1, Math.floor(params.quotaTotal || 1));
+  if (params.opportunityType === 'full_time') {
+    return isId ? 'Lowongan Full-Time' : 'Full-Time Role';
+  }
+  if (params.opportunityType === 'part_time') {
+    return isId ? 'Lowongan Part-Time' : 'Part-Time Role';
+  }
+  if (quota > 1) {
+    return isId ? `Proyek Tim (${quota} Orang)` : `Team Project (${quota} Talents)`;
+  }
+  return isId ? 'Proyek Satuan (1 Orang)' : 'Solo Project (1 Talent)';
 }
 
 export function deductTokenAtomically(

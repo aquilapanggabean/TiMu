@@ -21,17 +21,17 @@ import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
 import {
   CAREER_FIELD_OPTIONS,
   formatMoney,
+  getCareerGroupForField,
   getSubscriptionPriceMinor,
   rankTalentsWithRookieRotation,
 } from '../lib/domain';
+import type { BlindTalentCardData } from '../types/timu';
 
 export const EmployerDiscoverPage: React.FC = () => {
   const navigate = useNavigate();
   const {
     locale,
     currency,
-    distanceUnit,
-    setDistanceUnit,
     easyMode,
     loading,
     error,
@@ -39,8 +39,10 @@ export const EmployerDiscoverPage: React.FC = () => {
     profile,
     blindTalents,
     employerProfile,
+    opportunities,
     contracts,
     unlockTalent,
+    sendMessage,
     activateSubscription,
   } = useWorkspace();
 
@@ -53,7 +55,9 @@ export const EmployerDiscoverPage: React.FC = () => {
 
   const [skippedIds, setSkippedIds] = useState<string[]>([]);
   const [confirmUnlockId, setConfirmUnlockId] = useState<string | null>(null);
-  const [postUnlockName, setPostUnlockName] = useState<string | null>(null);
+  const [postUnlockCard, setPostUnlockCard] = useState<BlindTalentCardData | null>(null);
+  const [inviteModalCard, setInviteModalCard] = useState<BlindTalentCardData | null>(null);
+  const [inviteBusyOppId, setInviteBusyOppId] = useState<string | null>(null);
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [premiumModalOpen, setPremiumModalOpen] = useState(false);
   const [premiumBusy, setPremiumBusy] = useState(false);
@@ -74,18 +78,26 @@ export const EmployerDiscoverPage: React.FC = () => {
     [contracts, profile?.id]
   );
 
-  const availableFields = useMemo(() => {
-    const set = new Set<string>([
-      ...CAREER_FIELD_OPTIONS,
-      ...blindTalents.map((b) => b.talent.careerField),
-    ]);
-    return Array.from(set);
-  }, [blindTalents]);
+  const myInvitableProjects = useMemo(
+    () =>
+      opportunities.filter(
+        (o) => o.employerId === profile?.id && (o.status === 'open' || o.status === 'active')
+      ),
+    [opportunities, profile?.id]
+  );
+
+  const availableFields = useMemo(() => Array.from(CAREER_FIELD_OPTIONS), []);
 
   const visibleDeck = useMemo(() => {
     const filtered = blindTalents
       .filter((item) => !skippedIds.includes(item.talent.userId))
-      .filter((item) => (selectedField === 'all' ? true : item.talent.careerField === selectedField))
+      .filter((item) => {
+        if (selectedField === 'all') return true;
+        return (
+          item.talent.careerField === selectedField ||
+          getCareerGroupForField(item.talent.careerField) === selectedField
+        );
+      })
       .filter((item) => (verifiedOnly ? item.talent.isVerified : true));
 
     return rankTalentsWithRookieRotation(filtered, {
@@ -103,10 +115,10 @@ export const EmployerDiscoverPage: React.FC = () => {
     setFeedback(null);
   };
 
-  // Keyboard shortcuts ArrowLeft (Skip) & ArrowRight (Unlock / Open Chat)
+  // Keyboard shortcuts ArrowLeft (Skip) & ArrowRight (Unlock / Invite to Project)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (confirmUnlockId || premiumModalOpen || postUnlockName) return;
+      if (confirmUnlockId || premiumModalOpen || postUnlockCard || inviteModalCard) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'ArrowLeft' && currentCard) {
@@ -114,13 +126,13 @@ export const EmployerDiscoverPage: React.FC = () => {
         handleSkip();
       } else if (e.key === 'ArrowRight' && currentCard) {
         e.preventDefault();
-        if (currentCard.isUnlocked) navigate('/employer/chat');
+        if (currentCard.isUnlocked) setInviteModalCard(currentCard);
         else setConfirmUnlockId(currentCard.talent.userId);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [currentCard, confirmUnlockId, premiumModalOpen, postUnlockName, navigate]);
+  }, [currentCard, confirmUnlockId, premiumModalOpen, postUnlockCard, inviteModalCard]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('button, a')) return;
@@ -144,7 +156,7 @@ export const EmployerDiscoverPage: React.FC = () => {
     if (finalOffset < -90 && currentCard) {
       handleSkip();
     } else if (finalOffset > 90 && currentCard) {
-      if (currentCard.isUnlocked) navigate('/employer/chat');
+      if (currentCard.isUnlocked) setInviteModalCard(currentCard);
       else setConfirmUnlockId(currentCard.talent.userId);
     }
   };
@@ -163,7 +175,23 @@ export const EmployerDiscoverPage: React.FC = () => {
     }
 
     setConfirmUnlockId(null);
-    setPostUnlockName(res.card?.revealedIdentity?.fullName || (isId ? 'Talenta' : 'Talent'));
+    if (res.card) {
+      setPostUnlockCard(res.card);
+    }
+  };
+
+  const handleInviteToProject = async (card: BlindTalentCardData, oppId: string, oppTitle: string) => {
+    setInviteBusyOppId(oppId);
+    if (card.conversationId) {
+      await sendMessage(
+        card.conversationId,
+        `Halo ${card.revealedIdentity?.fullName || 'Kak'}! Kami mengundang Anda untuk bergabung di proyek "${oppTitle}" bersama ${employerProfile?.businessName || 'UMKM kami'}. Silakan cek detailnya dan balas di sini ya.`
+      );
+    }
+    setInviteBusyOppId(null);
+    setInviteModalCard(null);
+    setPostUnlockCard(null);
+    navigate('/employer/chat');
   };
 
   const handleUpgradePremium = async () => {
@@ -207,7 +235,7 @@ export const EmployerDiscoverPage: React.FC = () => {
                 : 'text-muted hover:text-ink'
             }`}
           >
-            {isId ? `Terdekat (${distanceUnit})` : `Nearest (${distanceUnit})`}
+            {isId ? 'Terdekat (km)' : 'Nearest (km)'}
           </button>
           <button
             type="button"
@@ -222,23 +250,6 @@ export const EmployerDiscoverPage: React.FC = () => {
           >
             {isId ? 'Semua / Remote' : 'All / Remote'}
           </button>
-        </div>
-        <div className="flex items-center justify-between text-xs text-muted pt-1">
-          <span>{isId ? 'Satuan jarak' : 'Distance unit'}</span>
-          <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5">
-            {(['km', 'mi'] as const).map((unit) => (
-              <button
-                key={unit}
-                type="button"
-                onClick={() => setDistanceUnit(unit)}
-                className={`rounded-md px-2 py-0.5 text-xs font-semibold ${
-                  distanceUnit === unit ? 'bg-brand text-brand-fg' : 'text-muted'
-                }`}
-              >
-                {unit}
-              </button>
-            ))}
-          </div>
         </div>
       </div>
 
@@ -456,8 +467,11 @@ export const EmployerDiscoverPage: React.FC = () => {
                   </span>
                 )}
                 {typeof currentCard.matchScore === 'number' && !easyMode && (
-                  <span className="rounded-lg bg-subtle px-2.5 py-1 font-bold text-ink tabular-nums">
-                    Skor {currentCard.matchScore}
+                  <span
+                    data-testid="match-score-badge"
+                    className="rounded-lg bg-subtle px-2.5 py-1 font-bold text-ink tabular-nums"
+                  >
+                    {isId ? `Kecocokan ${currentCard.matchScore}%` : `${currentCard.matchScore}% Match`}
                   </span>
                 )}
               </div>
@@ -476,27 +490,29 @@ export const EmployerDiscoverPage: React.FC = () => {
                 <BlindTalentCard card={currentCard} />
               </div>
 
-              {/* Explicit "Lewati" and "Pilih / Simpan" Action Buttons (Always visible, never swipe-only) */}
-              <div className="grid grid-cols-2 gap-3 pt-1">
+              {/* Explicit "Lewati" and "Buka Kontak & Undang (1 Token)" / "Buka Chat & Undang ke Proyek" Action Buttons */}
+              <div className="grid grid-cols-1 sm:grid-cols-[136px_1fr] gap-3 pt-1">
                 <button
                   type="button"
                   onClick={handleSkip}
                   data-testid="talent-skip-btn"
                   className="flex min-h-[56px] items-center justify-center gap-2 rounded-xl border-2 border-line-strong bg-surface px-4 text-sm font-extrabold text-ink shadow-xs transition-all hover:border-ink hover:bg-subtle active:scale-[0.99]"
                 >
-                  <X className="h-5 w-5" strokeWidth={2.25} aria-hidden="true" />
+                  <X className="h-5 w-5 shrink-0" strokeWidth={2.25} aria-hidden="true" />
                   <span>Lewati</span>
                 </button>
 
                 {currentCard.isUnlocked ? (
                   <button
                     type="button"
-                    onClick={() => navigate('/employer/chat')}
+                    onClick={() => setInviteModalCard(currentCard)}
                     data-testid="talent-select-btn"
                     className="flex min-h-[56px] items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-extrabold text-brand-fg shadow-xs transition-colors hover:bg-brand-hover"
                   >
-                    <MessageCircle className="h-5 w-5" aria-hidden="true" />
-                    <span>{easyMode ? 'Buka Pesan' : 'Buka Chat & Escrow'}</span>
+                    <MessageCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
+                    <span className="text-center leading-tight">
+                      {easyMode ? 'Buka Pesan & Undang' : 'Buka Chat & Undang ke Proyek'}
+                    </span>
                   </button>
                 ) : (
                   <button
@@ -505,8 +521,10 @@ export const EmployerDiscoverPage: React.FC = () => {
                     data-testid="talent-select-btn"
                     className="flex min-h-[56px] items-center justify-center gap-2 rounded-xl bg-gold px-4 text-sm font-extrabold text-gold-fg shadow-xs transition-colors hover:bg-gold-hover active:scale-[0.99]"
                   >
-                    <ThumbsUp className="h-5 w-5" aria-hidden="true" />
-                    <span>{easyMode ? 'Pilih / Simpan' : 'Pilih / Simpan (1 Token)'}</span>
+                    <ThumbsUp className="h-5 w-5 shrink-0" aria-hidden="true" />
+                    <span className="text-center leading-tight">
+                      {easyMode ? 'Buka Kontak (1 Token)' : 'Buka Kontak & Undang (1 Token)'}
+                    </span>
                   </button>
                 )}
               </div>
@@ -514,7 +532,7 @@ export const EmployerDiscoverPage: React.FC = () => {
               <div className="flex items-center justify-between px-1 text-xs text-muted">
                 <span>
                   {easyMode
-                    ? 'Tekan tombol Lewati atau Pilih / Simpan di atas'
+                    ? 'Tekan tombol Lewati atau Buka Kontak di atas'
                     : isId
                     ? 'Tekan tombol di atas, geser kartu, atau panah ← / →'
                     : 'Use buttons above, swipe card, or press ← / →'}
@@ -648,44 +666,156 @@ export const EmployerDiscoverPage: React.FC = () => {
         )}
       </Modal>
 
-      {/* Post-Unlock Privacy Confirmation Modal */}
+      {/* Post-Unlock Confirmation + Project Invite Modal */}
       <Modal
-        open={Boolean(postUnlockName)}
-        onClose={() => setPostUnlockName(null)}
-        title={easyMode ? 'Pekerja Berhasil Dipilih' : isId ? 'Chat & Fitur Hire Terbuka' : 'Chat & Hiring Unlocked'}
+        open={Boolean(postUnlockCard)}
+        onClose={() => setPostUnlockCard(null)}
+        title={easyMode ? 'Kontak Pekerja Terbuka' : isId ? 'Kontak & Undangan Terbuka' : 'Contact & Invite Unlocked'}
       >
-        <div className="space-y-4">
-          <div className="flex items-start gap-3 rounded-2xl bg-status-success-bg p-4 text-status-success-text">
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-            <div className="text-sm leading-relaxed">
-              <p className="font-bold">Profil {postUnlockName} berhasil dibuka.</p>
-              <p className="mt-1 opacity-90">
-                {easyMode
-                  ? 'Anda sekarang dapat mulai mengirim pesan dan mengatur pembayaran lewat Rekening Bersama Aman.'
-                  : 'Ruang Chat dan kontrak Escrow sudah aktif. Kontak WhatsApp hanya akan muncul jika talenta memilih membagikannya di dalam chat.'}
-              </p>
+        {postUnlockCard && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-2xl bg-status-success-bg p-4 text-status-success-text">
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <div className="text-sm leading-relaxed">
+                <p className="font-bold">
+                  Profil {postUnlockCard.revealedIdentity?.fullName || 'Talenta'} berhasil dibuka (1 Token).
+                </p>
+                <p className="mt-1 opacity-90">
+                  {easyMode
+                    ? 'Anda dapat langsung mengirim pesan atau mengundang pekerja ini ke pekerjaan aktif Anda.'
+                    : 'Ruang Chat sudah aktif. Anda bisa langsung mengundang talenta ini ke salah satu proyek aktif UMKM Anda.'}
+                </p>
+              </div>
+            </div>
+
+            {myInvitableProjects.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-ink">Undang ke Proyek Aktif Anda:</p>
+                <div className="space-y-2">
+                  {myInvitableProjects.map((opp) => (
+                    <button
+                      key={opp.id}
+                      type="button"
+                      disabled={inviteBusyOppId === opp.id}
+                      onClick={() => void handleInviteToProject(postUnlockCard, opp.id, opp.title)}
+                      className="flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-canvas px-3.5 py-3 text-left hover:border-brand hover:bg-subtle transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-ink">{opp.title}</p>
+                        <p className="text-xs text-muted">
+                          {formatMoney(opp.budgetMinor, opp.currency, locale)} · {opp.careerField}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-xs font-bold text-brand-fg">
+                        {inviteBusyOppId === opp.id ? 'Mengirim...' : 'Undang'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setPostUnlockCard(null)}
+                className="flex-1 min-h-[46px] rounded-xl border border-line bg-surface text-sm font-semibold text-ink"
+              >
+                {isId ? 'Lanjut Cari' : 'Keep Browsing'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPostUnlockCard(null);
+                  navigate('/employer/chat');
+                }}
+                className="flex-1 min-h-[46px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+              >
+                {easyMode ? 'Buka Pesan Sekarang' : isId ? 'Buka Chat Sekarang' : 'Open Chat Now'}
+              </button>
             </div>
           </div>
-          <div className="flex gap-3">
-            <button
-              type="button"
-              onClick={() => setPostUnlockName(null)}
-              className="flex-1 min-h-[46px] rounded-xl border border-line bg-surface text-sm font-semibold text-ink"
-            >
-              {isId ? 'Lanjut Cari' : 'Keep Browsing'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPostUnlockName(null);
-                navigate('/employer/chat');
-              }}
-              className="flex-1 min-h-[46px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
-            >
-              {easyMode ? 'Buka Pesan Sekarang' : isId ? 'Buka Chat Sekarang' : 'Open Chat Now'}
-            </button>
+        )}
+      </Modal>
+
+      {/* Invite Unlocked Talent to Active Project Modal */}
+      <Modal
+        open={Boolean(inviteModalCard)}
+        onClose={() => setInviteModalCard(null)}
+        title={
+          easyMode
+            ? `Undang ${inviteModalCard?.revealedIdentity?.fullName || 'Pekerja'}`
+            : `Buka Chat & Undang ${inviteModalCard?.revealedIdentity?.fullName || 'Talenta'} ke Proyek`
+        }
+        description={
+          isId
+            ? 'Pilih proyek aktif UMKM untuk mengirim undangan otomatis di chat, atau langsung buka percakapan.'
+            : 'Pick an active project to send an automatic invitation in chat, or jump straight to messaging.'
+        }
+      >
+        {inviteModalCard && (
+          <div className="space-y-4">
+            {myInvitableProjects.length > 0 ? (
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-ink">Proyek Terbuka / Aktif Anda:</p>
+                {myInvitableProjects.map((opp) => (
+                  <button
+                    key={opp.id}
+                    type="button"
+                    disabled={inviteBusyOppId === opp.id}
+                    onClick={() => void handleInviteToProject(inviteModalCard, opp.id, opp.title)}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-canvas px-4 py-3 text-left hover:border-brand hover:bg-subtle transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-ink">{opp.title}</p>
+                      <p className="text-xs text-muted">
+                        {formatMoney(opp.budgetMinor, opp.currency, locale)} · {opp.careerField}
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded-lg bg-gold px-3 py-1.5 text-xs font-extrabold text-gold-fg">
+                      {inviteBusyOppId === opp.id ? 'Mengirim...' : 'Undang & Chat'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-line bg-subtle p-4 text-xs text-muted space-y-2.5">
+                <p className="font-semibold text-ink">Belum ada proyek aktif yang sedang tayang.</p>
+                <p>Anda bisa langsung membuka chat atau membuat proyek baru terlebih dahulu.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInviteModalCard(null);
+                    navigate('/employer/projects?create=1');
+                  }}
+                  className="inline-flex min-h-[38px] items-center rounded-lg border border-line-strong bg-surface px-3 text-xs font-bold text-ink hover:bg-canvas"
+                >
+                  + Buat Proyek Baru (5 Token)
+                </button>
+              </div>
+            )}
+
+            <div className="flex gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setInviteModalCard(null)}
+                className="flex-1 min-h-[46px] rounded-xl border border-line bg-surface text-sm font-semibold text-muted hover:text-ink"
+              >
+                Tutup
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setInviteModalCard(null);
+                  navigate('/employer/chat');
+                }}
+                className="flex-1 min-h-[46px] rounded-xl bg-brand text-sm font-extrabold text-brand-fg hover:bg-brand-hover"
+              >
+                Buka Chat Langsung
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </Modal>
 
       {/* SME Priority Upgrade Modal */}

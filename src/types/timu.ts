@@ -164,6 +164,13 @@ export interface Application {
   businessName: string;
   talentId: string;
   candidateCode: string;
+  talentName?: string;
+  talentHeadline?: string;
+  talentEducation?: string;
+  talentCity?: string;
+  talentCareerField?: string;
+  talentCompletedGigsCount?: number;
+  talentAvatarUrl?: string;
   talentSkills: string[];
   talentTierLevel: number;
   talentVerified: boolean;

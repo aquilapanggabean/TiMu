@@ -121,9 +121,12 @@ interface WorkspaceContextValue {
     deadline: string;
     quotaTotal?: number;
   }) => Promise<{ ok: boolean; opportunity?: Opportunity; error?: string }>;
-  confirmOpportunityEscrow: (opportunityId: string) => Promise<{ ok: boolean; opportunity?: Opportunity; error?: string }>;
+  confirmOpportunityEscrow: (
+    opportunityId: string
+  ) => Promise<{ ok: boolean; opportunity?: Opportunity; insufficientTokens?: boolean; error?: string }>;
   cancelOpportunityWithRefund: (opportunityId: string) => Promise<{ ok: boolean; refundedMinor?: number; error?: string }>;
   applyToOpportunity: (opportunityId: string, pitch: string, portfolioLink: string) => Promise<{ ok: boolean; error?: string }>;
+  openApplicantChat: (applicationId: string) => Promise<{ ok: boolean; conversationId?: string; error?: string }>;
   updateApplicationStatus: (applicationId: string, status: ApplicationStatus) => Promise<{ ok: boolean; error?: string }>;
   fundContract: (payload: {
     conversationId?: string;
@@ -829,13 +832,25 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const confirmOpportunityEscrow = useCallback(
     async (opportunityId: string) => {
-      const applyOpp = (opp: Opportunity) => {
-        setOpportunities((prev) => prev.map((o) => (o.id === opportunityId ? opp : o)));
+      const applyConfirm = (data: {
+        opportunity: Opportunity;
+        employerProfile?: EmployerProfile;
+        tokenLedger?: TokenLedgerEntry[];
+      }) => {
+        setOpportunities((prev) => prev.map((o) => (o.id === opportunityId ? data.opportunity : o)));
+        if (data.employerProfile) setEmployerProfile(data.employerProfile);
+        if (data.tokenLedger) setTokenLedger(data.tokenLedger);
       };
       if (backendModeRef.current === 'local') {
         const localRes = localWorkspaceEngine.confirmOpportunityEscrow(activeSessionKey, opportunityId);
-        if (!localRes.ok) return { ok: false, error: localRes.error };
-        applyOpp(localRes.opportunity);
+        if (!localRes.ok) {
+          return {
+            ok: false,
+            insufficientTokens: 'insufficientTokens' in localRes ? Boolean(localRes.insufficientTokens) : false,
+            error: localRes.error,
+          };
+        }
+        applyConfirm(localRes);
         return { ok: true, opportunity: localRes.opportunity };
       }
       try {
@@ -845,17 +860,35 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         });
         if (!res.isJson) {
           const localRes = localWorkspaceEngine.confirmOpportunityEscrow(activeSessionKey, opportunityId);
-          if (!localRes.ok) return { ok: false, error: localRes.error };
-          applyOpp(localRes.opportunity);
+          if (!localRes.ok) {
+            return {
+              ok: false,
+              insufficientTokens: 'insufficientTokens' in localRes ? Boolean(localRes.insufficientTokens) : false,
+              error: localRes.error,
+            };
+          }
+          applyConfirm(localRes);
           return { ok: true, opportunity: localRes.opportunity };
         }
-        if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal mengonfirmasi pembayaran Escrow.' };
-        applyOpp(res.data.opportunity);
+        if (!res.ok) {
+          return {
+            ok: false,
+            insufficientTokens: res.status === 402 || Boolean(res.data?.insufficientTokens),
+            error: res.data?.error || 'Gagal mengonfirmasi pembayaran Escrow.',
+          };
+        }
+        applyConfirm(res.data);
         return { ok: true, opportunity: res.data.opportunity };
       } catch {
         const localRes = localWorkspaceEngine.confirmOpportunityEscrow(activeSessionKey, opportunityId);
-        if (!localRes.ok) return { ok: false, error: localRes.error };
-        applyOpp(localRes.opportunity);
+        if (!localRes.ok) {
+          return {
+            ok: false,
+            insufficientTokens: 'insufficientTokens' in localRes ? Boolean(localRes.insufficientTokens) : false,
+            error: localRes.error,
+          };
+        }
+        applyConfirm(localRes);
         return { ok: true, opportunity: localRes.opportunity };
       }
     },
@@ -926,6 +959,49 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (!localRes.ok) return { ok: false, error: localRes.error };
         setApplications((prev) => [localRes.application, ...prev]);
         return { ok: true };
+      }
+    },
+    [activeSessionKey, apiHeaders]
+  );
+
+  const openApplicantChat = useCallback(
+    async (applicationId: string) => {
+      const applyConv = (conversation: Conversation, messages: ChatMessage[]) => {
+        setConversations((prev) => {
+          const exists = prev.some((c) => c.id === conversation.id);
+          return exists ? prev.map((c) => (c.id === conversation.id ? conversation : c)) : [conversation, ...prev];
+        });
+        setMessagesByConversation((prev) => ({
+          ...prev,
+          [conversation.id]: messages,
+        }));
+      };
+
+      if (backendModeRef.current === 'local') {
+        const localRes = localWorkspaceEngine.openApplicantChat(activeSessionKey, applicationId);
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        applyConv(localRes.conversation, localRes.messages);
+        return { ok: true, conversationId: localRes.conversation.id };
+      }
+      try {
+        const res = await fetchJsonSafe(`/api/applications/${applicationId}/open-chat`, {
+          method: 'POST',
+          headers: apiHeaders(),
+        });
+        if (!res.isJson) {
+          const localRes = localWorkspaceEngine.openApplicantChat(activeSessionKey, applicationId);
+          if (!localRes.ok) return { ok: false, error: localRes.error };
+          applyConv(localRes.conversation, localRes.messages);
+          return { ok: true, conversationId: localRes.conversation.id };
+        }
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal membuka ruang chat pelamar.' };
+        applyConv(res.data.conversation, res.data.messages || []);
+        return { ok: true, conversationId: res.data.conversation.id };
+      } catch {
+        const localRes = localWorkspaceEngine.openApplicantChat(activeSessionKey, applicationId);
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        applyConv(localRes.conversation, localRes.messages);
+        return { ok: true, conversationId: localRes.conversation.id };
       }
     },
     [activeSessionKey, apiHeaders]
@@ -1399,6 +1475,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     confirmOpportunityEscrow,
     cancelOpportunityWithRefund,
     applyToOpportunity,
+    openApplicantChat,
     updateApplicationStatus,
     fundContract,
     submitDeliverable,

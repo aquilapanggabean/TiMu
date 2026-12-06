@@ -17,11 +17,13 @@ import {
   CAREER_FIELD_OPTIONS,
   COLLABORATION_INTEREST_OPTIONS,
   formatMoney,
+  getCareerGroupForField,
+  getSkillRecommendationsForField,
   getSubscriptionPriceMinor,
   getTierFromExp,
   PROFILE_COMPLETION_EXP_REWARD,
-  UMKM_PRESET_SKILLS,
 } from '../lib/domain';
+import { CareerFieldCombobox } from '../components/CareerFieldCombobox';
 import { DualModeSwitcher } from '../components/DualModeSwitcher';
 import { Modal } from '../components/Modal';
 import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
@@ -86,7 +88,7 @@ export const TalentProfilePage: React.FC = () => {
     setInterests((prev) =>
       prev.includes(item)
         ? prev.filter((i) => i !== item)
-        : prev.length < 6
+        : prev.length < 3
         ? [...prev, item]
         : prev
     );
@@ -440,35 +442,30 @@ export const TalentProfilePage: React.FC = () => {
             />
           </div>
 
-          <div>
-            <label htmlFor="tp-field" className="block text-xs font-bold text-ink mb-1.5">
-              Bidang Karier Utama
-            </label>
-            <select
-              id="tp-field"
-              value={careerField}
-              onChange={(e) => setCareerField(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
-            >
-              {CAREER_FIELD_OPTIONS.map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
-          </div>
+          <CareerFieldCombobox
+            id="tp-field"
+            value={careerField}
+            onChange={setCareerField}
+            label="Bidang Karier & Peran Utama"
+          />
 
           <SkillTagInput
             selectedSkills={topSkills}
             onChange={setTopSkills}
-            maxSkills={6}
-            presets={UMKM_PRESET_SKILLS}
-            label="Keahlian (Pilih Preset atau Ketik Keahlian Khusus)"
+            minSkills={3}
+            maxSkills={10}
+            presets={getSkillRecommendationsForField(careerField)}
+            label="Keahlian Utama (Minimal 3, Maks. 10)"
+            recommendationLabel={
+              getCareerGroupForField(careerField)
+                ? `Rekomendasi skill untuk ${getCareerGroupForField(careerField)}:`
+                : 'Rekomendasi skill populer UMKM:'
+            }
           />
 
           <div className="space-y-2">
             <span className="block text-xs font-bold text-ink">
-              Minat Kolaborasi UMKM (Maks. 6)
+              Minat Kolaborasi / Jenis Proyek (Pilih 1–3)
             </span>
             <div className="flex flex-wrap gap-1.5">
               {COLLABORATION_INTEREST_OPTIONS.map((item) => {

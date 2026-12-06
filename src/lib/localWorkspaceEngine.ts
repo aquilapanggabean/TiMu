@@ -14,14 +14,18 @@ import {
   computeProfileCompleteness,
   computeReviewDeadlineIso,
   deductTokenAtomically,
+  enrichApplicationForEmployer,
   evaluateFirstQuestSteps,
   generateVerificationCode,
+  getOpportunityPostTierLabel,
+  getOpportunityPostTokenCost,
   getSubscriptionPriceMinor,
   getTierFromExp,
   getTokenPackPriceMinor,
   POST_PAYOUT_EXP_REWARD,
   PROFILE_COMPLETION_EXP_REWARD,
   TOKEN_PACKS,
+  UNLOCK_TALENT_TOKEN_COST,
   validateTopSkills,
 } from './domain';
 import type {
@@ -44,8 +48,8 @@ import type {
   WorkMode,
 } from '../types/timu';
 
-// Bump storage key to v3 so upgraded schema (quotaTotal, Shopee review flow, expanded career fields) initializes cleanly
-const STORAGE_PREFIX = 'timu_local_workspace_v3_';
+// Bump storage key to v5 so posted-job open applicant identities initialize cleanly
+const STORAGE_PREFIX = 'timu_local_workspace_v5_';
 
 function randomId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
@@ -136,7 +140,10 @@ export const localWorkspaceEngine = {
       employerProfile: ws.employerProfile,
       blindTalents: buildCards(ws),
       opportunities: ws.opportunities,
-      applications: ws.applications,
+      applications: ws.applications.map((a) => {
+        const cand = ws.candidates.find((c) => c.publicProfile.userId === a.talentId);
+        return enrichApplicationForEmployer(a, cand);
+      }),
       tokenLedger: ws.tokenLedger,
       subscriptions: ws.subscriptions,
       contracts: ws.contracts,
@@ -235,11 +242,11 @@ export const localWorkspaceEngine = {
     ws.profile.timezone = payload.timezone.trim() || ws.profile.timezone;
     const nextSkills =
       payload.topSkills && payload.topSkills.length > 0
-        ? Array.from(new Set(payload.topSkills.map((s) => s.trim()).filter(Boolean))).slice(0, 6)
+        ? Array.from(new Set(payload.topSkills.map((s) => s.trim()).filter(Boolean))).slice(0, 10)
         : ws.talentProfile.topSkills;
     const nextInterests =
       payload.interests && payload.interests.length > 0
-        ? Array.from(new Set(payload.interests.map((i) => i.trim()).filter(Boolean))).slice(0, 6)
+        ? Array.from(new Set(payload.interests.map((i) => i.trim()).filter(Boolean))).slice(0, 10)
         : ws.talentProfile.interests;
 
     ws.talentProfile = {
@@ -432,13 +439,40 @@ export const localWorkspaceEngine = {
     if (opp.status !== 'pending_payment') {
       return { ok: false as const, error: 'Escrow proyek ini sudah dibayar sebelumnya.' };
     }
+
+    const requiredTokens = getOpportunityPostTokenCost(opp);
+    const tierLabel = getOpportunityPostTierLabel(opp, true);
+    const deduction = deductTokenAtomically(ws.employerProfile.tokenBalance, requiredTokens);
+    if (!deduction.ok) {
+      return {
+        ok: false as const,
+        insufficientTokens: true as const,
+        error: `Saldo Token tidak mencukupi. Dibutuhkan ${requiredTokens} Token untuk menayangkan ${tierLabel} (saldo saat ini: ${ws.employerProfile.tokenBalance} Token).`,
+      };
+    }
+
     const nowIso = new Date().toISOString();
+    ws.employerProfile.tokenBalance = deduction.nextBalance;
+    ws.tokenLedger.unshift({
+      id: randomId('tl'),
+      employerId: ws.profile.id,
+      delta: -requiredTokens,
+      reason: `Posting ${tierLabel}: ${opp.title}`,
+      referenceId: opp.id,
+      createdAt: nowIso,
+    });
+
     opp.status = 'open';
     opp.escrowFundedMinor = opp.budgetMinor;
     opp.escrowPaymentRef = `escrow_pre_${Math.random().toString(36).slice(2, 10)}`;
     opp.escrowPaidAt = nowIso;
     saveState(sessionKey, ws);
-    return { ok: true as const, opportunity: opp };
+    return {
+      ok: true as const,
+      opportunity: opp,
+      employerProfile: ws.employerProfile,
+      tokenLedger: ws.tokenLedger,
+    };
   },
 
   cancelOpportunityWithRefund(sessionKey: string, opportunityId: string) {
@@ -483,17 +517,73 @@ export const localWorkspaceEngine = {
       businessName: opp.businessName,
       talentId: ws.profile.id,
       candidateCode: ws.talentProfile.candidateCode,
+      talentName: ws.profile.fullName,
+      talentHeadline: `${ws.talentProfile.category} · ${ws.talentProfile.careerField}`,
+      talentEducation: ws.talentProfile.educationDetail,
+      talentCity: ws.talentProfile.city,
+      talentCareerField: ws.talentProfile.careerField,
+      talentCompletedGigsCount: ws.talentProfile.completedGigsCount,
+      talentAvatarUrl: ws.profile.avatarUrl,
       talentSkills: ws.talentProfile.topSkills,
       talentTierLevel: ws.talentProfile.tierLevel,
       talentVerified: ws.talentProfile.isVerified,
       pitch: pitch.trim(),
-      portfolioLink: portfolioLink.trim(),
+      portfolioLink: portfolioLink.trim() || ws.talentProfile.portfolioUrl,
       status: 'applied',
       createdAt: new Date().toISOString(),
     };
     ws.applications.unshift(application);
     saveState(sessionKey, ws);
     return { ok: true as const, application };
+  },
+
+  openApplicantChat(sessionKey: string, applicationId: string) {
+    const ws = loadState(sessionKey);
+    const appRec = ws.applications.find((a) => a.id === applicationId);
+    if (!appRec) return { ok: false as const, error: 'Lamaran tidak ditemukan.' };
+    if (appRec.employerId !== ws.profile.id) {
+      return { ok: false as const, error: 'Tidak memiliki akses ke lamaran ini.' };
+    }
+    const cand = ws.candidates.find((c) => c.publicProfile.userId === appRec.talentId);
+    const talentName = appRec.talentName || cand?.identity.fullName || appRec.candidateCode;
+    const talentAvatarUrl = appRec.talentAvatarUrl || cand?.identity.avatarUrl || '';
+    const nowIso = new Date().toISOString();
+
+    let conv = ws.conversations.find(
+      (c) => c.employerId === ws.profile.id && c.talentId === appRec.talentId
+    );
+    if (!conv) {
+      const convId = `conv_${ws.profile.id}_${appRec.talentId}`;
+      conv = {
+        id: convId,
+        employerId: ws.profile.id,
+        businessName: ws.employerProfile.businessName,
+        talentId: appRec.talentId,
+        talentName,
+        talentAvatarUrl,
+        talentCandidateCode: appRec.candidateCode,
+        lastMessagePreview: `Diskusi pelamar untuk proyek "${appRec.opportunityTitle}".`,
+        lastMessageAt: nowIso,
+      };
+      ws.conversations.unshift(conv);
+      ws.messagesByConversation[convId] = [
+        {
+          id: randomId('msg'),
+          conversationId: convId,
+          senderId: 'system',
+          senderName: 'TIMU',
+          body: `Ruang chat dengan ${talentName} dibuka otomatis untuk "${appRec.opportunityTitle}" (termasuk dalam biaya tayang, tanpa potongan token tambahan).`,
+          createdAt: nowIso,
+        },
+      ];
+      saveState(sessionKey, ws);
+    }
+
+    return {
+      ok: true as const,
+      conversation: conv,
+      messages: ws.messagesByConversation[conv.id] || [],
+    };
   },
 
   updateApplicationStatus(sessionKey: string, applicationId: string, status: ApplicationStatus) {
@@ -583,9 +673,26 @@ export const localWorkspaceEngine = {
       if (matchingApp) matchingApp.status = 'hired';
     }
 
-    const conv = payload.conversationId
+    let conv = payload.conversationId
       ? ws.conversations.find((c) => c.id === payload.conversationId)
       : ws.conversations.find((c) => c.talentId === payload.talentId && c.employerId === ws.profile.id);
+    if (!conv) {
+      const convId = `conv_${ws.profile.id}_${payload.talentId}`;
+      conv = {
+        id: convId,
+        employerId: ws.profile.id,
+        businessName: ws.employerProfile.businessName,
+        talentId: payload.talentId,
+        talentName,
+        talentAvatarUrl: cand?.identity.avatarUrl || '',
+        talentCandidateCode: cand?.publicProfile.candidateCode || 'TM-TALENT',
+        contractId: contract.id,
+        lastMessagePreview: `Dana Escrow untuk "${contract.title}" ditahan aman.`,
+        lastMessageAt: nowIso,
+      };
+      ws.conversations.unshift(conv);
+      ws.messagesByConversation[convId] = [];
+    }
     if (conv) {
       conv.contractId = contract.id;
       appendSystemMessage(
@@ -597,7 +704,15 @@ export const localWorkspaceEngine = {
     }
 
     saveState(sessionKey, ws);
-    return { ok: true as const, contract, opportunity: updatedOpp, opportunities: ws.opportunities, applications: ws.applications };
+    return {
+      ok: true as const,
+      contract,
+      opportunity: updatedOpp,
+      opportunities: ws.opportunities,
+      applications: ws.applications,
+      conversations: ws.conversations,
+      messagesByConversation: ws.messagesByConversation,
+    };
   },
 
   submitDeliverable(sessionKey: string, contractId: string, deliverableUrl: string, deliverableNote: string) {

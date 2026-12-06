@@ -218,12 +218,59 @@ export const EmployerBillingPage: React.FC = () => {
           </button>
         </div>
 
+        {/* Token Usage Guide: 1 Token vs 5 Token vs 10 Token */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl border border-line bg-subtle p-3.5">
+            <p className="text-xs font-extrabold text-ink">
+              {isId ? 'Jemput Bola Talenta — 1 Token' : 'Talent Outreach — 1 Token'}
+            </p>
+            <p className="mt-1 text-xs text-muted leading-relaxed">
+              {isId
+                ? 'Membuka profil lengkap, portofolio, dan ruang Chat langsung untuk mengundang 1 talenta.'
+                : 'Reveals full identity, portfolio, and opens Chat to invite 1 talent directly.'}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-line bg-subtle p-3.5">
+            <p className="text-xs font-extrabold text-ink">
+              {isId ? 'Proyek Satuan (1 Orang) — 5 Token' : 'Solo Project (1 Talent) — 5 Tokens'}
+            </p>
+            <p className="mt-1 text-xs text-muted leading-relaxed">
+              {isId
+                ? 'Tayangkan proyek satuan & langsung buka profil, portofolio, dan chat semua pelamar gratis.'
+                : 'Publishes a solo project & automatically reveals all applicants, portfolios, and chat.'}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-line bg-subtle p-3.5">
+            <p className="text-xs font-extrabold text-ink">
+              {isId ? 'Part-Time, Full-Time & Tim — 10 Token' : 'Part-Time, Full-Time & Team — 10 Tokens'}
+            </p>
+            <p className="mt-1 text-xs text-muted leading-relaxed">
+              {isId
+                ? 'Untuk lowongan Part-Time/Full-Time atau proyek tim (>1 orang), semua pelamar langsung terbuka penuh.'
+                : 'For Part-Time/Full-Time hires or team projects (>1 talent), all applicants open automatically.'}
+            </p>
+          </div>
+        </div>
+
         {/* Token Packs Grid */}
         <div className="space-y-2.5">
           <h3 className="text-xs font-bold text-muted">{isId ? 'Paket Isi Ulang Token' : 'Token Top-Up Packs'}</h3>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {TOKEN_PACKS.map((pack) => {
               const price = getTokenPackPriceMinor(pack, currency);
+              const usageCopy =
+                pack.id === 'pack_1'
+                  ? isId
+                    ? 'Cukup untuk 1× Jemput Bola talenta'
+                    : 'Good for 1× Talent Unlock'
+                  : pack.id === 'pack_5'
+                  ? isId
+                    ? 'Cukup untuk 1× Proyek Satuan atau 5× Jemput Bola'
+                    : 'Good for 1× Solo Project or 5× Talent Unlocks'
+                  : isId
+                  ? 'Cukup untuk 1× Lowongan Tim/Part-Time + 1× Proyek Satuan'
+                  : 'Good for 1× Team/Role Post + 1× Solo Project';
+
               return (
                 <button
                   key={pack.id}
@@ -233,14 +280,19 @@ export const EmployerBillingPage: React.FC = () => {
                   className="flex items-center justify-between sm:flex-col sm:items-start rounded-2xl border border-line bg-canvas p-4 text-left transition-colors hover:border-line-strong hover:bg-subtle/60"
                 >
                   <div>
-                    <p className="font-display text-base font-extrabold text-ink">
-                      {pack.tokens} {pack.tokens === 1 ? 'Token' : isId ? 'Token' : 'Tokens'}
-                    </p>
-                    {pack.savingsLabel && (
-                      <span className="text-xs font-semibold text-brand">{pack.savingsLabel}</span>
-                    )}
+                    <div className="flex items-center gap-2">
+                      <p className="font-display text-base font-extrabold text-ink">
+                        {pack.tokens} {pack.tokens === 1 ? 'Token' : isId ? 'Token' : 'Tokens'}
+                      </p>
+                      {pack.savingsLabel && (
+                        <span className="rounded-md bg-subtle px-1.5 py-0.5 text-[11px] font-bold text-brand">
+                          {pack.savingsLabel}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs text-muted leading-snug">{usageCopy}</p>
                   </div>
-                  <p className="sm:mt-2 font-bold text-brand tabular-nums">
+                  <p className="sm:mt-3 font-bold text-brand tabular-nums">
                     {formatMoney(price, currency, locale)}
                   </p>
                 </button>

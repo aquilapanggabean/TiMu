@@ -13,25 +13,36 @@ import {
   canFileDispute,
   canTalentSubmitDeliverable,
   CAREER_FIELD_OPTIONS,
+  COLLABORATION_INTEREST_OPTIONS,
   computeReviewDeadlineIso,
   deductTokenAtomically,
+  enrichApplicationForEmployer,
   evaluateFirstQuestSteps,
+  FIRST_QUEST_STEP_EXP,
   formatDistance,
   formatMoney,
   formatQuotaLabel,
+  formatWorkModeAvailability,
   generateVerificationCode,
+  getCareerGroupForField,
+  getOpportunityPostTokenCost,
+  getSkillRecommendationsForField,
   getSubscriptionPriceMinor,
   getTierFromExp,
   getTokenPackPriceMinor,
+  GROUPED_CAREER_FIELDS,
   isOpportunityVisibleToTalent,
   isSafeExternalUrl,
   parseMajorToMinor,
+  POST_PROJECT_TOKEN_COST,
+  POST_TEAM_OR_HIRE_TOKEN_COST,
   rankTalentsWithRookieRotation,
   TOKEN_PACKS,
   UMKM_PRESET_SKILLS,
+  UNLOCK_TALENT_TOKEN_COST,
   validateTopSkills,
 } from './domain';
-import type { BlindTalentCardData, FirstQuestDraft, TalentPublicProfile } from '../types/timu';
+import type { Application, BlindTalentCardData, FirstQuestDraft, TalentPublicProfile } from '../types/timu';
 
 test('calculateEscrowBreakdown applies exact 10% platform admin fee and 90% talent payout', () => {
   const idr = calculateEscrowBreakdown(250000);
@@ -72,7 +83,12 @@ test('Token packs and subscriptions match exact IDR and USD PRD rates', () => {
   assert.equal(getSubscriptionPriceMinor('verification_badge', 'USD'), 349);
 });
 
-test('First Quest awards 100 EXP across 6 steps and promotes to Rookie Lv 1', () => {
+test('First Quest awards 100 EXP across 5 steps (17+17+17+16+33) and supports min 3 skills + grouped recommendations', () => {
+  assert.deepEqual(Array.from(FIRST_QUEST_STEP_EXP), [17, 17, 17, 16, 33]);
+  assert.equal(FIRST_QUEST_STEP_EXP.reduce((a, b) => a + b, 0), 100);
+  assert.equal(GROUPED_CAREER_FIELDS.length, 6);
+  assert.equal(COLLABORATION_INTEREST_OPTIONS.length, 7);
+
   const fullDraft: FirstQuestDraft = {
     fullName: 'Nadia Putri',
     phonePrivate: '+628123456789',
@@ -85,22 +101,32 @@ test('First Quest awards 100 EXP across 6 steps and promotes to Rookie Lv 1', ()
     hasNoFormalExperience: true,
     experienceSummary: '',
     bootcampHistory: 'UI/UX Design Cohort 2025',
-    interests: ['UMKM Kuliner', 'Konten Harian'],
-    careerField: 'Art, Desain & Kreatif',
-    topSkills: ['Desain Feed IG/Canva', 'Copywriting', 'Custom Skill Saya'],
+    interests: ['UMKM Kuliner & F&B', 'Konten Harian Medsos'],
+    careerField: 'Barista',
+    topSkills: ['Latte Art', 'Kasir POS', 'Customer Service', 'Food Handling'],
     portfolioUrl: 'https://portfolio.example.com/nadia',
   };
 
   const steps = evaluateFirstQuestSteps(fullDraft);
-  assert.deepEqual(steps, [true, true, true, true, true, true]);
+  assert.deepEqual(steps, [true, true, true, true, true]);
   const exp = calculateFirstQuestExp(steps);
   assert.equal(exp, 100);
   assert.equal(getTierFromExp(exp).level, 1);
   assert.equal(getTierFromExp(exp).labelEn, 'Rookie Lv 1');
 
+  // Step 5 requires BOTH >= 3 skills AND >= 1 interest
+  assert.equal(evaluateFirstQuestSteps({ ...fullDraft, interests: [] })[4], false);
+  assert.equal(evaluateFirstQuestSteps({ ...fullDraft, topSkills: ['Latte Art', 'Kasir POS'] })[4], false);
+
+  // Min 3 skills, allows 4+ up to 10
   assert.equal(validateTopSkills(['Figma', 'Copywriting']).valid, false);
-  assert.equal(validateTopSkills(['Figma', 'Copywriting', 'React', 'SQL']).valid, false);
   assert.equal(validateTopSkills(['Figma', 'Copywriting', 'Custom Skill']).valid, true);
+  assert.equal(validateTopSkills(['Figma', 'Copywriting', 'React', 'SQL']).valid, true);
+
+  // Dynamic recommendations by career field / group
+  assert.equal(getCareerGroupForField('Barista'), 'Hospitality, F&B & Event');
+  assert.ok(getSkillRecommendationsForField('Barista').includes('Latte Art'));
+  assert.ok(getSkillRecommendationsForField('Social Media Manager').includes('Meta Ads'));
 });
 
 test('Pre-Funded Escrow & Pre-Publish state machine guards prevent invalid transitions', () => {
@@ -207,7 +233,7 @@ test('Weighted talent ranking prioritizes score while rotating a Rookie into ear
   assert.equal(ranked[1].talent.userId, 'rookie_c');
   assert.equal(ranked[1].isRookieSpotlight, true);
   assert.equal(ranked[2].talent.userId, 'pro_b');
-  assert.ok(CAREER_FIELD_OPTIONS.includes('Hospitality & F&B'));
+  assert.ok(CAREER_FIELD_OPTIONS.includes('Hospitality, F&B & Event'));
   assert.ok(UMKM_PRESET_SKILLS.includes('Barista/Waitstaff Event'));
 });
 
@@ -273,22 +299,82 @@ test('buildBlindTalentCard strictly strips identity and private phone when locke
   assert.equal(unlocked.isUnlocked, true);
   assert.equal(unlocked.revealedIdentity?.fullName, 'Secret Real Name');
   assert.equal(JSON.stringify(unlocked).includes('+628111111111'), false);
+
+  // Posted-job applicant is openly visible (included in 5-Token job post) while keeping phonePrivate hidden
+  const rawApp: Application = {
+    id: 'opp_1_talent_1',
+    opportunityId: 'opp_1',
+    opportunityTitle: 'Desain menu kafe',
+    employerId: 'emp_1',
+    businessName: 'Kopi Senja',
+    talentId: 'talent_1',
+    candidateCode: 'TM-4082',
+    talentSkills: talent.topSkills,
+    talentTierLevel: talent.tierLevel,
+    talentVerified: talent.isVerified,
+    pitch: 'Siap bantu proyek UMKM ini.',
+    portfolioLink: '',
+    status: 'applied',
+    createdAt: '2026-12-01T10:00:00.000Z',
+  };
+  const enriched = enrichApplicationForEmployer(rawApp, {
+    publicProfile: talent,
+    identity: {
+      userId: 'talent_1',
+      fullName: 'Secret Real Name',
+      avatarUrl: '',
+      headline: 'Frontend Dev',
+      phonePrivate: '+628111111111',
+    },
+  });
+  assert.equal(enriched.talentName, 'Secret Real Name');
+  assert.equal(enriched.talentHeadline, 'Frontend Dev');
+  assert.equal(enriched.talentEducation, 'Fullstack Web Bootcamp');
+  assert.equal(enriched.talentCity, 'Jakarta');
+  assert.equal(enriched.talentCompletedGigsCount, 2);
+  assert.equal(enriched.portfolioLink, 'https://anon-portfolio.timu.app/tm-4082');
+  assert.equal(JSON.stringify(enriched).includes('+628111111111'), false);
 });
 
-test('deductTokenAtomically blocks negative balance', () => {
-  const ok = deductTokenAtomically(3, 1);
-  assert.equal(ok.ok, true);
-  if (ok.ok) assert.equal(ok.nextBalance, 2);
+test('deductTokenAtomically and getOpportunityPostTokenCost enforce 1 Token unlock, 5 Token solo gig, and 10 Token team/part-time/full-time costs', () => {
+  assert.equal(UNLOCK_TALENT_TOKEN_COST, 1);
+  assert.equal(POST_PROJECT_TOKEN_COST, 5);
+  assert.equal(POST_TEAM_OR_HIRE_TOKEN_COST, 10);
 
-  const fail = deductTokenAtomically(0, 1);
-  assert.equal(fail.ok, false);
+  assert.equal(getOpportunityPostTokenCost({ opportunityType: 'escrow_gig', quotaTotal: 1 }), 5);
+  assert.equal(getOpportunityPostTokenCost({ opportunityType: 'escrow_gig', quotaTotal: 3 }), 10);
+  assert.equal(getOpportunityPostTokenCost({ opportunityType: 'part_time', quotaTotal: 1 }), 10);
+  assert.equal(getOpportunityPostTokenCost({ opportunityType: 'full_time', quotaTotal: 1 }), 10);
+
+  const unlockOk = deductTokenAtomically(5, UNLOCK_TALENT_TOKEN_COST);
+  assert.equal(unlockOk.ok, true);
+  if (unlockOk.ok) assert.equal(unlockOk.nextBalance, 4);
+
+  const postSoloOk = deductTokenAtomically(5, POST_PROJECT_TOKEN_COST);
+  assert.equal(postSoloOk.ok, true);
+  if (postSoloOk.ok) assert.equal(postSoloOk.nextBalance, 0);
+
+  const postTeamFail = deductTokenAtomically(5, POST_TEAM_OR_HIRE_TOKEN_COST);
+  assert.equal(postTeamFail.ok, false);
+
+  const postTeamOk = deductTokenAtomically(10, POST_TEAM_OR_HIRE_TOKEN_COST);
+  assert.equal(postTeamOk.ok, true);
+  if (postTeamOk.ok) assert.equal(postTeamOk.nextBalance, 0);
+
+  const unlockFail = deductTokenAtomically(0, UNLOCK_TALENT_TOKEN_COST);
+  assert.equal(unlockFail.ok, false);
 });
 
-test('distance, timezone overlap, verification code, and safe URL checks work accurately', () => {
+test('distance, work-mode availability, verification code, and safe URL checks work accurately', () => {
   const km = calculateDistanceKm(-6.2088, 106.8456, -6.9175, 107.6191);
   assert.ok(km > 100 && km < 130);
   assert.match(formatDistance(10, 'km'), /^10 km$/);
   assert.match(formatDistance(10, 'mi'), /^6\.2 mi$/);
+
+  assert.equal(formatWorkModeAvailability(['onsite', 'remote'], true), 'Siap Onsite & Remote');
+  assert.equal(formatWorkModeAvailability(['remote'], true), 'Tersedia: Remote');
+  assert.equal(formatWorkModeAvailability(['onsite'], true), 'Tersedia: Onsite');
+  assert.equal(formatWorkModeAvailability(['hybrid'], true), 'Tersedia: Fleksibel');
 
   assert.equal(calculateTimezoneOverlapHours('UTC+7', 'UTC+8'), 7);
   assert.equal(calculateTimezoneOverlapHours('UTC+7', 'UTC-5'), 0);

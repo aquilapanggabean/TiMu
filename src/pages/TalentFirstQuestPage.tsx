@@ -3,19 +3,22 @@ import { useNavigate } from 'react-router-dom';
 import { Award, CheckCircle2, ChevronDown, ChevronUp, Eye, Sparkles } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { BlindTalentCard } from '../components/BlindTalentCard';
+import { CareerFieldCombobox } from '../components/CareerFieldCombobox';
 import { Modal } from '../components/Modal';
 import { LoadingSkeleton, ErrorState } from '../components/StateBlocks';
 import { SkillTagInput } from '../components/SkillTagInput';
 import {
   calculateFirstQuestExp,
-  CAREER_FIELD_OPTIONS,
   COLLABORATION_INTEREST_OPTIONS,
   evaluateFirstQuestSteps,
   FIRST_QUEST_STEP_EXP,
-  UMKM_PRESET_SKILLS,
+  getCareerGroupForField,
+  getSkillRecommendationsForField,
   validateTopSkills,
 } from '../lib/domain';
 import type { BlindTalentCardData, FirstQuestDraft, WorkMode } from '../types/timu';
+
+const MAX_INTEREST_SELECTIONS = 3;
 
 export const TalentFirstQuestPage: React.FC = () => {
   const {
@@ -29,11 +32,15 @@ export const TalentFirstQuestPage: React.FC = () => {
   } = useWorkspace();
   const navigate = useNavigate();
 
-  const initialCareerField =
-    talentProfile?.careerField &&
-    (CAREER_FIELD_OPTIONS as readonly string[]).includes(talentProfile.careerField)
-      ? talentProfile.careerField
-      : CAREER_FIELD_OPTIONS[1];
+  // Safely sanitize existing interests against the 7 streamlined UMKM chips (preserving up to 3)
+  const initialInterests = useMemo(() => {
+    const existing = talentProfile?.interests || [];
+    const matched = existing.filter((i) =>
+      (COLLABORATION_INTEREST_OPTIONS as readonly string[]).includes(i)
+    );
+    if (matched.length > 0) return matched.slice(0, MAX_INTEREST_SELECTIONS);
+    return [COLLABORATION_INTEREST_OPTIONS[0], COLLABORATION_INTEREST_OPTIONS[2]];
+  }, [talentProfile?.interests]);
 
   const [draft, setDraft] = useState<FirstQuestDraft>(() => ({
     fullName: profile?.fullName || 'Aldi Pratama',
@@ -47,20 +54,19 @@ export const TalentFirstQuestPage: React.FC = () => {
     hasNoFormalExperience: talentProfile?.hasNoFormalExperience ?? false,
     experienceSummary:
       talentProfile?.experienceSummary ||
-      'Merancang katalog media sosial dan buku menu cetak untuk dua kedai kopi lokal di Bandung.',
+      'Merancang katalog media sosial dan buku menu cetak untuk 2 kedai kopi lokal di Bandung.',
     bootcampHistory: talentProfile?.bootcampHistory || 'Kelas Desain Produk UMKM (2025)',
-    interests: talentProfile?.interests?.length
-      ? talentProfile.interests
-      : ['UMKM Kuliner', 'Konten Harian'],
-    careerField: initialCareerField,
+    interests: initialInterests,
+    careerField: talentProfile?.careerField || 'Desain Grafis & Feed Medsos',
     topSkills: talentProfile?.topSkills?.length
-      ? talentProfile.topSkills.slice(0, 3)
-      : ['Desain Menu & Kemasan', 'Canva / Figma'],
+      ? talentProfile.topSkills.slice(0, 10)
+      : ['Desain Feed IG/Canva', 'Desain Kemasan & Menu'],
     portfolioUrl: talentProfile?.portfolioUrl || 'https://portfolio.example.com/tm-1024',
   }));
 
-  const [openStep, setOpenStep] = useState<number>(5);
+  const [openStep, setOpenStep] = useState<number>(4);
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
+  const [interestLimitHint, setInterestLimitHint] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [levelUpSuccess, setLevelUpSuccess] = useState(false);
@@ -69,6 +75,16 @@ export const TalentFirstQuestPage: React.FC = () => {
   const questExp = useMemo(() => calculateFirstQuestExp(stepDone), [stepDone]);
   const skillValidation = useMemo(() => validateTopSkills(draft.topSkills), [draft.topSkills]);
   const allStepsComplete = stepDone.every(Boolean);
+
+  const dynamicSkillPresets = useMemo(
+    () => getSkillRecommendationsForField(draft.careerField),
+    [draft.careerField]
+  );
+
+  const detectedCareerGroup = useMemo(
+    () => getCareerGroupForField(draft.careerField),
+    [draft.careerField]
+  );
 
   const livePreviewCard: BlindTalentCardData = useMemo(
     () => ({
@@ -83,7 +99,7 @@ export const TalentFirstQuestPage: React.FC = () => {
         hasNoFormalExperience: draft.hasNoFormalExperience,
         careerField: draft.careerField,
         interests: draft.interests,
-        topSkills: draft.topSkills.length ? draft.topSkills : ['Pilih 3 keahlian'],
+        topSkills: draft.topSkills.length ? draft.topSkills : ['Pilih min. 3 skill'],
         workModes: draft.workModes.length ? draft.workModes : ['remote'],
         bootcampHistory: draft.bootcampHistory,
         portfolioUrl: draft.portfolioUrl,
@@ -102,7 +118,6 @@ export const TalentFirstQuestPage: React.FC = () => {
         avatarPalette: '#4F6110',
       },
       isUnlocked: false,
-      timezoneOverlapHours: 8,
     }),
     [draft, questExp, talentProfile]
   );
@@ -117,20 +132,26 @@ export const TalentFirstQuestPage: React.FC = () => {
   };
 
   const toggleInterest = (item: string) => {
-    setDraft((prev) => ({
-      ...prev,
-      interests: prev.interests.includes(item)
-        ? prev.interests.filter((i) => i !== item)
-        : prev.interests.length < 6
-        ? [...prev.interests, item]
-        : prev.interests,
-    }));
+    setDraft((prev) => {
+      if (prev.interests.includes(item)) {
+        setInterestLimitHint(false);
+        return { ...prev, interests: prev.interests.filter((i) => i !== item) };
+      }
+      if (prev.interests.length >= MAX_INTEREST_SELECTIONS) {
+        setInterestLimitHint(true);
+        return prev;
+      }
+      setInterestLimitHint(false);
+      return { ...prev, interests: [...prev.interests, item] };
+    });
   };
 
   const handleSubmit = async () => {
     setSubmitError(null);
     if (!allStepsComplete) {
-      setSubmitError('Mohon lengkapi ke-6 langkah termasuk memilih tepat 3 Keahlian Utama.');
+      setSubmitError(
+        'Mohon lengkapi ke-5 langkah termasuk memilih bidang karier, minimal 3 skill, dan minimal 1 minat proyek.'
+      );
       return;
     }
     setSaving(true);
@@ -150,9 +171,12 @@ export const TalentFirstQuestPage: React.FC = () => {
     { idx: 0, title: '1. Identitas, WhatsApp Privat & Mode Kerja', exp: FIRST_QUEST_STEP_EXP[0] },
     { idx: 1, title: '2. Pendidikan & Status Saat Ini', exp: FIRST_QUEST_STEP_EXP[1] },
     { idx: 2, title: '3. Pengalaman & Pelatihan', exp: FIRST_QUEST_STEP_EXP[2] },
-    { idx: 3, title: '4. Minat Kolaborasi UMKM', exp: FIRST_QUEST_STEP_EXP[3] },
-    { idx: 4, title: '5. Bidang Karier Utama', exp: FIRST_QUEST_STEP_EXP[4] },
-    { idx: 5, title: `6. Keahlian Utama (Preset / Custom · ${draft.topSkills.length}/3)`, exp: FIRST_QUEST_STEP_EXP[5] },
+    { idx: 3, title: '4. Primary Career Field & Role', exp: FIRST_QUEST_STEP_EXP[3] },
+    {
+      idx: 4,
+      title: `5. Skills & Minat Proyek (${draft.topSkills.length} skill · ${draft.interests.length} minat)`,
+      exp: FIRST_QUEST_STEP_EXP[4],
+    },
   ];
 
   return (
@@ -161,7 +185,7 @@ export const TalentFirstQuestPage: React.FC = () => {
         <div>
           <h1 className="type-h1 text-ink">{dict.firstQuest.title}</h1>
           <p className="mt-1 text-sm text-muted">
-            Selesaikan 6 langkah untuk meraih +100 EXP (Rookie Lv 1) dan tampil di pencarian UMKM.
+            Selesaikan 5 langkah ringkas untuk meraih +100 EXP (Rookie Lv 1) dan tampil di pencarian UMKM.
           </p>
         </div>
 
@@ -185,7 +209,7 @@ export const TalentFirstQuestPage: React.FC = () => {
             <div>
               <h2 className="text-base font-bold">Rookie Lv 1 Terbuka (100 EXP)</h2>
               <p className="text-sm opacity-90">
-                Kartu Talenta Blind Anda sudah aktif dengan bidang dan keahlian terbaru.
+                Kartu Talenta Blind Anda sudah aktif dengan peran, keahlian, dan minat proyek terbaru.
               </p>
             </div>
           </div>
@@ -207,9 +231,9 @@ export const TalentFirstQuestPage: React.FC = () => {
             <div className="flex items-center justify-between gap-3 text-sm">
               <span className="inline-flex items-center gap-1.5 font-bold text-white">
                 <Sparkles className="h-4 w-4 text-gold" aria-hidden="true" />
-                Progres First Quest
+                Progres First Quest (5 Langkah)
               </span>
-              <span className="font-bold text-white tabular-nums">
+              <span data-testid="first-quest-exp-counter" className="font-bold text-white tabular-nums">
                 {questExp} / 100 EXP {questExp >= 100 ? '· Rookie Lv 1' : '· Starter Lv 0'}
               </span>
             </div>
@@ -221,24 +245,28 @@ export const TalentFirstQuestPage: React.FC = () => {
             </div>
           </div>
 
-          {/* 6-Step Accordion */}
-          <div className="space-y-3">
+          {/* 5-Step Minimalist Green-Accented Accordion */}
+          <div className="space-y-3" data-testid="first-quest-accordion">
             {stepsMeta.map((step) => {
               const isOpen = openStep === step.idx;
               const isDone = stepDone[step.idx];
               return (
                 <section
                   key={step.idx}
-                  className="rounded-2xl border border-line bg-surface overflow-hidden"
+                  data-testid={`first-quest-step-${step.idx + 1}`}
+                  className={`rounded-2xl border bg-surface transition-colors ${
+                    isDone ? 'border-brand/35' : 'border-line'
+                  } ${isOpen ? 'overflow-visible' : 'overflow-hidden'}`}
                 >
                   <button
                     type="button"
                     aria-expanded={isOpen}
                     onClick={() => setOpenStep(isOpen ? -1 : step.idx)}
-                    className="flex w-full min-h-[56px] items-center justify-between gap-3 px-5 py-3.5 text-left hover:bg-subtle/60 transition-colors"
+                    className="flex w-full min-h-[56px] items-center justify-between gap-3 px-5 py-3.5 text-left hover:bg-subtle/60 transition-colors rounded-2xl"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <CheckCircle2
+                        data-completed={isDone ? 'true' : 'false'}
                         className={`h-5 w-5 shrink-0 ${
                           isDone ? 'text-status-success-text' : 'text-muted opacity-50'
                         }`}
@@ -247,7 +275,11 @@ export const TalentFirstQuestPage: React.FC = () => {
                       <span className="text-sm font-bold text-ink truncate">{step.title}</span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-xs font-bold text-muted tabular-nums">
+                      <span
+                        className={`text-xs font-bold tabular-nums ${
+                          isDone ? 'text-status-success-text' : 'text-muted'
+                        }`}
+                      >
                         +{step.exp} EXP
                       </span>
                       {isOpen ? (
@@ -442,72 +474,90 @@ export const TalentFirstQuestPage: React.FC = () => {
                       )}
 
                       {step.idx === 3 && (
-                        <div className="space-y-2.5">
-                          <p className="text-xs text-muted">
-                            Pilih minimal 1 minat kolaborasi UMKM yang paling sesuai (maks. 6).
-                          </p>
-                          <div className="flex flex-wrap gap-2">
-                            {COLLABORATION_INTEREST_OPTIONS.map((item) => {
-                              const active = draft.interests.includes(item);
-                              return (
-                                <button
-                                  key={item}
-                                  type="button"
-                                  aria-pressed={active}
-                                  onClick={() => toggleInterest(item)}
-                                  className={`min-h-[40px] rounded-xl px-3.5 text-xs font-bold border transition-colors ${
-                                    active
-                                      ? 'border-brand bg-brand text-brand-fg'
-                                      : 'border-line bg-canvas text-ink hover:bg-subtle'
-                                  }`}
-                                >
-                                  {item}
-                                </button>
-                              );
-                            })}
-                          </div>
+                        <div className="space-y-3">
+                          <CareerFieldCombobox
+                            id="fq-career-field"
+                            value={draft.careerField}
+                            onChange={(nextField) => setDraft((prev) => ({ ...prev, careerField: nextField }))}
+                            label="Bidang Karier & Peran Utama (6 Kelompok + Input Bebas)"
+                          />
                         </div>
                       )}
 
                       {step.idx === 4 && (
-                        <div>
-                          <label htmlFor="fq-field" className="block text-sm font-medium text-ink mb-1.5">
-                            Bidang Karier Utama (7 Kategori UMKM)
-                          </label>
-                          <select
-                            id="fq-field"
-                            value={draft.careerField}
-                            onChange={(e) => setDraft({ ...draft, careerField: e.target.value })}
-                            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
-                          >
-                            {CAREER_FIELD_OPTIONS.map((field) => (
-                              <option key={field} value={field}>
-                                {field}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
+                        <div className="space-y-6">
+                          {/* Sub-section A: Top Skills (Min 3, can add more) */}
+                          <div className="space-y-3">
+                            <p
+                              className={`text-xs font-semibold ${
+                                skillValidation.valid ? 'text-status-success-text' : 'text-muted'
+                              }`}
+                            >
+                              Pilih minimal 3 skill utama (boleh tambah lebih hingga 10) yang relevan dengan peran Anda.
+                            </p>
+                            <SkillTagInput
+                              selectedSkills={draft.topSkills}
+                              onChange={(nextSkills) =>
+                                setDraft((prev) => ({ ...prev, topSkills: nextSkills.slice(0, 10) }))
+                              }
+                              minSkills={3}
+                              maxSkills={10}
+                              presets={dynamicSkillPresets}
+                              label="A. Top Skills (Minimal 3 skill)"
+                              recommendationLabel={
+                                detectedCareerGroup
+                                  ? `Rekomendasi skill untuk bidang ${detectedCareerGroup} (klik untuk menambah):`
+                                  : 'Rekomendasi skill populer UMKM (klik untuk menambah):'
+                              }
+                            />
+                          </div>
 
-                      {step.idx === 5 && (
-                        <div className="space-y-3">
-                          <p
-                            className={`text-xs font-semibold ${
-                              skillValidation.valid ? 'text-status-success-text' : 'text-muted'
-                            }`}
-                          >
-                            Pilih atau ketik sendiri tepat 3 keahlian utama yang ingin ditampilkan di Kartu Blind Anda.
-                          </p>
-                          <SkillTagInput
-                            selectedSkills={draft.topSkills}
-                            onChange={(nextSkills) =>
-                              setDraft((prev) => ({ ...prev, topSkills: nextSkills.slice(0, 3) }))
-                            }
-                            maxSkills={3}
-                            exactCount={3}
-                            presets={UMKM_PRESET_SKILLS}
-                            label="Keahlian Utama"
-                          />
+                          {/* Sub-section B: Minat Kolaborasi / Jenis Proyek (1-3 chips) */}
+                          <div className="border-t border-line pt-4 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-sm font-bold text-ink">
+                                B. Minat Kolaborasi / Jenis Proyek
+                              </span>
+                              <span
+                                data-testid="interest-count-badge"
+                                className={`rounded-lg px-2.5 py-0.5 text-xs font-bold tabular-nums ${
+                                  draft.interests.length >= 1
+                                    ? 'bg-status-success-bg text-status-success-text'
+                                    : 'bg-subtle text-muted'
+                                }`}
+                              >
+                                {draft.interests.length}/{MAX_INTEREST_SELECTIONS} dipilih (min. 1)
+                              </span>
+                            </div>
+                            <p className="text-xs text-muted">
+                              Pilih 1 hingga 3 jenis proyek UMKM yang paling ingin Anda kerjakan.
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              {COLLABORATION_INTEREST_OPTIONS.map((item) => {
+                                const active = draft.interests.includes(item);
+                                return (
+                                  <button
+                                    key={item}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() => toggleInterest(item)}
+                                    className={`min-h-[40px] rounded-xl px-3.5 text-xs font-bold border transition-colors ${
+                                      active
+                                        ? 'border-brand bg-brand text-brand-fg'
+                                        : 'border-line bg-canvas text-ink hover:bg-subtle'
+                                    }`}
+                                  >
+                                    {item}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            {interestLimitHint && (
+                              <p className="text-xs font-semibold text-status-error-text">
+                                Maksimal {MAX_INTEREST_SELECTIONS} minat proyek dapat dipilih. Hapus salah satu untuk mengganti.
+                              </p>
+                            )}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -529,6 +579,7 @@ export const TalentFirstQuestPage: React.FC = () => {
           <div className="pt-2">
             <button
               type="button"
+              data-testid="submit-first-quest-btn"
               disabled={!allStepsComplete || saving}
               onClick={() => void handleSubmit()}
               className="w-full min-h-[48px] rounded-xl bg-gold px-6 py-3 text-sm font-extrabold text-gold-fg hover:bg-gold-hover transition-colors"
