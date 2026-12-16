@@ -174,7 +174,10 @@ mod tests {
     #[test]
     fn test_parse_effective_ttl_respects_age_and_clamps() {
         let mut headers = HeaderMap::new();
-        headers.insert(CACHE_CONTROL, HeaderValue::from_static("public, max-age=18000"));
+        headers.insert(
+            CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=18000"),
+        );
         headers.insert(AGE, HeaderValue::from_static("6000"));
         assert_eq!(parse_effective_ttl(&headers), Duration::from_secs(12_000));
 

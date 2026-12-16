@@ -71,9 +71,12 @@ pub fn spawn_scheduler(
                     .audit_worm_s3_bucket
                     .as_deref()
                     .and_then(|b| s3.client().map(|c| (c, b)));
-                if let Err(err) =
-                    verify_and_export_audit_worm(&pool, worm_target, config.audit_worm_retention_days)
-                        .await
+                if let Err(err) = verify_and_export_audit_worm(
+                    &pool,
+                    worm_target,
+                    config.audit_worm_retention_days,
+                )
+                .await
                 {
                     tracing::error!(error = %err, "CRITICAL AUDIT CHECK ERROR");
                 }
@@ -226,13 +229,12 @@ pub async fn reconcile_stale_pending_payments(
         .await;
 
         let mut tx = begin_financial_tx(pool).await.map_err(|e| e.to_string())?;
-        let current_status: Option<String> = sqlx::query_scalar(
-            "SELECT status FROM payment_intents WHERE id = $1 FOR UPDATE",
-        )
-        .bind(&item.id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|e| e.to_string())?;
+        let current_status: Option<String> =
+            sqlx::query_scalar("SELECT status FROM payment_intents WHERE id = $1 FOR UPDATE")
+                .bind(&item.id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|e| e.to_string())?;
 
         if current_status.as_deref() != Some("pending") {
             tx.commit().await.map_err(|e| e.to_string())?;
@@ -330,13 +332,12 @@ async fn handle_auto_release(
     contract_id: &str,
 ) -> Result<(), String> {
     let mut tx = begin_financial_tx(pool).await.map_err(|e| e.to_string())?;
-    let status: Option<String> = sqlx::query_scalar(
-        "SELECT escrow_status FROM escrow_contracts WHERE id = $1 FOR UPDATE",
-    )
-    .bind(contract_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(|e| e.to_string())?;
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT escrow_status FROM escrow_contracts WHERE id = $1 FOR UPDATE")
+            .bind(contract_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
 
     if status.as_deref() != Some("deliverable_submitted") {
         tx.commit().await.map_err(|e| e.to_string())?;
@@ -473,13 +474,12 @@ async fn handle_auto_refund_project(pool: &PgPool, opp_id: &str) -> Result<(), S
         return Ok(());
     }
 
-    let app_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM applications WHERE opportunity_id = $1",
-    )
-    .bind(&opp.id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|e| e.to_string())?;
+    let app_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM applications WHERE opportunity_id = $1")
+            .bind(&opp.id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
 
     if app_count > 0 {
         tx.commit().await.map_err(|e| e.to_string())?;

@@ -88,39 +88,97 @@ pub fn get_career_group_for_field(field: &str) -> &'static str {
         }
     }
 
-    if ["barista", "waitstaff", "chef", "baker", "kitchen", "event", "usher", "f&b", "kafe", "kopi", "hotel", "resepsionis"]
-        .iter()
-        .any(|kw| normalized.contains(kw))
+    if [
+        "barista",
+        "waitstaff",
+        "chef",
+        "baker",
+        "kitchen",
+        "event",
+        "usher",
+        "f&b",
+        "kafe",
+        "kopi",
+        "hotel",
+        "resepsionis",
+    ]
+    .iter()
+    .any(|kw| normalized.contains(kw))
     {
         return "Hospitality, F&B & Event";
     }
-    if ["dev", "web", "mobile", "ui/ux", "ux", "frontend", "backend", "fullstack", "it ", "software", "data", "wordpress", "programmer"]
-        .iter()
-        .any(|kw| normalized.contains(kw))
+    if [
+        "dev",
+        "web",
+        "mobile",
+        "ui/ux",
+        "ux",
+        "frontend",
+        "backend",
+        "fullstack",
+        "it ",
+        "software",
+        "data",
+        "wordpress",
+        "programmer",
+    ]
+    .iter()
+    .any(|kw| normalized.contains(kw))
     {
         return "IT, Web & Digital";
     }
-    if ["desain", "design", "grafis", "ilustra", "video", "foto", "motion", "logo", "brand", "kreatif", "editor"]
-        .iter()
-        .any(|kw| normalized.contains(kw))
+    if [
+        "desain", "design", "grafis", "ilustra", "video", "foto", "motion", "logo", "brand",
+        "kreatif", "editor",
+    ]
+    .iter()
+    .any(|kw| normalized.contains(kw))
     {
         return "Art, Desain & Kreatif";
     }
-    if ["market", "sosial", "medsos", "konten", "content", "copywrit", "ads", "iklan", "shopee", "tokopedia", "kol", "live host", "tiktok", "ig"]
-        .iter()
-        .any(|kw| normalized.contains(kw))
+    if [
+        "market",
+        "sosial",
+        "medsos",
+        "konten",
+        "content",
+        "copywrit",
+        "ads",
+        "iklan",
+        "shopee",
+        "tokopedia",
+        "kol",
+        "live host",
+        "tiktok",
+        "ig",
+    ]
+    .iter()
+    .any(|kw| normalized.contains(kw))
     {
         return "Marketing & Media Sosial";
     }
-    if ["admin", "akuntansi", "pembukuan", "keuangan", "kasir", "sales", "bisnis", "virtual assistant", "operasional", "finance"]
-        .iter()
-        .any(|kw| normalized.contains(kw))
+    if [
+        "admin",
+        "akuntansi",
+        "pembukuan",
+        "keuangan",
+        "kasir",
+        "sales",
+        "bisnis",
+        "virtual assistant",
+        "operasional",
+        "finance",
+    ]
+    .iter()
+    .any(|kw| normalized.contains(kw))
     {
         return "Bisnis, Administrasi & Keuangan";
     }
-    if ["tutor", "les", "ajar", "guru", "terjemah", "translat", "voice", "kurir", "logistik", "mc"]
-        .iter()
-        .any(|kw| normalized.contains(kw))
+    if [
+        "tutor", "les", "ajar", "guru", "terjemah", "translat", "voice", "kurir", "logistik", "mc",
+    ]
+    .iter()
+    .any(|kw| normalized.contains(kw))
     {
         return "Pendidikan & Jasa Umum";
     }
@@ -160,7 +218,9 @@ pub fn calculate_talent_weighted_score(
             .iter()
             .filter(|sk| {
                 let low = sk.to_lowercase();
-                targets.iter().any(|tg| low.contains(tg) || tg.contains(&low))
+                targets
+                    .iter()
+                    .any(|tg| low.contains(tg) || tg.contains(&low))
             })
             .count() as i32;
         score += (matched * 6).min(16);
@@ -193,7 +253,11 @@ pub fn rank_talents_with_rookie_rotation(
         return cards
             .into_iter()
             .map(|mut c| {
-                c.match_score = Some(calculate_talent_weighted_score(&c, preferred_field, target_skills));
+                c.match_score = Some(calculate_talent_weighted_score(
+                    &c,
+                    preferred_field,
+                    target_skills,
+                ));
                 c.is_rookie_spotlight =
                     Some(c.talent.tier_level <= 1 || c.talent.completed_gigs_count <= 1);
                 c
@@ -308,7 +372,11 @@ mod tests {
                 has_no_formal_experience: false,
                 career_field: field.to_string(),
                 interests: vec!["UMKM".to_string()],
-                top_skills: vec!["Canva".to_string(), "Copywriting".to_string(), "Figma".to_string()],
+                top_skills: vec![
+                    "Canva".to_string(),
+                    "Copywriting".to_string(),
+                    "Figma".to_string(),
+                ],
                 work_modes: vec!["remote".to_string()],
                 bootcamp_history: String::new(),
                 portfolio_url: String::new(),

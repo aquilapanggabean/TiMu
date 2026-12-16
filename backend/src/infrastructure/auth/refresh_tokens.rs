@@ -127,13 +127,12 @@ pub async fn rotate_refresh_token_tx(
         ));
     }
 
-    let token_version: i32 = sqlx::query_scalar(
-        "SELECT token_version FROM users WHERE id = $1 AND erased_at IS NULL",
-    )
-    .bind(&row.user_id)
-    .fetch_optional(&mut **tx)
-    .await?
-    .ok_or_else(|| AppError::unauthorized("Akun tidak aktif."))?;
+    let token_version: i32 =
+        sqlx::query_scalar("SELECT token_version FROM users WHERE id = $1 AND erased_at IS NULL")
+            .bind(&row.user_id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or_else(|| AppError::unauthorized("Akun tidak aktif."))?;
 
     let (new_raw, new_hash) = generate_opaque_refresh_token();
     let new_id = Uuid::new_v4();
@@ -175,11 +174,12 @@ pub async fn revoke_single_token_family_tx(
     reason: &str,
 ) -> Result<(), AppError> {
     let token_hash = hash_refresh_token(raw_cookie_token);
-    let found: Option<(Uuid, String)> =
-        sqlx::query_as("SELECT family_id, user_id FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE")
-            .bind(&token_hash)
-            .fetch_optional(&mut **tx)
-            .await?;
+    let found: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT family_id, user_id FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE",
+    )
+    .bind(&token_hash)
+    .fetch_optional(&mut **tx)
+    .await?;
     if let Some((family_id, owner_id)) = found {
         if let Some(uid) = expected_user_id {
             if uid != owner_id {
@@ -233,10 +233,12 @@ pub async fn revoke_all_user_sessions_tx(
     user_id: &str,
     reason: &str,
 ) -> Result<(), AppError> {
-    sqlx::query("UPDATE users SET token_version = token_version + 1, updated_at = NOW() WHERE id = $1")
-        .bind(user_id)
-        .execute(&mut **tx)
-        .await?;
+    sqlx::query(
+        "UPDATE users SET token_version = token_version + 1, updated_at = NOW() WHERE id = $1",
+    )
+    .bind(user_id)
+    .execute(&mut **tx)
+    .await?;
     sqlx::query(
         "UPDATE refresh_tokens SET revoked_at = NOW(), revoked_reason = $1 WHERE user_id = $2 AND revoked_at IS NULL",
     )

@@ -181,7 +181,10 @@ mod tests {
     fn test_escrow_breakdown_invariant_across_currencies() {
         for gross in [1_i64, 10, 99, 250_000, 300_000, 388_889, 1_500_000, 4550] {
             let b = calculate_escrow_breakdown(gross).expect("valid gross");
-            assert_eq!(b.platform_fee_minor + b.net_talent_minor, b.gross_amount_minor);
+            assert_eq!(
+                b.platform_fee_minor + b.net_talent_minor,
+                b.gross_amount_minor
+            );
             assert!(b.platform_fee_minor >= 0);
             assert!(b.net_talent_minor > 0 || gross < 10);
         }

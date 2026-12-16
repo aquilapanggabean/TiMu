@@ -26,11 +26,7 @@ impl IpRateLimiter {
         )
     }
 
-    pub fn with_store(
-        max_requests: u32,
-        window_secs: u64,
-        store: Arc<dyn RateLimitStore>,
-    ) -> Self {
+    pub fn with_store(max_requests: u32, window_secs: u64, store: Arc<dyn RateLimitStore>) -> Self {
         Self {
             max_requests,
             window_secs,

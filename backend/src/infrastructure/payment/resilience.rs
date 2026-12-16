@@ -60,7 +60,10 @@ impl MidtransCircuitBreaker {
             guard.0 = CircuitState::Open {
                 opened_at: Instant::now(),
             };
-            tracing::error!(failures = guard.1, "Midtrans circuit breaker tripped to OPEN");
+            tracing::error!(
+                failures = guard.1,
+                "Midtrans circuit breaker tripped to OPEN"
+            );
         }
     }
 }

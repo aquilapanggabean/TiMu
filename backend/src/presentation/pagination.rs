@@ -45,8 +45,7 @@ pub fn decode_cursor<T: for<'de> Deserialize<'de>>(raw: &str) -> Result<T, AppEr
     let bytes = URL_SAFE_NO_PAD
         .decode(raw.trim())
         .map_err(|_| AppError::bad_request("Parameter cursor tidak valid."))?;
-    serde_json::from_slice(&bytes)
-        .map_err(|_| AppError::bad_request("Format cursor tidak valid."))
+    serde_json::from_slice(&bytes).map_err(|_| AppError::bad_request("Format cursor tidak valid."))
 }
 
 #[cfg(test)]

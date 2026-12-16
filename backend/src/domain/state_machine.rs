@@ -125,9 +125,7 @@ pub fn should_escalate_revision_to_dispute(revision_count: i32) -> bool {
 pub fn can_file_dispute(status: EscrowStatus) -> bool {
     matches!(
         status,
-        EscrowStatus::Funded
-            | EscrowStatus::DeliverableSubmitted
-            | EscrowStatus::RevisionRequested
+        EscrowStatus::Funded | EscrowStatus::DeliverableSubmitted | EscrowStatus::RevisionRequested
     )
 }
 
@@ -155,14 +153,20 @@ mod tests {
     fn test_escrow_state_machine_guards() {
         assert!(!can_talent_submit_deliverable(EscrowStatus::PendingFunding));
         assert!(can_talent_submit_deliverable(EscrowStatus::Funded));
-        assert!(can_talent_submit_deliverable(EscrowStatus::RevisionRequested));
+        assert!(can_talent_submit_deliverable(
+            EscrowStatus::RevisionRequested
+        ));
         assert!(!can_talent_submit_deliverable(EscrowStatus::Released));
 
-        assert!(can_employer_approve_release(EscrowStatus::DeliverableSubmitted));
+        assert!(can_employer_approve_release(
+            EscrowStatus::DeliverableSubmitted
+        ));
         assert!(!can_employer_approve_release(EscrowStatus::Disputed));
         assert!(!can_employer_approve_release(EscrowStatus::Released));
 
-        assert!(can_employer_request_revision(EscrowStatus::DeliverableSubmitted));
+        assert!(can_employer_request_revision(
+            EscrowStatus::DeliverableSubmitted
+        ));
         assert!(!should_escalate_revision_to_dispute(0));
         assert!(!should_escalate_revision_to_dispute(1));
         assert!(should_escalate_revision_to_dispute(2));
@@ -178,8 +182,14 @@ mod tests {
             OpportunityStatus::PendingPayment,
             0
         ));
-        assert!(can_cancel_opportunity_with_refund(OpportunityStatus::Open, 0));
-        assert!(!can_cancel_opportunity_with_refund(OpportunityStatus::Open, 1));
+        assert!(can_cancel_opportunity_with_refund(
+            OpportunityStatus::Open,
+            0
+        ));
+        assert!(!can_cancel_opportunity_with_refund(
+            OpportunityStatus::Open,
+            1
+        ));
         assert!(!can_cancel_opportunity_with_refund(
             OpportunityStatus::Active,
             0

@@ -35,9 +35,7 @@ struct IdempotencyRow {
 }
 
 fn is_valid_idempotency_key(key: &str) -> bool {
-    !key.is_empty()
-        && key.len() <= 128
-        && key.bytes().all(|b| (0x21..=0x7e).contains(&b))
+    !key.is_empty() && key.len() <= 128 && key.bytes().all(|b| (0x21..=0x7e).contains(&b))
 }
 
 pub fn compute_request_hash(method: &str, path: &str, body: &[u8]) -> String {
@@ -57,9 +55,9 @@ fn resolve_actor_id(req: &Request, state: &AppState) -> Result<String, AppError>
         .and_then(|v| v.to_str().ok())
     {
         if let Some(token) = auth_header.strip_prefix("Bearer ").map(str::trim) {
-            return state
-                .decode_jwt_user_id(token)
-                .ok_or_else(|| AppError::unauthorized("Token autentikasi tidak valid atau kedaluwarsa."));
+            return state.decode_jwt_user_id(token).ok_or_else(|| {
+                AppError::unauthorized("Token autentikasi tidak valid atau kedaluwarsa.")
+            });
         }
     }
     if state.config.allow_demo_session {
@@ -90,7 +88,9 @@ pub async fn complete_idempotency_tx(
     let Some(s) = scope else {
         return Ok(());
     };
-    let serialized_len = serde_json::to_vec(response_body).map(|v| v.len()).unwrap_or(usize::MAX);
+    let serialized_len = serde_json::to_vec(response_body)
+        .map(|v| v.len())
+        .unwrap_or(usize::MAX);
     if serialized_len <= MAX_IDEMPOTENCY_RESPONSE_BODY {
         sqlx::query(
             r#"
@@ -382,7 +382,9 @@ mod tests {
 
     #[test]
     fn test_idempotency_key_and_hash_validation() {
-        assert!(is_valid_idempotency_key("550e8400-e29b-41d4-a716-446655440000"));
+        assert!(is_valid_idempotency_key(
+            "550e8400-e29b-41d4-a716-446655440000"
+        ));
         assert!(!is_valid_idempotency_key(""));
         assert!(!is_valid_idempotency_key("has space"));
 

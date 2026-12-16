@@ -132,14 +132,9 @@ pub async fn get_blind_talents(
             .unwrap_or_else(|| "UTC+7".to_string());
 
     let limit = q.effective_limit(50, 50);
-    let (talents, next_cursor, has_more) = fetch_blind_talents_paginated(
-        &state.db,
-        &user_row,
-        &emp_tz,
-        q.cursor.as_deref(),
-        limit,
-    )
-    .await?;
+    let (talents, next_cursor, has_more) =
+        fetch_blind_talents_paginated(&state.db, &user_row, &emp_tz, q.cursor.as_deref(), limit)
+            .await?;
     Ok(Json(BlindTalentsResponse {
         talents,
         next_cursor,
@@ -183,7 +178,9 @@ pub async fn update_preferences(
 ) -> Result<Json<PreferencesResponse>, AppError> {
     if let Some(ref m) = req.active_mode {
         if m != "talent" && m != "employer" {
-            return Err(AppError::bad_request("activeMode harus 'talent' atau 'employer'."));
+            return Err(AppError::bad_request(
+                "activeMode harus 'talent' atau 'employer'.",
+            ));
         }
     }
     if let Some(ref loc) = req.preferred_locale {
@@ -289,7 +286,9 @@ pub async fn activate_role(
     Json(req): Json<ActivateRoleRequest>,
 ) -> Result<Json<ActivateRoleResponse>, AppError> {
     if req.role != "talent" && req.role != "employer" {
-        return Err(AppError::bad_request("Role harus 'talent' atau 'employer'."));
+        return Err(AppError::bad_request(
+            "Role harus 'talent' atau 'employer'.",
+        ));
     }
 
     let mut tx = state.db.begin().await?;
@@ -350,7 +349,12 @@ pub async fn activate_role(
         .bind(biz_name)
         .bind(industry)
         .bind(req.city.as_deref().map(str::trim).filter(|s| !s.is_empty()))
-        .bind(req.timezone.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+        .bind(
+            req.timezone
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty()),
+        )
         .bind(starter)
         .bind(&auth.user_id)
         .fetch_one(&mut *tx)
@@ -389,7 +393,10 @@ pub async fn activate_role(
 
         return Ok(Json(ActivateRoleResponse {
             ok: true,
-            profile: crate::infrastructure::db::repositories::user_row_to_dto(&user_row, &state.pii_cipher)?,
+            profile: crate::infrastructure::db::repositories::user_row_to_dto(
+                &user_row,
+                &state.pii_cipher,
+            )?,
             employer_profile: Some(employer_row_to_dto(&emp_row)),
             talent_profile: None,
             token_ledger: Some(ledger_rows),
@@ -412,8 +419,18 @@ pub async fn activate_role(
                   preferred_locale, theme_preference, created_at
         "#,
     )
-    .bind(req.full_name.as_deref().map(str::trim).filter(|s| s.chars().count() >= 2))
-    .bind(req.city.as_deref().map(str::trim).filter(|s| s.chars().count() >= 2))
+    .bind(
+        req.full_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| s.chars().count() >= 2),
+    )
+    .bind(
+        req.city
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| s.chars().count() >= 2),
+    )
     .bind(&auth.user_id)
     .fetch_one(&mut *tx)
     .await?;
@@ -431,15 +448,26 @@ pub async fn activate_role(
                   is_verified, is_premium, completed_gigs_count, avatar_palette, last_active_at
         "#,
     )
-    .bind(req.category.as_deref().map(str::trim).filter(|s| !s.is_empty()))
-    .bind(req.career_field.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(
+        req.category
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+    )
+    .bind(
+        req.career_field
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+    )
     .bind(&auth.user_id)
     .fetch_one(&mut *tx)
     .await?;
 
     tx.commit().await?;
 
-    let profile = crate::infrastructure::db::repositories::user_row_to_dto(&user_row, &state.pii_cipher)?;
+    let profile =
+        crate::infrastructure::db::repositories::user_row_to_dto(&user_row, &state.pii_cipher)?;
     let talent_profile = talent_row_to_dto(&user_row, &talent_row);
 
     Ok(Json(ActivateRoleResponse {

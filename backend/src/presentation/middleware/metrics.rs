@@ -4,11 +4,7 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use std::{
-    collections::HashMap,
-    sync::Arc,
-    time::Instant,
-};
+use std::{collections::HashMap, sync::Arc, time::Instant};
 use tokio::sync::RwLock;
 
 use crate::presentation::state::AppState;
@@ -47,7 +43,9 @@ impl RedMetrics {
 
         {
             let mut reqs = self.requests.write().await;
-            if reqs.len() < MAX_TRACKED_ROUTE_SERIES || reqs.contains_key(&(method.clone(), route.clone(), status_class)) {
+            if reqs.len() < MAX_TRACKED_ROUTE_SERIES
+                || reqs.contains_key(&(method.clone(), route.clone(), status_class))
+            {
                 *reqs
                     .entry((method.clone(), route.clone(), status_class))
                     .or_insert(0) += 1;
@@ -56,7 +54,9 @@ impl RedMetrics {
 
         {
             let mut durs = self.durations.write().await;
-            if durs.len() < MAX_TRACKED_ROUTE_SERIES || durs.contains_key(&(method.clone(), route.clone())) {
+            if durs.len() < MAX_TRACKED_ROUTE_SERIES
+                || durs.contains_key(&(method.clone(), route.clone()))
+            {
                 let hist = durs.entry((method, route)).or_default();
                 hist.sum += elapsed_secs;
                 hist.total += 1;
@@ -136,10 +136,16 @@ pub async fn metrics_handler(State(state): State<AppState>) -> impl IntoResponse
     let total_conns = state.db.size() as usize;
     let idle_conns = state.db.num_idle();
     let active_conns = total_conns.saturating_sub(idle_conns);
-    out.push_str("# HELP timu_db_pool_connections Current SQLx PostgreSQL pool connections by state.\n");
+    out.push_str(
+        "# HELP timu_db_pool_connections Current SQLx PostgreSQL pool connections by state.\n",
+    );
     out.push_str("# TYPE timu_db_pool_connections gauge\n");
-    out.push_str(&format!("timu_db_pool_connections{{state=\"active\"}} {active_conns}\n"));
-    out.push_str(&format!("timu_db_pool_connections{{state=\"idle\"}} {idle_conns}\n"));
+    out.push_str(&format!(
+        "timu_db_pool_connections{{state=\"active\"}} {active_conns}\n"
+    ));
+    out.push_str(&format!(
+        "timu_db_pool_connections{{state=\"idle\"}} {idle_conns}\n"
+    ));
 
     let argon2_inflight = state.password_service.inflight_permits();
     out.push_str("# HELP timu_argon2_inflight_permits Current in-flight Argon2id operations.\n");

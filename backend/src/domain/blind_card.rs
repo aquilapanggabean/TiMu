@@ -1,6 +1,4 @@
-use crate::presentation::dto::{
-    BlindTalentCardData, TalentPublicProfile, TalentRevealedIdentity,
-};
+use crate::presentation::dto::{BlindTalentCardData, TalentPublicProfile, TalentRevealedIdentity};
 
 #[derive(Debug, Clone)]
 pub struct CandidateRecord {
@@ -90,14 +88,24 @@ mod tests {
             headline: "Desainer".to_string(),
         };
 
-        let locked = build_blind_talent_card(&rec, false, Some(1.2), Some(8.0), Some("conv_1".to_string()));
+        let locked = build_blind_talent_card(
+            &rec,
+            false,
+            Some(1.2),
+            Some(8.0),
+            Some("conv_1".to_string()),
+        );
         assert!(!locked.is_unlocked);
         assert!(locked.revealed_identity.is_none());
         assert!(locked.conversation_id.is_none());
 
-        let unlocked = build_blind_talent_card(&rec, true, Some(1.2), Some(8.0), Some("conv_1".to_string()));
+        let unlocked =
+            build_blind_talent_card(&rec, true, Some(1.2), Some(8.0), Some("conv_1".to_string()));
         assert!(unlocked.is_unlocked);
-        assert_eq!(unlocked.revealed_identity.unwrap().full_name, "Nadia Kusuma");
+        assert_eq!(
+            unlocked.revealed_identity.unwrap().full_name,
+            "Nadia Kusuma"
+        );
         assert_eq!(unlocked.conversation_id.as_deref(), Some("conv_1"));
     }
 }

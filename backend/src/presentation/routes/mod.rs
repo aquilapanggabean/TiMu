@@ -181,7 +181,10 @@ pub fn build_router(state: AppState) -> Router {
         .layer(TimeoutLayer::new(Duration::from_secs(15)));
 
     let public_cert_route = Router::new()
-        .route("/api/certificates/:code", get(certificates::verify_certificate))
+        .route(
+            "/api/certificates/:code",
+            get(certificates::verify_certificate),
+        )
         .layer(middleware::from_fn_with_state(
             auth_public_limiter,
             rate_limit_middleware,
@@ -215,10 +218,16 @@ pub fn build_router(state: AppState) -> Router {
             post(employer::confirm_opportunity_escrow),
         )
         .route("/api/contracts/fund", post(contracts::fund_contract))
-        .route("/api/contracts/:id/release", post(contracts::release_contract))
+        .route(
+            "/api/contracts/:id/release",
+            post(contracts::release_contract),
+        )
         .route("/api/wallet/withdraw", post(talent::withdraw_wallet))
         .route("/api/billing/tokens", post(billing::buy_tokens))
-        .route("/api/billing/subscription", post(billing::activate_subscription))
+        .route(
+            "/api/billing/subscription",
+            post(billing::activate_subscription),
+        )
         .layer(middleware::from_fn_with_state(
             state.clone(),
             idempotency_middleware,
@@ -230,7 +239,10 @@ pub fn build_router(state: AppState) -> Router {
         ));
 
     let compact_mutation_routes = Router::new()
-        .route("/api/workspace/preferences", post(workspace::update_preferences))
+        .route(
+            "/api/workspace/preferences",
+            post(workspace::update_preferences),
+        )
         .route(
             "/api/conversations/:id/contact-consent",
             post(chat::grant_contact_consent).delete(chat::revoke_contact_consent),
@@ -238,20 +250,47 @@ pub fn build_router(state: AppState) -> Router {
         .layer(RequestBodyLimitLayer::new(LIMIT_COMPACT_JSON));
 
     let rich_mutation_routes = Router::new()
-        .route("/api/workspace/activate-role", post(workspace::activate_role))
-        .route("/api/talent/first-quest", post(talent::complete_first_quest))
+        .route(
+            "/api/workspace/activate-role",
+            post(workspace::activate_role),
+        )
+        .route(
+            "/api/talent/first-quest",
+            post(talent::complete_first_quest),
+        )
         .route("/api/talent/profile", post(talent::update_talent_profile))
-        .route("/api/opportunities/:id/apply", post(talent::apply_to_opportunity))
-        .route("/api/employer/profile", post(employer::update_employer_profile))
-        .route("/api/employer/opportunities", post(employer::create_opportunity))
+        .route(
+            "/api/opportunities/:id/apply",
+            post(talent::apply_to_opportunity),
+        )
+        .route(
+            "/api/employer/profile",
+            post(employer::update_employer_profile),
+        )
+        .route(
+            "/api/employer/opportunities",
+            post(employer::create_opportunity),
+        )
         .route(
             "/api/employer/opportunities/:id/cancel-refund",
             post(employer::cancel_opportunity_refund),
         )
-        .route("/api/applications/:id/open-chat", post(employer::open_applicant_chat))
-        .route("/api/applications/:id/status", patch(employer::update_application_status))
-        .route("/api/contracts/:id/deliverable", post(contracts::submit_deliverable))
-        .route("/api/contracts/:id/revision", post(contracts::request_revision))
+        .route(
+            "/api/applications/:id/open-chat",
+            post(employer::open_applicant_chat),
+        )
+        .route(
+            "/api/applications/:id/status",
+            patch(employer::update_application_status),
+        )
+        .route(
+            "/api/contracts/:id/deliverable",
+            post(contracts::submit_deliverable),
+        )
+        .route(
+            "/api/contracts/:id/revision",
+            post(contracts::request_revision),
+        )
         .route("/api/contracts/:id/dispute", post(contracts::file_dispute))
         .route("/api/contracts/:id/review", post(contracts::create_review))
         .route("/api/conversations/:id/messages", post(chat::send_message))
@@ -260,16 +299,28 @@ pub fn build_router(state: AppState) -> Router {
     let mut read_routes = Router::new()
         .route("/api/health", get(health::health_check))
         .route("/api/workspace", get(workspace::get_workspace))
-        .route("/api/workspace/bootstrap", get(workspace::get_workspace_bootstrap))
+        .route(
+            "/api/workspace/bootstrap",
+            get(workspace::get_workspace_bootstrap),
+        )
         .route("/api/blind-talents", get(workspace::get_blind_talents))
-        .route("/api/opportunities", get(workspace::list_open_opportunities))
-        .route("/api/wallet/transactions", get(talent::list_wallet_transactions))
+        .route(
+            "/api/opportunities",
+            get(workspace::list_open_opportunities),
+        )
+        .route(
+            "/api/wallet/transactions",
+            get(talent::list_wallet_transactions),
+        )
         .route("/api/conversations/:id/messages", get(chat::list_messages))
         .route(
             "/api/conversations/:id/shared-contacts",
             get(chat::get_shared_contacts),
         )
-        .route("/api/payments/:orderId/status", get(billing::get_payment_status));
+        .route(
+            "/api/payments/:orderId/status",
+            get(billing::get_payment_status),
+        );
 
     if state.config.app_env != "production" {
         read_routes = read_routes.route("/api/openapi.json", get(openapi_json));
@@ -278,13 +329,25 @@ pub fn build_router(state: AppState) -> Router {
     let mut admin_routes = Router::new()
         .route("/api/admin/overview", get(admin::get_admin_overview))
         .route("/api/admin/disputes", get(admin::list_admin_disputes))
-        .route("/api/admin/disputes/:id/resolve", post(admin::resolve_dispute))
+        .route(
+            "/api/admin/disputes/:id/resolve",
+            post(admin::resolve_dispute),
+        )
         .route("/api/admin/withdrawals", get(admin::list_admin_withdrawals))
-        .route("/api/admin/withdrawals/:id/process", post(admin::process_withdrawal))
+        .route(
+            "/api/admin/withdrawals/:id/process",
+            post(admin::process_withdrawal),
+        )
         .route("/api/admin/users", get(admin::list_admin_users))
         .route("/api/admin/audit-logs", get(admin::list_admin_audit_logs))
-        .route("/api/admin/certificates", get(admin::list_admin_certificates))
-        .route("/api/admin/certificates/:id/revoke", post(admin::revoke_certificate));
+        .route(
+            "/api/admin/certificates",
+            get(admin::list_admin_certificates),
+        )
+        .route(
+            "/api/admin/certificates/:id/revoke",
+            post(admin::revoke_certificate),
+        );
 
     if state.config.app_env == "production" {
         admin_routes = admin_routes.route("/api/openapi.json", get(openapi_json_admin));

@@ -91,8 +91,8 @@ impl AppConfig {
             ],
         };
 
-        let database_url = env::var("DATABASE_URL")
-            .map_err(|_| "DATABASE_URL is required".to_string())?;
+        let database_url =
+            env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required".to_string())?;
         let database_url_unpooled = env::var("DATABASE_URL_UNPOOLED")
             .ok()
             .filter(|s| !s.trim().is_empty())
@@ -108,14 +108,14 @@ impl AppConfig {
             let parsed: HashMap<String, String> = serde_json::from_str(&json_keys)
                 .map_err(|e| format!("Invalid PII_ENCRYPTION_KEYS_JSON: {e}"))?;
             for (ver_str, key_b64) in parsed {
-                let ver: u16 = ver_str
-                    .trim()
-                    .parse()
-                    .map_err(|_| format!("Invalid key version '{ver_str}' in PII_ENCRYPTION_KEYS_JSON"))?;
+                let ver: u16 = ver_str.trim().parse().map_err(|_| {
+                    format!("Invalid key version '{ver_str}' in PII_ENCRYPTION_KEYS_JSON")
+                })?;
                 if ver == 0 {
                     return Err("PII key version 0 is invalid".to_string());
                 }
-                let decoded = decode_32b_key(&key_b64, &format!("PII_ENCRYPTION_KEYS_JSON[{ver}]"))?;
+                let decoded =
+                    decode_32b_key(&key_b64, &format!("PII_ENCRYPTION_KEYS_JSON[{ver}]"))?;
                 pii_keyring.insert(ver, decoded);
             }
         }
@@ -352,12 +352,18 @@ impl AppConfig {
 }
 
 fn non_empty_env(name: &str) -> Option<String> {
-    env::var(name).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    env::var(name)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 fn parse_bool_env(name: &str, default: bool) -> bool {
     match env::var(name) {
-        Ok(v) => matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"),
+        Ok(v) => matches!(
+            v.trim().to_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
         Err(_) => default,
     }
 }

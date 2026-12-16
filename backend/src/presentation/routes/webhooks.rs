@@ -34,7 +34,11 @@ fn build_webhook_idempotency_key(event: &VerifiedWebhookEvent) -> String {
     hasher.update(event.transaction_status.as_bytes());
     hasher.update(b"|");
     hasher.update(event.status_code.as_bytes());
-    if let Some(refund_amt) = event.raw_payload.get("refund_amount").and_then(|v| v.as_str()) {
+    if let Some(refund_amt) = event
+        .raw_payload
+        .get("refund_amount")
+        .and_then(|v| v.as_str())
+    {
         hasher.update(b"|ra=");
         hasher.update(refund_amt.as_bytes());
     }
@@ -370,17 +374,21 @@ pub async fn midtrans_webhook(
             "pending"
         }
         "expire" => {
-            sqlx::query("UPDATE payment_intents SET status = 'expired', updated_at = NOW() WHERE id = $1")
-                .bind(&event.order_id)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query(
+                "UPDATE payment_intents SET status = 'expired', updated_at = NOW() WHERE id = $1",
+            )
+            .bind(&event.order_id)
+            .execute(&mut *tx)
+            .await?;
             "expired"
         }
         "deny" | "cancel" | "failure" => {
-            sqlx::query("UPDATE payment_intents SET status = 'failed', updated_at = NOW() WHERE id = $1")
-                .bind(&event.order_id)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query(
+                "UPDATE payment_intents SET status = 'failed', updated_at = NOW() WHERE id = $1",
+            )
+            .bind(&event.order_id)
+            .execute(&mut *tx)
+            .await?;
             "failed"
         }
         "refund" | "partial_refund" | "chargeback" | "partial_chargeback" => {

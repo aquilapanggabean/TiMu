@@ -131,7 +131,13 @@ pub fn calculate_first_quest_exp(steps: [bool; 5]) -> i32 {
     steps
         .iter()
         .enumerate()
-        .filter_map(|(i, done)| if *done { Some(FIRST_QUEST_STEP_EXP[i]) } else { None })
+        .filter_map(|(i, done)| {
+            if *done {
+                Some(FIRST_QUEST_STEP_EXP[i])
+            } else {
+                None
+            }
+        })
         .sum()
 }
 

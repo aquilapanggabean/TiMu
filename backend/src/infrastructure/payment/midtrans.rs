@@ -186,7 +186,9 @@ impl MidtransAdapter {
             .header("Accept", "application/json")
             .send()
             .await
-            .map_err(|e| RetryableError::Transient(format!("Midtrans status network error: {e}")))?;
+            .map_err(|e| {
+                RetryableError::Transient(format!("Midtrans status network error: {e}"))
+            })?;
 
         let status = resp.status();
         if status == ReqStatus::NOT_FOUND {
@@ -373,15 +375,19 @@ impl PaymentProvider for MidtransAdapter {
                 status: "refunded".to_string(),
                 refund_amount_minor: amount_minor,
             }),
-            _ => Err(AppError::service_unavailable("Midtrans refund request failed")),
+            _ => Err(AppError::service_unavailable(
+                "Midtrans refund request failed",
+            )),
         }
     }
 
     async fn verify_webhook(&self, raw_body: &[u8]) -> Result<VerifiedWebhookEvent, AppError> {
         let raw_payload: serde_json::Value = serde_json::from_slice(raw_body)
             .map_err(|_| AppError::bad_request("Invalid Midtrans webhook JSON"))?;
-        let payload: MidtransWebhookPayload = serde_json::from_value(raw_payload.clone())
-            .map_err(|e| AppError::bad_request(format!("Incomplete Midtrans webhook payload: {e}")))?;
+        let payload: MidtransWebhookPayload =
+            serde_json::from_value(raw_payload.clone()).map_err(|e| {
+                AppError::bad_request(format!("Incomplete Midtrans webhook payload: {e}"))
+            })?;
 
         let valid = Self::verify_signature_const_time(
             &payload.order_id,

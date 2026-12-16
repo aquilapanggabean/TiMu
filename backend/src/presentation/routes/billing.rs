@@ -16,9 +16,9 @@ use crate::domain::money::{
 };
 use crate::error::AppError;
 use crate::infrastructure::db::repositories::{
-    employer_row_to_dto, fetch_user_checkout_identity, settle_payment_intent_tx,
-    talent_row_to_dto, EmployerProfileRow, SubscriptionRowCompat, TalentProfileRow,
-    TokenLedgerEntryRowCompat, UserRow,
+    employer_row_to_dto, fetch_user_checkout_identity, settle_payment_intent_tx, talent_row_to_dto,
+    EmployerProfileRow, SubscriptionRowCompat, TalentProfileRow, TokenLedgerEntryRowCompat,
+    UserRow,
 };
 use crate::infrastructure::payment::{CheckoutRequest, CheckoutResponse};
 use crate::presentation::dto::{
@@ -88,7 +88,11 @@ pub async fn buy_tokens(
 
     let pack = get_token_pack(pack_id);
     let price_minor = get_token_pack_price_minor(pack, currency);
-    let order_id = format!("TIMU-TOK-{}-{}", auth.user_id, Utc::now().timestamp_millis());
+    let order_id = format!(
+        "TIMU-TOK-{}-{}",
+        auth.user_id,
+        Utc::now().timestamp_millis()
+    );
     let (customer_name, customer_email) =
         fetch_user_checkout_identity(&state.db, &state.pii_cipher, &auth.user_id).await?;
     let provider = state.payments.resolve(currency);
@@ -129,8 +133,14 @@ pub async fn buy_tokens(
         || state.payments.midtrans.is_none()
         || currency != CurrencyCode::IDR
     {
-        settle_payment_intent_tx(&mut tx, &order_id, None, Some("sandbox_auto_captured"), None)
-            .await?;
+        settle_payment_intent_tx(
+            &mut tx,
+            &order_id,
+            None,
+            Some("sandbox_auto_captured"),
+            None,
+        )
+        .await?;
     }
 
     let emp_row: EmployerProfileRow = sqlx::query_as(
@@ -187,7 +197,11 @@ pub async fn activate_subscription(
         .ok_or_else(|| AppError::bad_request("Invalid currency."))?;
 
     let amount_minor = get_subscription_price_minor(plan, currency);
-    let order_id = format!("TIMU-SUB-{}-{}", auth.user_id, Utc::now().timestamp_millis());
+    let order_id = format!(
+        "TIMU-SUB-{}-{}",
+        auth.user_id,
+        Utc::now().timestamp_millis()
+    );
     let (customer_name, customer_email) =
         fetch_user_checkout_identity(&state.db, &state.pii_cipher, &auth.user_id).await?;
     let provider = state.payments.resolve(currency);
@@ -228,8 +242,14 @@ pub async fn activate_subscription(
         || state.payments.midtrans.is_none()
         || currency != CurrencyCode::IDR
     {
-        settle_payment_intent_tx(&mut tx, &order_id, None, Some("sandbox_auto_captured"), None)
-            .await?;
+        settle_payment_intent_tx(
+            &mut tx,
+            &order_id,
+            None,
+            Some("sandbox_auto_captured"),
+            None,
+        )
+        .await?;
     }
 
     let user_row: UserRow = sqlx::query_as(
@@ -334,7 +354,9 @@ pub async fn get_payment_status(
     .ok_or_else(|| AppError::not_found("Payment intent tidak ditemukan."))?;
 
     if intent.user_id != auth.user_id {
-        return Err(AppError::forbidden("Tidak memiliki akses ke transaksi ini."));
+        return Err(AppError::forbidden(
+            "Tidak memiliki akses ke transaksi ini.",
+        ));
     }
 
     // Active reconciliation fallback with Midtrans if still pending

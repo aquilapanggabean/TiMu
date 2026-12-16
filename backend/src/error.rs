@@ -267,7 +267,10 @@ mod tests {
         assert_eq!(json["title"], "Insufficient Tokens");
         assert_eq!(json["status"], 402);
         assert_eq!(json["detail"], "Saldo kurang");
-        assert!(json["instance"].as_str().unwrap().starts_with("urn:timu:event:"));
+        assert!(json["instance"]
+            .as_str()
+            .unwrap()
+            .starts_with("urn:timu:event:"));
         assert_eq!(json["error"], "Saldo kurang");
         assert_eq!(json["code"], "INSUFFICIENT_TOKENS");
         assert_eq!(json["insufficientTokens"], true);

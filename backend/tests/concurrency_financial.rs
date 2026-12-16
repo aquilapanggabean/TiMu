@@ -6,11 +6,16 @@ use uuid::Uuid;
 
 async fn setup_test_pool() -> PgPool {
     dotenvy::dotenv().ok();
-    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set for ignored concurrency tests");
+    let url = std::env::var("DATABASE_URL")
+        .expect("DATABASE_URL must be set for ignored concurrency tests");
     create_pool(&url).await.expect("connect pool")
 }
 
-async fn seed_talent_with_available_balance(pool: &PgPool, amount_minor: i64, currency: &str) -> String {
+async fn seed_talent_with_available_balance(
+    pool: &PgPool,
+    amount_minor: i64,
+    currency: &str,
+) -> String {
     let uid = format!("test_wdr_{}", &Uuid::new_v4().simple().to_string()[..8]);
     let wtx_id = format!("wtx_{}", &Uuid::new_v4().simple().to_string()[..8]);
 
@@ -154,6 +159,10 @@ async fn test_50_parallel_wallet_withdrawals_no_double_spend() {
     }
 
     assert_eq!(ok_count, 1, "Exactly 1 withdrawal must succeed");
-    assert_eq!(err_count, n - 1, "All other 49 concurrent withdrawals must fail");
+    assert_eq!(
+        err_count,
+        n - 1,
+        "All other 49 concurrent withdrawals must fail"
+    );
     assert_eq!(query_available_balance(&pool, &talent_id, "IDR").await, 0);
 }

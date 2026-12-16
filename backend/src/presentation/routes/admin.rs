@@ -538,12 +538,11 @@ pub async fn resolve_dispute(
             .await?
             .unwrap_or_else(|| "UMKM TiMu".to_string());
 
-    let talent_name: String =
-        sqlx::query_scalar("SELECT full_name FROM users WHERE id = $1")
-            .bind(&contract.talent_id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .unwrap_or_else(|| "Talenta TiMu".to_string());
+    let talent_name: String = sqlx::query_scalar("SELECT full_name FROM users WHERE id = $1")
+        .bind(&contract.talent_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .unwrap_or_else(|| "Talenta TiMu".to_string());
 
     let (talent_payout_minor, employer_refund_minor, next_contract_status, next_opp_status, conv_note) =
         match outcome {
@@ -709,14 +708,12 @@ pub async fn resolve_dispute(
             _ => unreachable!("outcome already validated"),
         };
 
-    sqlx::query(
-        "UPDATE escrow_contracts SET escrow_status = $1, updated_at = $2 WHERE id = $3",
-    )
-    .bind(next_contract_status)
-    .bind(now)
-    .bind(&contract.id)
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("UPDATE escrow_contracts SET escrow_status = $1, updated_at = $2 WHERE id = $3")
+        .bind(next_contract_status)
+        .bind(now)
+        .bind(&contract.id)
+        .execute(&mut *tx)
+        .await?;
 
     if !contract.opportunity_id.is_empty() && contract.opportunity_id != "direct_hire" {
         sqlx::query("UPDATE opportunities SET status = $1, updated_at = $2 WHERE id = $3")
@@ -1244,7 +1241,9 @@ pub async fn revoke_certificate(
             entity_type: "certificate",
             entity_id: &row.id,
             action: "ADMIN_CERTIFICATE_REVOKED",
-            before_state: Some(json!({ "verificationCode": row.verification_code, "revoked": false })),
+            before_state: Some(
+                json!({ "verificationCode": row.verification_code, "revoked": false }),
+            ),
             after_state: json!({
                 "verificationCode": row.verification_code,
                 "revoked": true,

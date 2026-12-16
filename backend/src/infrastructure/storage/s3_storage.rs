@@ -10,12 +10,7 @@ use crate::error::AppError;
 
 pub const MAX_UPLOAD_BYTES: u64 = 10 * 1024 * 1024; // 10 MB
 
-const ALLOWED_MIME_TYPES: &[&str] = &[
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-    "application/pdf",
-];
+const ALLOWED_MIME_TYPES: &[&str] = &["image/jpeg", "image/png", "image/webp", "application/pdf"];
 
 #[derive(Clone)]
 pub struct S3Storage {
@@ -62,7 +57,9 @@ impl S3Storage {
             cfg.aws_access_key_id.as_deref(),
             cfg.aws_secret_access_key.as_deref(),
         ) else {
-            tracing::warn!("S3 credentials not configured; presign endpoints will report unavailable");
+            tracing::warn!(
+                "S3 credentials not configured; presign endpoints will report unavailable"
+            );
             return Self {
                 client: None,
                 bucket: cfg.s3_bucket_name.clone(),
@@ -103,10 +100,7 @@ impl S3Storage {
         let mut deleted = 0u64;
         let mut continuation: Option<String> = None;
         loop {
-            let mut list_req = client
-                .list_objects_v2()
-                .bucket(&self.bucket)
-                .prefix(prefix);
+            let mut list_req = client.list_objects_v2().bucket(&self.bucket).prefix(prefix);
             if let Some(tok) = continuation.take() {
                 list_req = list_req.continuation_token(tok);
             }

@@ -636,7 +636,14 @@ pub async fn confirm_opportunity_escrow(
         || state.payments.midtrans.is_none()
         || currency != CurrencyCode::IDR
     {
-        settle_payment_intent_tx(&mut tx, &order_id, None, Some("sandbox_auto_captured"), None).await?;
+        settle_payment_intent_tx(
+            &mut tx,
+            &order_id,
+            None,
+            Some("sandbox_auto_captured"),
+            None,
+        )
+        .await?;
     }
 
     let emp_after: EmployerProfileRow = sqlx::query_as(
@@ -829,7 +836,10 @@ pub async fn open_applicant_chat(
         }
     } else {
         let conv_id = format!("conv_{}_{}", auth.user_id, app_rec.talent_id);
-        let preview = format!("Diskusi pelamar untuk proyek \"{}\".", app_rec.opportunity_title);
+        let preview = format!(
+            "Diskusi pelamar untuk proyek \"{}\".",
+            app_rec.opportunity_title
+        );
         sqlx::query(
             "INSERT INTO conversations (id, employer_id, talent_id, last_message_preview, last_message_at, created_at) VALUES ($1, $2, $3, $4, $5, $5)",
         )
@@ -987,7 +997,10 @@ pub async fn update_application_status(
     Ok(Json(ApplicationStatusResponse { application }))
 }
 
-async fn fetch_user_applications(pool: &sqlx::PgPool, user_id: &str) -> Result<Vec<Application>, AppError> {
+async fn fetch_user_applications(
+    pool: &sqlx::PgPool,
+    user_id: &str,
+) -> Result<Vec<Application>, AppError> {
     #[derive(FromRow)]
     struct AppJoinedRow {
         id: String,

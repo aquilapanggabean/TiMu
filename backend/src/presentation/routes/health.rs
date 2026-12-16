@@ -41,12 +41,7 @@ pub async fn health_check(State(state): State<AppState>) -> Json<HealthResponse>
     Json(HealthResponse {
         ok: db_ok && !shutting_down,
         database: if db_ok { "connected" } else { "error" }.to_string(),
-        scheduler: if shutting_down {
-            "draining"
-        } else {
-            "running"
-        }
-        .to_string(),
+        scheduler: if shutting_down { "draining" } else { "running" }.to_string(),
         s3_configured: state.s3.is_configured(),
         payment_providers: state.payments.summary(),
     })

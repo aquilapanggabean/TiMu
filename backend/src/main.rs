@@ -52,8 +52,9 @@ async fn main() {
         .await
         .expect("Failed to create PostgreSQL pool");
 
-    let pii_cipher = PiiCipher::from_keyring(config.pii_active_key_version, config.pii_keyring.clone())
-        .expect("Failed to initialize PiiCipher keyring");
+    let pii_cipher =
+        PiiCipher::from_keyring(config.pii_active_key_version, config.pii_keyring.clone())
+            .expect("Failed to initialize PiiCipher keyring");
     let password_service = PasswordService::new(
         config.argon2_m_cost_kib,
         config.argon2_t_cost,
@@ -137,9 +138,8 @@ async fn shutdown_signal(shutting_down: Arc<AtomicBool>) {
 
     #[cfg(unix)]
     let terminate = async {
-        let mut sigterm =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-                .expect("failed to install SIGTERM handler");
+        let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to install SIGTERM handler");
         sigterm.recv().await;
     };
 

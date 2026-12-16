@@ -1,8 +1,4 @@
-use axum::{
-    async_trait,
-    extract::FromRequestParts,
-    http::request::Parts,
-};
+use axum::{async_trait, extract::FromRequestParts, http::request::Parts};
 
 use crate::domain::validators::sanitize_session_key;
 use crate::error::AppError;
@@ -31,11 +27,9 @@ impl FromRequestParts<AppState> for AuthContext {
             .and_then(|v| v.to_str().ok())
         {
             if let Some(token) = auth_header.strip_prefix("Bearer ").map(str::trim) {
-                let claims = state
-                    .decode_jwt_claims(token)
-                    .ok_or_else(|| {
-                        AppError::unauthorized("Token autentikasi tidak valid atau kedaluwarsa.")
-                    })?;
+                let claims = state.decode_jwt_claims(token).ok_or_else(|| {
+                    AppError::unauthorized("Token autentikasi tidak valid atau kedaluwarsa.")
+                })?;
                 return Ok(AuthContext {
                     user_id: claims.sub,
                     is_demo_session: false,
@@ -97,9 +91,7 @@ impl AdminContext {
         if self.platform_role == "admin" {
             Ok(())
         } else {
-            Err(AppError::forbidden(
-                "Aksi ini khusus Administrator TiMu.",
-            ))
+            Err(AppError::forbidden("Aksi ini khusus Administrator TiMu."))
         }
     }
 }
@@ -119,12 +111,11 @@ impl FromRequestParts<AppState> for AdminContext {
             ));
         }
 
-        let row: Option<(String, Option<chrono::DateTime<chrono::Utc>>)> = sqlx::query_as(
-            "SELECT platform_role, erased_at FROM users WHERE id = $1",
-        )
-        .bind(&auth.user_id)
-        .fetch_optional(&state.db)
-        .await?;
+        let row: Option<(String, Option<chrono::DateTime<chrono::Utc>>)> =
+            sqlx::query_as("SELECT platform_role, erased_at FROM users WHERE id = $1")
+                .bind(&auth.user_id)
+                .fetch_optional(&state.db)
+                .await?;
 
         let Some((platform_role, erased_at)) = row else {
             return Err(AppError::unauthorized("Akun admin tidak ditemukan."));

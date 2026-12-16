@@ -23,8 +23,8 @@ use crate::infrastructure::db::{
     begin_financial_tx,
     repositories::{
         fetch_user_checkout_identity, fetch_user_wallet_transactions,
-        fetch_wallet_transactions_paginated, talent_row_to_dto, user_row_to_dto,
-        TalentProfileRow, UserRow,
+        fetch_wallet_transactions_paginated, talent_row_to_dto, user_row_to_dto, TalentProfileRow,
+        UserRow,
     },
 };
 use crate::infrastructure::payment::{CheckoutRequest, PaymentProvider};
@@ -79,7 +79,9 @@ pub async fn complete_first_quest(
     Json(req): Json<FirstQuestRequest>,
 ) -> Result<Json<FirstQuestResponse>, AppError> {
     if !is_safe_external_url(&req.portfolio_url) {
-        return Err(AppError::bad_request("URL portofolio harus menggunakan http atau https."));
+        return Err(AppError::bad_request(
+            "URL portofolio harus menggunakan http atau https.",
+        ));
     }
     let unique_skills = validate_top_skills(&req.top_skills).map_err(AppError::bad_request)?;
     if req.interests.is_empty() {
@@ -106,12 +108,11 @@ pub async fn complete_first_quest(
     let quest_exp = calculate_first_quest_exp(steps);
 
     let mut tx = state.db.begin().await?;
-    let current_exp: i32 = sqlx::query_scalar(
-        "SELECT exp_points FROM talent_profiles WHERE user_id = $1 FOR UPDATE",
-    )
-    .bind(&auth.user_id)
-    .fetch_one(&mut *tx)
-    .await?;
+    let current_exp: i32 =
+        sqlx::query_scalar("SELECT exp_points FROM talent_profiles WHERE user_id = $1 FOR UPDATE")
+            .bind(&auth.user_id)
+            .fetch_one(&mut *tx)
+            .await?;
 
     let next_exp = current_exp.max(quest_exp);
     let tier = get_tier_from_exp(next_exp);
@@ -223,7 +224,9 @@ pub async fn update_talent_profile(
         return Err(AppError::bad_request("Nama lengkap minimal 2 karakter."));
     }
     if !is_safe_external_url(&req.portfolio_url) || !is_safe_external_url(&req.linkedin_url) {
-        return Err(AppError::bad_request("URL harus menggunakan protokol http atau https."));
+        return Err(AppError::bad_request(
+            "URL harus menggunakan protokol http atau https.",
+        ));
     }
 
     let mut tx = state.db.begin().await?;
@@ -267,12 +270,12 @@ pub async fn update_talent_profile(
         .unwrap_or(&existing_t.career_field)
         .to_string();
 
-    let next_skills: Vec<String> = req
-        .top_skills
-        .unwrap_or_else(|| serde_json::from_value(existing_t.top_skills.clone()).unwrap_or_default());
-    let next_interests: Vec<String> = req
-        .interests
-        .unwrap_or_else(|| serde_json::from_value(existing_t.interests.clone()).unwrap_or_default());
+    let next_skills: Vec<String> = req.top_skills.unwrap_or_else(|| {
+        serde_json::from_value(existing_t.top_skills.clone()).unwrap_or_default()
+    });
+    let next_interests: Vec<String> = req.interests.unwrap_or_else(|| {
+        serde_json::from_value(existing_t.interests.clone()).unwrap_or_default()
+    });
 
     let mut exp_awarded = 0;
     let mut next_exp = existing_t.exp_points;
@@ -360,7 +363,9 @@ pub async fn apply_to_opportunity(
         return Err(AppError::bad_request("Masukkan pitch minimal 10 karakter."));
     }
     if !is_safe_external_url(&req.portfolio_link) {
-        return Err(AppError::bad_request("Portfolio link must be http or https."));
+        return Err(AppError::bad_request(
+            "Portfolio link must be http or https.",
+        ));
     }
 
     #[derive(FromRow)]

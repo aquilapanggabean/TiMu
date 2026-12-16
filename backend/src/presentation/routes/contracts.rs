@@ -106,8 +106,8 @@ pub async fn fund_contract(
     }
     let currency = CurrencyCode::from_str_code(&req.currency)
         .ok_or_else(|| AppError::bad_request("Mata uang tidak valid."))?;
-    let breakdown = calculate_escrow_breakdown(req.gross_amount_minor)
-        .map_err(AppError::bad_request)?;
+    let breakdown =
+        calculate_escrow_breakdown(req.gross_amount_minor).map_err(AppError::bad_request)?;
 
     let contract_id = format!("ctr_{}", &Uuid::new_v4().simple().to_string()[..8]);
     let (customer_name, customer_email) =
@@ -267,12 +267,14 @@ pub async fn fund_contract(
     .execute(&mut *tx)
     .await?;
 
-    sqlx::query("UPDATE conversations SET last_message_preview = $1, last_message_at = $2 WHERE id = $3")
-        .bind(&sys_body)
-        .bind(now)
-        .bind(&conv_id)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE conversations SET last_message_preview = $1, last_message_at = $2 WHERE id = $3",
+    )
+    .bind(&sys_body)
+    .bind(now)
+    .bind(&conv_id)
+    .execute(&mut *tx)
+    .await?;
 
     append_audit_log(
         &mut tx,
@@ -343,13 +345,16 @@ pub async fn submit_deliverable(
     State(state): State<AppState>,
     Json(req): Json<SubmitDeliverableRequest>,
 ) -> Result<Json<ContractMutationResponse>, AppError> {
-    if req.deliverable_url.trim().chars().count() < 5
-        || !is_safe_external_url(&req.deliverable_url)
+    if req.deliverable_url.trim().chars().count() < 5 || !is_safe_external_url(&req.deliverable_url)
     {
-        return Err(AppError::bad_request("Deliverable URL must be http or https."));
+        return Err(AppError::bad_request(
+            "Deliverable URL must be http or https.",
+        ));
     }
     if req.deliverable_note.trim().chars().count() < 5 {
-        return Err(AppError::bad_request("Masukkan catatan hasil kerja minimal 5 karakter."));
+        return Err(AppError::bad_request(
+            "Masukkan catatan hasil kerja minimal 5 karakter.",
+        ));
     }
 
     let mut tx = state.db.begin().await?;
@@ -444,12 +449,11 @@ pub async fn submit_deliverable(
         .fetch_one(&mut *tx)
         .await?;
 
-    let conv_opt: Option<String> = sqlx::query_scalar(
-        "SELECT id FROM conversations WHERE contract_id = $1 LIMIT 1",
-    )
-    .bind(&locked.id)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let conv_opt: Option<String> =
+        sqlx::query_scalar("SELECT id FROM conversations WHERE contract_id = $1 LIMIT 1")
+            .bind(&locked.id)
+            .fetch_optional(&mut *tx)
+            .await?;
 
     let mut broadcast_msg: Option<(String, ChatMessage)> = None;
     if let Some(conv_id) = conv_opt {
@@ -553,7 +557,9 @@ pub async fn request_revision(
     .ok_or_else(|| AppError::not_found("Kontrak Escrow tidak ditemukan."))?;
 
     if locked.employer_id != auth.user_id {
-        return Err(AppError::forbidden("Hanya UMKM pemilik kontrak yang dapat meminta revisi."));
+        return Err(AppError::forbidden(
+            "Hanya UMKM pemilik kontrak yang dapat meminta revisi.",
+        ));
     }
 
     let status = EscrowStatus::from_str_status(&locked.escrow_status)
@@ -581,12 +587,11 @@ pub async fn request_revision(
             .fetch_one(&mut *tx)
             .await?;
 
-    let conv_opt: Option<String> = sqlx::query_scalar(
-        "SELECT id FROM conversations WHERE contract_id = $1 LIMIT 1",
-    )
-    .bind(&locked.id)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let conv_opt: Option<String> =
+        sqlx::query_scalar("SELECT id FROM conversations WHERE contract_id = $1 LIMIT 1")
+            .bind(&locked.id)
+            .fetch_optional(&mut *tx)
+            .await?;
 
     let sys_body = if escalate {
         sqlx::query(
@@ -599,11 +604,13 @@ pub async fn request_revision(
         .await?;
 
         if !locked.opportunity_id.is_empty() && locked.opportunity_id != "direct_hire" {
-            sqlx::query("UPDATE opportunities SET status = 'disputed', updated_at = $1 WHERE id = $2")
-                .bind(now)
-                .bind(&locked.opportunity_id)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query(
+                "UPDATE opportunities SET status = 'disputed', updated_at = $1 WHERE id = $2",
+            )
+            .bind(now)
+            .bind(&locked.opportunity_id)
+            .execute(&mut *tx)
+            .await?;
         }
 
         let dsp_id = format!("dsp_{}", &Uuid::new_v4().simple().to_string()[..8]);
@@ -665,11 +672,13 @@ pub async fn request_revision(
         .await?;
 
         if !locked.opportunity_id.is_empty() && locked.opportunity_id != "direct_hire" {
-            sqlx::query("UPDATE opportunities SET status = 'active', updated_at = $1 WHERE id = $2")
-                .bind(now)
-                .bind(&locked.opportunity_id)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query(
+                "UPDATE opportunities SET status = 'active', updated_at = $1 WHERE id = $2",
+            )
+            .bind(now)
+            .bind(&locked.opportunity_id)
+            .execute(&mut *tx)
+            .await?;
         }
 
         append_audit_log(
@@ -689,7 +698,11 @@ pub async fn request_revision(
         )
         .await?;
 
-        format!("UMKM meminta revisi untuk \"{}\": {}", locked.title, req.note.trim())
+        format!(
+            "UMKM meminta revisi untuk \"{}\": {}",
+            locked.title,
+            req.note.trim()
+        )
     };
 
     let mut broadcast_msg: Option<(String, ChatMessage)> = None;
@@ -770,11 +783,15 @@ pub async fn file_dispute(
         return Err(AppError::bad_request("reportedByRole tidak valid."));
     }
     if req.reason.trim().chars().count() < 3 || req.chronology.trim().chars().count() < 10 {
-        return Err(AppError::bad_request("Lengkapi alasan dan kronologi laporan."));
+        return Err(AppError::bad_request(
+            "Lengkapi alasan dan kronologi laporan.",
+        ));
     }
     if let Some(ref url) = req.evidence_url {
         if !is_safe_external_url(url) {
-            return Err(AppError::bad_request("URL bukti harus menggunakan http atau https."));
+            return Err(AppError::bad_request(
+                "URL bukti harus menggunakan http atau https.",
+            ));
         }
     }
 
@@ -856,11 +873,13 @@ pub async fn file_dispute(
     .execute(&mut *tx)
     .await?;
 
-    sqlx::query("UPDATE escrow_contracts SET escrow_status = 'disputed', updated_at = $1 WHERE id = $2")
-        .bind(now)
-        .bind(&locked.id)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE escrow_contracts SET escrow_status = 'disputed', updated_at = $1 WHERE id = $2",
+    )
+    .bind(now)
+    .bind(&locked.id)
+    .execute(&mut *tx)
+    .await?;
 
     if !locked.opportunity_id.is_empty() && locked.opportunity_id != "direct_hire" {
         sqlx::query("UPDATE opportunities SET status = 'disputed', updated_at = $1 WHERE id = $2")
@@ -997,7 +1016,9 @@ pub async fn release_contract(
 
     let pre = fetch_contract_by_id(&state.db, &contract_id).await?;
     if pre.employer_id != auth.user_id {
-        return Err(AppError::forbidden("Hanya UMKM pemilik kontrak yang dapat mencairkan Escrow."));
+        return Err(AppError::forbidden(
+            "Hanya UMKM pemilik kontrak yang dapat mencairkan Escrow.",
+        ));
     }
 
     let currency = CurrencyCode::from_str_code(&pre.currency).unwrap_or(CurrencyCode::IDR);
@@ -1022,7 +1043,12 @@ pub async fn release_contract(
     let contract = fetch_contract_by_id(&state.db, &contract_id).await?;
     if let Some(msg) = msg_opt {
         state
-            .broadcast_message_created(&conv_id, msg, Some(contract.clone()), Some(certificate.clone()))
+            .broadcast_message_created(
+                &conv_id,
+                msg,
+                Some(contract.clone()),
+                Some(certificate.clone()),
+            )
             .await;
     }
 
@@ -1066,7 +1092,9 @@ pub async fn create_review(
     Json(req): Json<CreateReviewRequest>,
 ) -> Result<(StatusCode, Json<ReviewResponse>), AppError> {
     if !(1..=5).contains(&req.rating) {
-        return Err(AppError::bad_request("Rating harus antara 1 sampai 5 bintang."));
+        return Err(AppError::bad_request(
+            "Rating harus antara 1 sampai 5 bintang.",
+        ));
     }
 
     let contract = fetch_contract_by_id(&state.db, &contract_id).await?;

@@ -54,10 +54,14 @@ mod tests {
     #[test]
     fn test_url_safety() {
         assert!(is_safe_external_url(""));
-        assert!(is_safe_external_url("https://portfolio.example.com/tm-1024"));
+        assert!(is_safe_external_url(
+            "https://portfolio.example.com/tm-1024"
+        ));
         assert!(is_safe_external_url("http://localhost:3000"));
         assert!(!is_safe_external_url("javascript:alert(1)"));
-        assert!(!is_safe_external_url("data:text/html,<script>alert(1)</script>"));
+        assert!(!is_safe_external_url(
+            "data:text/html,<script>alert(1)</script>"
+        ));
         assert!(!is_safe_external_url("file:///etc/passwd"));
     }
 

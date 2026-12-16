@@ -70,11 +70,7 @@ pub async fn ws_handler(
         .into_response()
 }
 
-async fn handle_socket(
-    mut socket: WebSocket,
-    state: AppState,
-    mut user_id_hint: Option<String>,
-) {
+async fn handle_socket(mut socket: WebSocket, state: AppState, mut user_id_hint: Option<String>) {
     let client_id = Uuid::new_v4();
     let (tx, mut rx) = state.ws_hub.create_client_channel();
     let mut joined_rooms = HashSet::new();

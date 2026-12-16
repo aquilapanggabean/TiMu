@@ -50,15 +50,15 @@ impl PasswordService {
                 "Kata sandi melebihi batas panjang maksimum.",
             ));
         }
-        let permit = tokio::time::timeout(
-            self.acquire_timeout,
-            self.semaphore.clone().acquire_owned(),
-        )
-        .await
-        .map_err(|_| {
-            AppError::service_unavailable("Server autentikasi sedang sibuk, coba sesaat lagi.")
-        })?
-        .map_err(|_| AppError::internal("Password semaphore closed"))?;
+        let permit =
+            tokio::time::timeout(self.acquire_timeout, self.semaphore.clone().acquire_owned())
+                .await
+                .map_err(|_| {
+                    AppError::service_unavailable(
+                        "Server autentikasi sedang sibuk, coba sesaat lagi.",
+                    )
+                })?
+                .map_err(|_| AppError::internal("Password semaphore closed"))?;
 
         let params = self.params.clone();
         tokio::task::spawn_blocking(move || {
@@ -85,15 +85,15 @@ impl PasswordService {
         if password.len() > MAX_PASSWORD_BYTES {
             return Ok((false, false));
         }
-        let permit = tokio::time::timeout(
-            self.acquire_timeout,
-            self.semaphore.clone().acquire_owned(),
-        )
-        .await
-        .map_err(|_| {
-            AppError::service_unavailable("Server autentikasi sedang sibuk, coba sesaat lagi.")
-        })?
-        .map_err(|_| AppError::internal("Password semaphore closed"))?;
+        let permit =
+            tokio::time::timeout(self.acquire_timeout, self.semaphore.clone().acquire_owned())
+                .await
+                .map_err(|_| {
+                    AppError::service_unavailable(
+                        "Server autentikasi sedang sibuk, coba sesaat lagi.",
+                    )
+                })?
+                .map_err(|_| AppError::internal("Password semaphore closed"))?;
 
         let target_params = self.params.clone();
         tokio::task::spawn_blocking(move || {
@@ -137,7 +137,10 @@ mod tests {
     #[tokio::test]
     async fn test_password_service_hash_verify_and_dummy() {
         let svc = PasswordService::new(19_456, 2, 1, 2).unwrap();
-        let hash = svc.hash_password("timu-secret-2026".to_string()).await.unwrap();
+        let hash = svc
+            .hash_password("timu-secret-2026".to_string())
+            .await
+            .unwrap();
 
         let (ok, rehash) = svc
             .verify_password("timu-secret-2026".to_string(), Some(hash.clone()))

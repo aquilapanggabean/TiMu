@@ -39,12 +39,42 @@ pub async fn seed_static_entities(
 
     // 1. System SMEs
     let system_smes = [
-        ("sme_keripik", "Keripik Lembang", "sme.keripik@timu.internal", "Bandung"),
-        ("sme_dapur", "Dapur Mama", "sme.dapur@timu.internal", "Bandung"),
-        ("sme_harbor", "Harbor Roast Supply", "sme.harbor@timu.internal", "Jakarta"),
-        ("sme_kopi_senja", "Kedai Kopi Nusantara", "sme.kopisenja@timu.internal", "Bandung"),
-        ("sme_berkah", "Toko Berkah", "sme.berkah@timu.internal", "Bandung"),
-        ("sme_dapur_mama", "Dapur Mama", "sme.dapurmama@timu.internal", "Bandung"),
+        (
+            "sme_keripik",
+            "Keripik Lembang",
+            "sme.keripik@timu.internal",
+            "Bandung",
+        ),
+        (
+            "sme_dapur",
+            "Dapur Mama",
+            "sme.dapur@timu.internal",
+            "Bandung",
+        ),
+        (
+            "sme_harbor",
+            "Harbor Roast Supply",
+            "sme.harbor@timu.internal",
+            "Jakarta",
+        ),
+        (
+            "sme_kopi_senja",
+            "Kedai Kopi Nusantara",
+            "sme.kopisenja@timu.internal",
+            "Bandung",
+        ),
+        (
+            "sme_berkah",
+            "Toko Berkah",
+            "sme.berkah@timu.internal",
+            "Bandung",
+        ),
+        (
+            "sme_dapur_mama",
+            "Dapur Mama",
+            "sme.dapurmama@timu.internal",
+            "Bandung",
+        ),
     ];
 
     for (id, biz_name, email, city) in system_smes {
@@ -344,9 +374,33 @@ pub async fn seed_static_entities(
     // 3. Three Demo Preset Auth Accounts (talenta@timu.demo, umkm@timu.demo, dual@timu.demo)
     let demo_pw_hash = hash_password("timu123")?;
     let demo_accounts = [
-        ("demo_talent_1", "talenta@timu.demo", "Aldi Pratama", "talent", true, false, "TM-DEMO-T1"),
-        ("demo_umkm_1", "umkm@timu.demo", "Sari Wulandari", "employer", false, true, "TM-DEMO-U1"),
-        ("demo_dual_1", "dual@timu.demo", "Raka Pratama", "talent", true, true, "TM-DEMO-D1"),
+        (
+            "demo_talent_1",
+            "talenta@timu.demo",
+            "Aldi Pratama",
+            "talent",
+            true,
+            false,
+            "TM-DEMO-T1",
+        ),
+        (
+            "demo_umkm_1",
+            "umkm@timu.demo",
+            "Sari Wulandari",
+            "employer",
+            false,
+            true,
+            "TM-DEMO-U1",
+        ),
+        (
+            "demo_dual_1",
+            "dual@timu.demo",
+            "Raka Pratama",
+            "talent",
+            true,
+            true,
+            "TM-DEMO-D1",
+        ),
     ];
     for (uid, email, full_name, active_mode, has_t, has_e, code) in demo_accounts {
         let email_hash = hash_email(email);
@@ -474,7 +528,9 @@ pub async fn seed_static_entities(
         ),
     ];
 
-    for (id, emp, otype, title, desc, scope, field, wmode, city, lat, lng, budget, dl, qt, d_ago) in shared_opps {
+    for (id, emp, otype, title, desc, scope, field, wmode, city, lat, lng, budget, dl, qt, d_ago) in
+        shared_opps
+    {
         sqlx::query(
             r#"
             INSERT INTO opportunities (

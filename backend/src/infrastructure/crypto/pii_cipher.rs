@@ -217,7 +217,10 @@ mod tests {
         keyring.insert(2, key_v2);
         let rotated = PiiCipher::from_keyring(2, keyring).unwrap();
 
-        assert_eq!(rotated.decrypt("usr_abc", &legacy_blob).unwrap(), "legacy@timu.id");
+        assert_eq!(
+            rotated.decrypt("usr_abc", &legacy_blob).unwrap(),
+            "legacy@timu.id"
+        );
         let v2_blob = rotated.encrypt("usr_abc", "new@timu.id").unwrap();
         assert_eq!(u16::from_be_bytes([v2_blob[3], v2_blob[4]]), 2);
         assert_eq!(rotated.decrypt("usr_abc", &v2_blob).unwrap(), "new@timu.id");

@@ -99,8 +99,14 @@ fn extract_client_telemetry(
 
 fn enforce_origin_if_present(headers: &HeaderMap, allowed: &[String]) -> Result<(), AppError> {
     if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
-        if !allowed.is_empty() && !allowed.iter().any(|o| o.eq_ignore_ascii_case(origin.trim())) {
-            return Err(AppError::forbidden("Origin permintaan refresh tidak diizinkan."));
+        if !allowed.is_empty()
+            && !allowed
+                .iter()
+                .any(|o| o.eq_ignore_ascii_case(origin.trim()))
+        {
+            return Err(AppError::forbidden(
+                "Origin permintaan refresh tidak diizinkan.",
+            ));
         }
     }
     Ok(())
@@ -164,11 +170,10 @@ pub async fn register(
     }
 
     let email_hash = hash_email(&email);
-    let existing: Option<String> =
-        sqlx::query_scalar("SELECT id FROM users WHERE email_hash = $1")
-            .bind(&email_hash)
-            .fetch_optional(&state.db)
-            .await?;
+    let existing: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE email_hash = $1")
+        .bind(&email_hash)
+        .fetch_optional(&state.db)
+        .await?;
     if existing.is_some() {
         return Err(AppError::conflict("Email sudah terdaftar."));
     }
@@ -212,7 +217,8 @@ pub async fn register(
         .filter(|s| !s.is_empty())
         .unwrap_or("UTC+7");
 
-    let (ua_hash, ip_prefix) = extract_client_telemetry(&headers, state.config.trust_cdn_ip_headers);
+    let (ua_hash, ip_prefix) =
+        extract_client_telemetry(&headers, state.config.trust_cdn_ip_headers);
     let mut tx = begin_financial_tx(&state.db).await?;
     sqlx::query(
         r#"
@@ -297,13 +303,8 @@ pub async fn register(
         .await?;
     }
 
-    let (refresh_raw, family_id) = issue_refresh_token_tx(
-        &mut tx,
-        &user_id,
-        ua_hash.as_deref(),
-        ip_prefix.as_deref(),
-    )
-    .await?;
+    let (refresh_raw, family_id) =
+        issue_refresh_token_tx(&mut tx, &user_id, ua_hash.as_deref(), ip_prefix.as_deref()).await?;
 
     append_audit_log(
         &mut tx,
@@ -459,7 +460,8 @@ pub async fn login(
         }
     }
 
-    let (ua_hash, ip_prefix) = extract_client_telemetry(&headers, state.config.trust_cdn_ip_headers);
+    let (ua_hash, ip_prefix) =
+        extract_client_telemetry(&headers, state.config.trust_cdn_ip_headers);
     let mut tx = state.db.begin().await?;
     let mut user = user;
     if state.config.app_env != "production"
@@ -476,13 +478,8 @@ pub async fn login(
             .await?;
         user.platform_role = "admin".to_string();
     }
-    let (refresh_raw, family_id) = issue_refresh_token_tx(
-        &mut tx,
-        &user.id,
-        ua_hash.as_deref(),
-        ip_prefix.as_deref(),
-    )
-    .await?;
+    let (refresh_raw, family_id) =
+        issue_refresh_token_tx(&mut tx, &user.id, ua_hash.as_deref(), ip_prefix.as_deref()).await?;
     tx.commit().await?;
 
     let profile = user_row_to_dto(&user, &state.pii_cipher)?;
@@ -549,7 +546,8 @@ pub async fn google_auth(
     .fetch_optional(&state.db)
     .await?;
 
-    let (ua_hash, ip_prefix) = extract_client_telemetry(&headers, state.config.trust_cdn_ip_headers);
+    let (ua_hash, ip_prefix) =
+        extract_client_telemetry(&headers, state.config.trust_cdn_ip_headers);
 
     if let Some(mut user) = existing {
         let token_version: i32 =
@@ -565,19 +563,17 @@ pub async fn google_auth(
                 .iter()
                 .any(|e| e == &email)
         {
-            sqlx::query("UPDATE users SET platform_role = 'admin', updated_at = NOW() WHERE id = $1")
-                .bind(&user.id)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query(
+                "UPDATE users SET platform_role = 'admin', updated_at = NOW() WHERE id = $1",
+            )
+            .bind(&user.id)
+            .execute(&mut *tx)
+            .await?;
             user.platform_role = "admin".to_string();
         }
-        let (refresh_raw, family_id) = issue_refresh_token_tx(
-            &mut tx,
-            &user.id,
-            ua_hash.as_deref(),
-            ip_prefix.as_deref(),
-        )
-        .await?;
+        let (refresh_raw, family_id) =
+            issue_refresh_token_tx(&mut tx, &user.id, ua_hash.as_deref(), ip_prefix.as_deref())
+                .await?;
         tx.commit().await?;
 
         let profile = user_row_to_dto(&user, &state.pii_cipher)?;
@@ -663,20 +659,20 @@ pub async fn google_auth(
     .execute(&mut *tx)
     .await?;
 
-    if state.config.admin_bootstrap_emails.iter().any(|e| e == &email) {
+    if state
+        .config
+        .admin_bootstrap_emails
+        .iter()
+        .any(|e| e == &email)
+    {
         sqlx::query("UPDATE users SET platform_role = 'admin', updated_at = NOW() WHERE id = $1")
             .bind(&user_id)
             .execute(&mut *tx)
             .await?;
     }
 
-    let (refresh_raw, family_id) = issue_refresh_token_tx(
-        &mut tx,
-        &user_id,
-        ua_hash.as_deref(),
-        ip_prefix.as_deref(),
-    )
-    .await?;
+    let (refresh_raw, family_id) =
+        issue_refresh_token_tx(&mut tx, &user_id, ua_hash.as_deref(), ip_prefix.as_deref()).await?;
 
     tx.commit().await?;
 
@@ -703,7 +699,8 @@ pub async fn refresh_token(
     enforce_origin_if_present(&headers, &state.config.cors_allowed_origins)?;
     let raw_cookie = extract_refresh_cookie(&headers)
         .ok_or_else(|| AppError::unauthorized("Cookie sesi refresh tidak ditemukan."))?;
-    let (ua_hash, ip_prefix) = extract_client_telemetry(&headers, state.config.trust_cdn_ip_headers);
+    let (ua_hash, ip_prefix) =
+        extract_client_telemetry(&headers, state.config.trust_cdn_ip_headers);
 
     let mut tx = begin_financial_tx(&state.db).await?;
     let (user_id, new_raw, family_id, token_version) = match rotate_refresh_token_tx(

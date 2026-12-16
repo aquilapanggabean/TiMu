@@ -60,8 +60,8 @@ impl AppState {
         session_id: Uuid,
     ) -> Result<String, AppError> {
         let now = chrono::Utc::now();
-        let exp = (now + chrono::Duration::seconds(self.config.jwt_access_ttl_secs)).timestamp()
-            as usize;
+        let exp =
+            (now + chrono::Duration::seconds(self.config.jwt_access_ttl_secs)).timestamp() as usize;
         let claims = JwtClaims {
             sub: user_id.to_string(),
             jti: Uuid::new_v4().to_string(),
@@ -194,6 +194,8 @@ mod tests {
         let mut wrong_aud = Validation::new(Algorithm::HS256);
         wrong_aud.set_issuer(&[JWT_ISSUER]);
         wrong_aud.set_audience(&["other-aud"]);
-        assert!(decode::<JwtClaims>(&token, &DecodingKey::from_secret(secret), &wrong_aud).is_err());
+        assert!(
+            decode::<JwtClaims>(&token, &DecodingKey::from_secret(secret), &wrong_aud).is_err()
+        );
     }
 }

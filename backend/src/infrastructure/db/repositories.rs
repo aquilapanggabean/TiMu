@@ -531,23 +531,39 @@ fn map_candidate_row_to_card(
 fn map_contract_row(c: ContractWithDisputeRow) -> EscrowContract {
     let revision_notes: Vec<RevisionRecord> =
         serde_json::from_value(c.revision_notes).unwrap_or_default();
-    let dispute = match (c.d_id, c.d_contract_id, c.d_reported_by_role, c.d_reason, c.d_chronology, c.d_chat_transcript_attached, c.d_status, c.d_created_at) {
-        (Some(id), Some(cid), Some(role), Some(reason), Some(chronology), Some(attached), Some(status), Some(created_at)) => {
-            Some(DisputeReport {
-                id,
-                contract_id: cid,
-                opportunity_id: c.d_opportunity_id,
-                reported_by_role: role,
-                reason,
-                chronology,
-                evidence_file_name: c.d_evidence_file_name,
-                evidence_url: c.d_evidence_url,
-                chat_transcript_attached: attached,
-                conversation_id: c.d_conversation_id,
-                status,
-                created_at: created_at.to_rfc3339(),
-            })
-        }
+    let dispute = match (
+        c.d_id,
+        c.d_contract_id,
+        c.d_reported_by_role,
+        c.d_reason,
+        c.d_chronology,
+        c.d_chat_transcript_attached,
+        c.d_status,
+        c.d_created_at,
+    ) {
+        (
+            Some(id),
+            Some(cid),
+            Some(role),
+            Some(reason),
+            Some(chronology),
+            Some(attached),
+            Some(status),
+            Some(created_at),
+        ) => Some(DisputeReport {
+            id,
+            contract_id: cid,
+            opportunity_id: c.d_opportunity_id,
+            reported_by_role: role,
+            reason,
+            chronology,
+            evidence_file_name: c.d_evidence_file_name,
+            evidence_url: c.d_evidence_url,
+            chat_transcript_attached: attached,
+            conversation_id: c.d_conversation_id,
+            status,
+            created_at: created_at.to_rfc3339(),
+        }),
         _ => None,
     };
 
@@ -696,13 +712,14 @@ pub async fn fetch_blind_talents_paginated(
         rows.truncate(limit.clamp(1, 50) as usize);
     }
     let next_cursor = if has_more {
-        rows.last().map(|last| {
-            encode_cursor(&CodeIdCursor {
-                code: last.candidate_code.clone(),
-                id: last.user_id.clone(),
+        rows.last()
+            .map(|last| {
+                encode_cursor(&CodeIdCursor {
+                    code: last.candidate_code.clone(),
+                    id: last.user_id.clone(),
+                })
             })
-        })
-        .transpose()?
+            .transpose()?
     } else {
         None
     };
@@ -888,7 +905,11 @@ pub async fn fetch_open_opportunities_paginated(
         None
     };
 
-    Ok((rows.into_iter().map(map_opp_row).collect(), next_cursor, has_more))
+    Ok((
+        rows.into_iter().map(map_opp_row).collect(),
+        next_cursor,
+        has_more,
+    ))
 }
 
 pub async fn fetch_user_applications(
@@ -1125,7 +1146,11 @@ pub async fn fetch_conversation_messages_paginated(
     };
 
     rows.reverse();
-    Ok((rows.into_iter().map(map_chat_msg_row).collect(), next_cursor, has_more))
+    Ok((
+        rows.into_iter().map(map_chat_msg_row).collect(),
+        next_cursor,
+        has_more,
+    ))
 }
 
 pub async fn fetch_user_wallet_transactions(
@@ -1189,7 +1214,11 @@ pub async fn fetch_wallet_transactions_paginated(
         None
     };
 
-    Ok((rows.into_iter().map(map_wallet_tx_row).collect(), next_cursor, has_more))
+    Ok((
+        rows.into_iter().map(map_wallet_tx_row).collect(),
+        next_cursor,
+        has_more,
+    ))
 }
 
 async fn fetch_user_token_ledger(
@@ -1475,7 +1504,10 @@ pub async fn fetch_workspace_snapshot(
     })
 }
 
-pub async fn fetch_contract_by_id(pool: &PgPool, contract_id: &str) -> Result<EscrowContract, AppError> {
+pub async fn fetch_contract_by_id(
+    pool: &PgPool,
+    contract_id: &str,
+) -> Result<EscrowContract, AppError> {
     let row: ContractWithDisputeRow = sqlx::query_as(
         r#"
         SELECT ec.id, ec.opportunity_id, ec.employer_id, ep.business_name,
@@ -1656,7 +1688,15 @@ pub async fn execute_escrow_release_tx(
     contract_id: &str,
     actor_user_id: Option<&str>,
     actor_role: &str,
-) -> Result<(VerifiableCertificate, SkillBadge, Option<ChatMessage>, String), AppError> {
+) -> Result<
+    (
+        VerifiableCertificate,
+        SkillBadge,
+        Option<ChatMessage>,
+        String,
+    ),
+    AppError,
+> {
     #[derive(FromRow)]
     struct LockedContract {
         id: String,
@@ -1687,7 +1727,9 @@ pub async fn execute_escrow_release_tx(
     let status = EscrowStatus::from_str_status(&locked.escrow_status)
         .ok_or_else(|| AppError::internal("Invalid escrow_status in DB"))?;
     if status == EscrowStatus::Released {
-        return Err(AppError::conflict("Dana Escrow sudah dicairkan sebelumnya."));
+        return Err(AppError::conflict(
+            "Dana Escrow sudah dicairkan sebelumnya.",
+        ));
     }
     if !can_employer_approve_release(status) {
         return Err(AppError::conflict(
@@ -1705,13 +1747,11 @@ pub async fn execute_escrow_release_tx(
     .await?;
 
     if !locked.opportunity_id.is_empty() && locked.opportunity_id != "direct_hire" {
-        sqlx::query(
-            "UPDATE opportunities SET status = 'completed', updated_at = $1 WHERE id = $2",
-        )
-        .bind(now)
-        .bind(&locked.opportunity_id)
-        .execute(&mut **tx)
-        .await?;
+        sqlx::query("UPDATE opportunities SET status = 'completed', updated_at = $1 WHERE id = $2")
+            .bind(now)
+            .bind(&locked.opportunity_id)
+            .execute(&mut **tx)
+            .await?;
     }
 
     let business_name: String =
@@ -1721,12 +1761,11 @@ pub async fn execute_escrow_release_tx(
             .await?
             .unwrap_or_else(|| "UMKM TiMu".to_string());
 
-    let talent_name: String =
-        sqlx::query_scalar("SELECT full_name FROM users WHERE id = $1")
-            .bind(&locked.talent_id)
-            .fetch_optional(&mut **tx)
-            .await?
-            .unwrap_or_else(|| "Talenta TiMu".to_string());
+    let talent_name: String = sqlx::query_scalar("SELECT full_name FROM users WHERE id = $1")
+        .bind(&locked.talent_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .unwrap_or_else(|| "Talenta TiMu".to_string());
 
     // 1. Wallet credit (90%) + Platform fee log (10%)
     let wtx_rel_id = format!("wtx_{}", &Uuid::new_v4().simple().to_string()[..8]);
@@ -1818,12 +1857,11 @@ pub async fn execute_escrow_release_tx(
     let cert_id = format!("cert_{}", &Uuid::new_v4().simple().to_string()[..8]);
     let skills_validated: Vec<String> = skills_vec.into_iter().take(3).collect();
 
-    let conv_id_opt: Option<String> = sqlx::query_scalar(
-        "SELECT id FROM conversations WHERE contract_id = $1 LIMIT 1",
-    )
-    .bind(&locked.id)
-    .fetch_optional(&mut **tx)
-    .await?;
+    let conv_id_opt: Option<String> =
+        sqlx::query_scalar("SELECT id FROM conversations WHERE contract_id = $1 LIMIT 1")
+            .bind(&locked.id)
+            .fetch_optional(&mut **tx)
+            .await?;
 
     let mut release_msg_opt = None;
     let mut conv_id_out = String::new();
@@ -2180,7 +2218,10 @@ fn _state_machine_smoke() {
         should_escalate_revision_to_dispute(2),
         can_file_dispute(EscrowStatus::Funded),
         can_cancel_opportunity_with_refund(OpportunityStatus::Open, 0),
-        can_cancel_shortlist(crate::domain::state_machine::ApplicationStatus::Shortlisted, false),
+        can_cancel_shortlist(
+            crate::domain::state_machine::ApplicationStatus::Shortlisted,
+            false,
+        ),
         REVIEW_WINDOW_HOURS,
     );
 }
