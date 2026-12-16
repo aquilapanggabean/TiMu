@@ -1,14 +1,32 @@
 pub mod audit_repo;
+pub mod iam_auth;
 pub mod repositories;
 pub mod seed;
 
+use iam_auth::{
+    generate_rds_iam_token, parse_rds_iam_target, should_use_rds_iam_auth, RdsIamTarget,
+};
 use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
     Executor, PgPool, Postgres, Transaction,
 };
 use std::{str::FromStr, time::Duration};
 
-pub async fn create_pool(database_url: &str) -> Result<PgPool, sqlx::Error> {
+const IAM_TOKEN_REFRESH_SECS: u64 = 600;
+const IAM_TOKEN_RETRY_SECS: u64 = 30;
+
+fn resolve_aws_region() -> String {
+    std::env::var("AWS_REGION")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "ap-southeast-1".to_string())
+}
+
+async fn build_connect_options(
+    database_url: &str,
+    aws_region: &str,
+) -> Result<(PgConnectOptions, Option<RdsIamTarget>), sqlx::Error> {
     let mut opts = PgConnectOptions::from_str(database_url)?;
     let is_pooled = database_url.contains("-pooler");
     // PgBouncer transaction pooling (Neon `-pooler` endpoints) must disable prepared statement caching
@@ -16,10 +34,30 @@ pub async fn create_pool(database_url: &str) -> Result<PgPool, sqlx::Error> {
         opts = opts.statement_cache_capacity(0);
     }
 
+    if should_use_rds_iam_auth(database_url) {
+        let target = parse_rds_iam_target(database_url, aws_region)
+            .map_err(|e| sqlx::Error::Configuration(e.into()))?;
+        let token = generate_rds_iam_token(&target)
+            .await
+            .map_err(|e| sqlx::Error::Configuration(e.into()))?;
+        opts = opts.password(&token);
+        return Ok((opts, Some(target)));
+    }
+
+    Ok((opts, None))
+}
+
+pub async fn create_pool(database_url: &str) -> Result<PgPool, sqlx::Error> {
+    let aws_region = resolve_aws_region();
+    let (opts, iam_target) = build_connect_options(database_url, &aws_region).await?;
+    let is_pooled = database_url.contains("-pooler");
+    let use_iam = iam_target.is_some();
+
     let mut builder = PgPoolOptions::new()
         .max_connections(16)
-        .min_connections(2)
-        .acquire_timeout(Duration::from_secs(10))
+        // Allow Aurora Serverless v2 auto-pause to 0 ACUs when idle
+        .min_connections(if use_iam { 0 } else { 2 })
+        .acquire_timeout(Duration::from_secs(if use_iam { 25 } else { 10 }))
         .idle_timeout(Duration::from_secs(300))
         .max_lifetime(Duration::from_secs(1800));
 
@@ -37,7 +75,60 @@ pub async fn create_pool(database_url: &str) -> Result<PgPool, sqlx::Error> {
         });
     }
 
-    builder.connect_with(opts).await
+    let pool = builder.connect_with(opts).await?;
+
+    if let Some(target) = iam_target {
+        let pool_ref = pool.clone();
+        tracing::info!(
+            db_host = %target.host,
+            db_user = %target.username,
+            region = %target.region,
+            refresh_secs = IAM_TOKEN_REFRESH_SECS,
+            "Initialized PostgreSQL pool with AWS RDS IAM authentication"
+        );
+        tokio::spawn(async move {
+            let mut wait_secs = IAM_TOKEN_REFRESH_SECS;
+            loop {
+                tokio::time::sleep(Duration::from_secs(wait_secs)).await;
+                match PgConnectOptions::from_str(&target.base_url) {
+                    Ok(mut fresh_opts) => {
+                        if target.base_url.contains("-pooler") {
+                            fresh_opts = fresh_opts.statement_cache_capacity(0);
+                        }
+                        match generate_rds_iam_token(&target).await {
+                            Ok(token) => {
+                                fresh_opts = fresh_opts.password(&token);
+                                pool_ref.set_connect_options(fresh_opts);
+                                wait_secs = IAM_TOKEN_REFRESH_SECS;
+                                tracing::info!(
+                                    db_host = %target.host,
+                                    db_user = %target.username,
+                                    "Refreshed RDS IAM database auth token"
+                                );
+                            }
+                            Err(err) => {
+                                wait_secs = IAM_TOKEN_RETRY_SECS;
+                                tracing::warn!(
+                                    error = %err,
+                                    retry_secs = wait_secs,
+                                    "Failed to refresh RDS IAM database auth token"
+                                );
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        wait_secs = IAM_TOKEN_RETRY_SECS;
+                        tracing::error!(
+                            error = %err,
+                            "Failed to parse base DB URL during IAM token refresh"
+                        );
+                    }
+                }
+            }
+        });
+    }
+
+    Ok(pool)
 }
 
 /// Starts a transaction with transaction-scoped `set_config(..., true)` timeouts (safe under PgBouncer transaction mode).
@@ -52,10 +143,15 @@ pub async fn begin_financial_tx(pool: &PgPool) -> Result<Transaction<'_, Postgre
 }
 
 pub async fn run_migrations(database_url_unpooled: &str) -> Result<(), String> {
+    let aws_region = resolve_aws_region();
+    let (opts, _) = build_connect_options(database_url_unpooled, &aws_region)
+        .await
+        .map_err(|e| format!("Failed to prepare DB connect options for migration: {e}"))?;
+
     let pool = PgPoolOptions::new()
         .max_connections(2)
-        .acquire_timeout(Duration::from_secs(20))
-        .connect(database_url_unpooled)
+        .acquire_timeout(Duration::from_secs(30))
+        .connect_with(opts)
         .await
         .map_err(|e| format!("Failed to connect to unpooled DB for migration: {e}"))?;
 
