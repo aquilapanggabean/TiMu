@@ -3,16 +3,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowSquareOut as ExternalLink,
   Certificate as Award,
-  Moon,
   PencilSimple as Edit3,
   PlusCircle as Sparkles,
   ShieldCheck,
   SignOut as LogOut,
-  Sun,
   UserCircle as UserRound,
 } from '@phosphor-icons/react';
 import { useWorkspace } from '../context/WorkspaceContext';
-import type { CurrencyCode, WorkspaceMode } from '../types/timu';
+import type { WorkspaceMode } from '../types/timu';
 import {
   CAREER_FIELD_OPTIONS,
   COLLABORATION_INTEREST_OPTIONS,
@@ -35,11 +33,7 @@ export const TalentProfilePage: React.FC = () => {
   const navigate = useNavigate();
   const {
     locale,
-    setLocale,
     currency,
-    setCurrency,
-    theme,
-    toggleTheme,
     loading,
     error,
     retryLoad,
@@ -371,51 +365,10 @@ export const TalentProfilePage: React.FC = () => {
       {/* 4. App Preferences & Sign Out */}
       <section className="rounded-[20px] border border-line bg-surface divide-y divide-line overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <span className="text-sm font-semibold text-ink">Bahasa</span>
-          <div className="inline-flex rounded-xl bg-subtle p-1">
-            {(['en', 'id'] as const).map((code) => (
-              <button
-                key={code}
-                type="button"
-                onClick={() => setLocale(code)}
-                className={`min-h-[36px] rounded-lg px-3.5 text-xs font-bold ${
-                  locale === code ? 'bg-surface text-ink shadow-xs' : 'text-muted'
-                }`}
-              >
-                {code === 'en' ? 'English' : 'Bahasa Indonesia'}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <label htmlFor="tal-pref-curr" className="text-sm font-semibold text-ink">
-            Mata Uang Pilihan
-          </label>
-          <select
-            id="tal-pref-curr"
-            value={currency}
-            onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-            className="min-h-[40px] rounded-xl border border-line-strong bg-canvas px-3 text-xs font-bold text-ink"
-          >
-            <option value="IDR">IDR (Rp)</option>
-            <option value="USD">USD ($)</option>
-            <option value="SGD">SGD (S$)</option>
-            <option value="EUR">EUR (€)</option>
-            <option value="GBP">GBP (£)</option>
-          </select>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <span className="text-sm font-semibold text-ink">Tampilan</span>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-line bg-canvas px-4 text-xs font-bold text-ink hover:bg-subtle"
-          >
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            {theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
-          </button>
+          <span className="text-sm font-semibold text-ink">Bahasa &amp; Mata Uang</span>
+          <span className="text-xs font-semibold text-muted">
+            Bahasa Indonesia · IDR (Rp)
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 text-xs text-muted">

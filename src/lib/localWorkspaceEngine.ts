@@ -49,8 +49,8 @@ import type {
   WorkMode,
 } from '../types/timu';
 
-// Bump storage key to v6 for opt-in single-mode -> dual-mode role activation
-const STORAGE_PREFIX = 'timu_local_workspace_v6_';
+// Bump storage key to v7 for expanded Indonesian Talenta & UMKM dummy dataset
+const STORAGE_PREFIX = 'timu_local_workspace_v7_';
 
 function randomId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;

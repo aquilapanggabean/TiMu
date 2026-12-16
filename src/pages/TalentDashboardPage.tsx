@@ -34,7 +34,9 @@ import { WorkTypeBadge } from '../components/StatusBadge';
 import { DisputeReportModal } from '../components/DisputeReportModal';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
+import { Card } from '../components/ui/card';
 import { InputField, Textarea } from '../components/ui/input';
+import { Progress } from '../components/ui/progress';
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
 
 /**
@@ -286,92 +288,97 @@ export const TalentDashboardPage: React.FC = () => {
         </div>
       )}
 
-      {/* Header Row (Figma P8 node 13:574) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <p className="type-label-ui text-emerald-ink">
-            {profile?.fullName || 'Talenta TiMu'} · Kode Anonim{' '}
-            <span className="font-mono-num">{talentProfile?.candidateCode || 'TM-1024'}</span> ·{' '}
-            {tier.labelId}
-          </p>
-          <h1 className="type-h1 text-ink">Dasbor Talenta &amp; Dompet Bersih</h1>
-        </div>
+      {/* Deep Navy Dompet & EXP Hero Panel */}
+      <section
+        aria-label="Ringkasan Dompet dan Progres Talenta"
+        className="rounded-[24px] bg-[var(--bg-navy)] p-6 sm:p-8 text-white shadow-focal"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-2 max-w-xl">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge className="bg-white/10 text-[#34D399] border-white/15">
+                {profile?.fullName || 'Talenta TiMu'} · Kode{' '}
+                <span className="font-mono-num">{talentProfile?.candidateCode || 'TM-1024'}</span>
+              </Badge>
+              <Badge className="bg-white/10 text-white border-white/15">{tier.labelId}</Badge>
+            </div>
+            <h1 className="type-h1 text-white">Dasbor Talenta &amp; Dompet Bersih</h1>
+            <p className="type-body-sm text-white/75">
+              Pantau saldo siap tarik (<span className="font-mono-num font-semibold text-white">90%</span> hak bersih),
+              progres EXP menuju tier berikutnya, dan proyek UMKM yang sudah mengunci dana Escrow.
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            type="button"
-            variant="emerald"
-            onClick={() => setWithdrawOpen(true)}
-          >
-            <DownloadSimple className="h-4 w-4" weight="bold" aria-hidden="true" />
-            <span>Tarik Dana</span>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setLedgerOpen(true)}
-          >
-            <Receipt className="h-4 w-4" weight="bold" aria-hidden="true" />
-            <span>Mutasi</span>
-          </Button>
-          {profile?.hasEmployerProfile && (
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Button
+              type="button"
+              variant="emerald"
+              onClick={() => setWithdrawOpen(true)}
+            >
+              <DownloadSimple className="h-4 w-4" weight="bold" aria-hidden="true" />
+              <span>Tarik Dana</span>
+            </Button>
             <Button
               type="button"
               variant="outline"
-              onClick={() => void handleSwitchToEmployer()}
+              onClick={() => setLedgerOpen(true)}
+              className="border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text-white"
             >
-              Beralih ke Mode UMKM
+              <Receipt className="h-4 w-4" weight="bold" aria-hidden="true" />
+              <span>Mutasi</span>
             </Button>
-          )}
-        </div>
-      </div>
-
-      {/* 3 KPI Cards (Figma P8 node 13:580) */}
-      <section
-        aria-label="Ringkasan Dompet dan Progres Talenta"
-        className="grid grid-cols-1 gap-5 sm:grid-cols-3"
-      >
-        <div className="flex flex-col gap-1.5 rounded-[var(--radius-lg)] border border-line-subtle bg-surface px-[22px] py-5">
-          <span className="type-body-sm text-caption">Saldo Dompet Siap Tarik</span>
-          <p className="type-mono-metric text-emerald-ink">
-            {formatMoney(Math.max(0, availableWalletMinor), 'IDR', locale)}
-          </p>
-          <span className="type-body-sm text-muted">
-            Hak bersih <span className="font-mono-num font-semibold text-ink">90%</span> · Min.
-            tarik <span className="font-mono-num font-semibold text-ink">Rp50.000</span>
-          </span>
-        </div>
-
-        <div className="flex flex-col gap-1.5 rounded-[var(--radius-lg)] border border-line-subtle bg-surface px-[22px] py-5">
-          <span className="type-body-sm text-caption">Escrow Dalam Peninjauan</span>
-          <p className="type-mono-metric text-brand">
-            {formatMoney(pendingEscrowMinor, 'IDR', locale)}
-          </p>
-          <span className="type-body-sm text-muted">
-            {activeContract ? (
-              <>
-                Proyek <span className="font-mono-num font-semibold text-ink">#{activeContract.id}</span>{' '}
-                · {activeContract.businessName}
-              </>
-            ) : (
-              'Belum ada kontrak tertahan'
+            {profile?.hasEmployerProfile && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void handleSwitchToEmployer()}
+                className="border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text-white"
+              >
+                Beralih ke Mode UMKM
+              </Button>
             )}
-          </span>
+          </div>
         </div>
 
-        <div className="flex flex-col gap-1.5 rounded-[var(--radius-lg)] border border-line-subtle bg-surface px-[22px] py-5">
-          <span className="type-body-sm text-caption">Progres EXP &amp; Tier</span>
-          <p className="type-mono-metric text-ink">{expPoints} EXP</p>
-          <span className="type-body-sm text-muted">
-            {firstQuestDone ? (
-              <>
-                First Quest Selesai (
-                <span className="font-mono-num font-semibold text-emerald-ink">+100 EXP</span>)
-              </>
-            ) : (
-              'Selesaikan First Quest untuk +100 EXP'
-            )}
-          </span>
+        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3 border-t border-white/15 pt-5">
+          <div className="rounded-xl bg-white/[0.06] px-4 py-3.5">
+            <span className="text-xs font-medium text-white/70">Saldo Dompet Siap Tarik</span>
+            <p className="mt-1 font-mono-num text-2xl font-bold text-[#34D399]">
+              {formatMoney(Math.max(0, availableWalletMinor), 'IDR', locale)}
+            </p>
+            <span className="text-xs text-white/70">
+              Hak bersih <span className="font-mono-num font-semibold text-white">90%</span> · Min.
+              tarik <span className="font-mono-num font-semibold text-white">Rp50.000</span>
+            </span>
+          </div>
+
+          <div className="rounded-xl bg-white/[0.06] px-4 py-3.5">
+            <span className="text-xs font-medium text-white/70">Escrow Dalam Peninjauan</span>
+            <p className="mt-1 font-mono-num text-2xl font-bold text-white">
+              {formatMoney(pendingEscrowMinor, 'IDR', locale)}
+            </p>
+            <span className="text-xs text-white/70 truncate block">
+              {activeContract
+                ? `#${activeContract.id} · ${activeContract.businessName}`
+                : 'Belum ada kontrak tertahan'}
+            </span>
+          </div>
+
+          <div className="rounded-xl bg-white/[0.06] px-4 py-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-white/70">Progres EXP &amp; Tier</span>
+              <span className="font-mono-num text-xs font-bold text-[#FBBF24]">
+                {expPoints} / {nextExpTarget} EXP
+              </span>
+            </div>
+            <Progress
+              value={firstQuestDone ? expPct : Math.min(100, expPct)}
+              className="h-2 bg-white/15 [&>*]:bg-[#34D399]"
+            />
+            <span className="block text-xs text-white/70">
+              {firstQuestDone ? 'First Quest Selesai (+100 EXP)' : 'Selesaikan First Quest (+100 EXP)'}
+            </span>
+          </div>
         </div>
       </section>
 
@@ -625,7 +632,7 @@ export const TalentDashboardPage: React.FC = () => {
         {/* Right Column (4/12): First Quest Progress, Profile Boosters, & Certificate Archive */}
         <div className="lg:col-span-4 space-y-5">
           {/* First Quest 5 Langkah Progress Card */}
-          <section className="rounded-[var(--radius-lg)] border border-line-subtle bg-surface p-5 space-y-4">
+          <Card className="p-5 space-y-4 shadow-card">
             <div className="flex items-center justify-between gap-2">
               <h2 className="type-h3 text-ink">First Quest 5 Langkah</h2>
               <Badge variant="emerald" className="font-mono-num">
@@ -633,19 +640,11 @@ export const TalentDashboardPage: React.FC = () => {
               </Badge>
             </div>
 
-            <div
-              role="progressbar"
-              aria-valuenow={expPoints}
-              aria-valuemin={0}
-              aria-valuemax={nextExpTarget}
+            <Progress
+              value={firstQuestDone ? 100 : expPct}
               aria-label="Progres EXP Level"
-              className="h-2.5 w-full overflow-hidden rounded-[var(--radius-sm)] bg-subtle"
-            >
-              <div
-                className="h-full rounded-[var(--radius-sm)] bg-emerald-accent transition-all duration-300"
-                style={{ width: `${firstQuestDone ? 100 : expPct}%` }}
-              />
-            </div>
+              className="h-2.5 bg-subtle [&>*]:bg-emerald-accent"
+            />
 
             <p className="type-body-sm text-muted">
               {firstQuestDone ? (
@@ -664,7 +663,7 @@ export const TalentDashboardPage: React.FC = () => {
                 <Link to="/talent/first-quest">Lanjutkan First Quest</Link>
               </Button>
             )}
-          </section>
+          </Card>
 
           {/* Profile Boosters Checklist (flat surface contrast, no box-in-box) */}
           <section className="rounded-[var(--radius-lg)] border border-line-subtle bg-surface p-5 space-y-3.5">

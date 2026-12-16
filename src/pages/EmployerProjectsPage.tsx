@@ -19,29 +19,23 @@ import {
 import { useWorkspace } from '../context/WorkspaceContext';
 import type {
   Application,
-  CurrencyCode,
   EscrowContract,
   Opportunity,
   OpportunityType,
-  WorkMode,
 } from '../types/timu';
 import {
   calculateEscrowBreakdown,
   canCancelOpportunityWithRefund,
   canCancelShortlist,
   canFileDispute,
-  CAREER_FIELD_OPTIONS,
   formatMoney,
   formatQuotaLabel,
   getOpportunityPostTierLabel,
   getOpportunityPostTokenCost,
   getTokenPackPriceMinor,
-  parseMajorToMinor,
-  POST_PROJECT_TOKEN_COST,
-  POST_TEAM_OR_HIRE_TOKEN_COST,
   TOKEN_PACKS,
 } from '../lib/domain';
-import { EscrowBreakdownBox } from '../components/EscrowBreakdownBox';
+import { EscrowDummyModal } from '../components/EscrowDummyModal';
 import { Modal } from '../components/Modal';
 import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
 import {
@@ -50,6 +44,11 @@ import {
   WorkTypeBadge,
 } from '../components/StatusBadge';
 import { DisputeReportModal } from '../components/DisputeReportModal';
+import { Badge } from '../components/ui/badge';
+import { Button } from '../components/ui/button';
+import { Card } from '../components/ui/card';
+import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
+import { ToggleGroup, ToggleGroupItem } from '../components/ui/toggle-group';
 
 function formatDateId(iso?: string): string {
   if (!iso) return '-';
@@ -95,7 +94,6 @@ export const EmployerProjectsPage: React.FC = () => {
     blindTalents,
     conversations,
     messagesByConversation,
-    publishOpportunity,
     confirmOpportunityEscrow,
     cancelOpportunityWithRefund,
     openApplicantChat,
@@ -110,23 +108,9 @@ export const EmployerProjectsPage: React.FC = () => {
   const isId = locale === 'id';
   const [activeTab, setActiveTab] = useState<'projects' | 'approvals' | 'contracts'>('projects');
   const [typeFilter, setTypeFilter] = useState<'all' | OpportunityType>('all');
-  const [createOpen, setCreateOpen] = useState(false);
   const [selectedOppId, setSelectedOppId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-
-  // Create Project Form
-  const [oppType, setOppType] = useState<OpportunityType>('escrow_gig');
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [deliverableScope, setDeliverableScope] = useState('');
-  const [careerField, setCareerField] = useState<string>(CAREER_FIELD_OPTIONS[1]);
-  const [workMode, setWorkMode] = useState<WorkMode>('onsite');
-  const [city, setCity] = useState(employerProfile?.city || 'Bandung');
-  const [budgetMajor, setBudgetMajor] = useState(currency === 'IDR' ? '300000' : '45');
-  const [budgetCurrency, setBudgetCurrency] = useState<CurrencyCode>(currency);
-  const [deadline, setDeadline] = useState('2026-12-28');
-  const [quotaTotal, setQuotaTotal] = useState<number>(1);
 
   // Modals for Pre-Publish Escrow, Cancel & Refund, Shortlist Cancel, Hire Escrow Double-Confirm, Shopee Release, Revision, Dispute
   const [pendingEscrowOpp, setPendingEscrowOpp] = useState<Opportunity | null>(null);
@@ -148,14 +132,19 @@ export const EmployerProjectsPage: React.FC = () => {
   const [revisionNote, setRevisionNote] = useState('');
 
   const [disputeContract, setDisputeContract] = useState<EscrowContract | null>(null);
+  const [dummyEscrowAction, setDummyEscrowAction] = useState<{
+    title: string;
+    subtitle: string;
+    amountMinor: number;
+    run: () => Promise<{ ok: boolean; error?: string }>;
+  } | null>(null);
 
-  // Support Easy Mode shortcut /employer/projects?create=1
+  // Unified create-project flow: redirect /employer/projects?create=1 to /umkm/projects/new
   useEffect(() => {
     if (searchParams.get('create') === '1') {
-      setCreateOpen(true);
-      setSearchParams({}, { replace: true });
+      navigate('/umkm/projects/new', { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, navigate, setSearchParams]);
 
   const myOpportunities = useMemo(
     () =>
@@ -196,79 +185,41 @@ export const EmployerProjectsPage: React.FC = () => {
     [employerContracts, selectedOppId]
   );
 
-  const handleCreateDraft = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedback(null);
-    const budgetMinor = parseMajorToMinor(budgetMajor, budgetCurrency);
-    if (!title.trim() || !description.trim() || budgetMinor <= 0) {
-      setFeedback({
-        type: 'error',
-        text: 'Lengkapi judul, deskripsi, dan nominal anggaran dengan benar.',
-      });
-      return;
-    }
-
-    setBusy(true);
-    const res = await publishOpportunity({
-      opportunityType: oppType,
-      title: title.trim(),
-      description: description.trim(),
-      deliverableScope: deliverableScope.trim() || description.trim(),
-      careerField,
-      workMode,
-      city: city.trim() || 'Bandung',
-      timezone: employerProfile?.timezone || 'UTC+7',
-      budgetMinor,
-      currency: budgetCurrency,
-      deadline,
-      quotaTotal: Math.max(1, Math.min(20, quotaTotal)),
-    });
-    setBusy(false);
-
-    if (!res.ok || !res.opportunity) {
-      setFeedback({ type: 'error', text: res.error || 'Gagal menyimpan draf proyek.' });
-      return;
-    }
-
-    setTitle('');
-    setDescription('');
-    setDeliverableScope('');
-    setQuotaTotal(1);
-    setCreateOpen(false);
-    // Pre-Publish Mandatory Escrow Lock: immediately open Escrow payment modal!
-    setPrePublishChecked(false);
-    setPendingEscrowOpp(res.opportunity);
-  };
-
   const [modalTokenError, setModalTokenError] = useState<string | null>(null);
   const [quickTopUpBusy, setQuickTopUpBusy] = useState(false);
 
-  const handleConfirmPrePublishEscrow = async () => {
+  const handleConfirmPrePublishEscrow = () => {
     if (!pendingEscrowOpp || !prePublishChecked) return;
-    const requiredTokens = getOpportunityPostTokenCost(pendingEscrowOpp);
-    setBusy(true);
+    const targetOpp = pendingEscrowOpp;
+    const requiredTokens = getOpportunityPostTokenCost(targetOpp);
     setFeedback(null);
     setModalTokenError(null);
-    const res = await confirmOpportunityEscrow(pendingEscrowOpp.id);
-    setBusy(false);
-    if (!res.ok) {
-      if (res.insufficientTokens) {
-        setModalTokenError(
-          res.error || `Saldo Token tidak mencukupi (butuh ${requiredTokens} Token).`
-        );
-      } else {
-        setFeedback({ type: 'error', text: res.error || 'Gagal mengonfirmasi pembayaran Escrow.' });
-      }
-      return;
-    }
     setPendingEscrowOpp(null);
-    setPrePublishChecked(false);
-    setModalTokenError(null);
-    setFeedback({
-      type: 'success',
-      text: easyMode
-        ? `Dana sudah aman di Rekening Bersama dan ${requiredTokens} Token tayang terpotong! Pekerjaan Anda sekarang tayang dan bisa dilamar pekerja.`
-        : `Pembayaran Escrow & pemotongan ${requiredTokens} Token berhasil! Status berubah menjadi Terbuka dan semua pelamar langsung terlihat.`,
+    setDummyEscrowAction({
+      title: `Setoran Escrow · ${targetOpp.title}`,
+      subtitle: `Potong ${requiredTokens} Token & kunci dana di Rekening Bersama TiMu`,
+      amountMinor: targetOpp.budgetMinor,
+      run: async () => {
+        setBusy(true);
+        const res = await confirmOpportunityEscrow(targetOpp.id);
+        setBusy(false);
+        if (!res.ok) {
+          const msg = res.insufficientTokens
+            ? res.error || `Saldo Token tidak mencukupi (butuh ${requiredTokens} Token).`
+            : res.error || 'Gagal mengonfirmasi pembayaran Escrow.';
+          setFeedback({ type: 'error', text: msg });
+          return { ok: false, error: msg };
+        }
+        setPrePublishChecked(false);
+        setModalTokenError(null);
+        setFeedback({
+          type: 'success',
+          text: easyMode
+            ? `Dana sudah aman di Rekening Bersama dan ${requiredTokens} Token tayang terpotong! Pekerjaan Anda sekarang tayang dan bisa dilamar pekerja.`
+            : `Pembayaran Escrow & pemotongan ${requiredTokens} Token berhasil! Status berubah menjadi Terbuka dan semua pelamar langsung terlihat.`,
+        });
+        return { ok: true };
+      },
     });
   };
 
@@ -337,42 +288,48 @@ export const EmployerProjectsPage: React.FC = () => {
     navigate(`/employer/chat?conv=${encodeURIComponent(res.conversationId)}`);
   };
 
-  const handleConfirmHireWithEscrow = async () => {
+  const handleConfirmHireWithEscrow = () => {
     if (!hireConfirmTarget || !hireEscrowChecked) return;
     const { app, opp } = hireConfirmTarget;
-    setBusy(true);
     setFeedback(null);
-
-    // No extra token deduction: applicants on 5-Token posted jobs are already open
-    const existingConv = conversations.find(
-      (c) => c.employerId === profile?.id && c.talentId === app.talentId
-    );
-
-    await updateApplicationStatus(app.id, 'hired');
-    const fundRes = await fundContract({
-      conversationId: existingConv?.id,
-      opportunityId: opp.id,
-      talentId: app.talentId,
-      title: opp.title,
-      scopeSummary: opp.deliverableScope,
-      grossAmountMinor: opp.budgetMinor,
-      currency: opp.currency,
-    });
-    setBusy(false);
-
-    if (!fundRes.ok) {
-      setFeedback({ type: 'error', text: fundRes.error || 'Gagal mengunci dana Escrow.' });
-      return;
-    }
-
     setHireConfirmTarget(null);
-    setHireEscrowChecked(false);
-    setSelectedOppId(null);
-    setFeedback({
-      type: 'success',
-      text: easyMode
-        ? `${getApplicantName(app)} resmi dipilih dan dana ditahan di Rekening Bersama Aman. Pekerjaan kini berstatus Aktif.`
-        : `${getApplicantName(app)} resmi di-hire dan dana ditahan di Escrow (tanpa potongan token tambahan). Status proyek kini Aktif.`,
+    setDummyEscrowAction({
+      title: `Kunci Dana Kontrak · ${opp.title}`,
+      subtitle: `Menunjuk ${getApplicantName(app)} (${app.candidateCode})`,
+      amountMinor: opp.budgetMinor,
+      run: async () => {
+        setBusy(true);
+        const existingConv = conversations.find(
+          (c) => c.employerId === profile?.id && c.talentId === app.talentId
+        );
+        await updateApplicationStatus(app.id, 'hired');
+        const fundRes = await fundContract({
+          conversationId: existingConv?.id,
+          opportunityId: opp.id,
+          talentId: app.talentId,
+          title: opp.title,
+          scopeSummary: opp.deliverableScope,
+          grossAmountMinor: opp.budgetMinor,
+          currency: opp.currency,
+        });
+        setBusy(false);
+
+        if (!fundRes.ok) {
+          const msg = fundRes.error || 'Gagal mengunci dana Escrow.';
+          setFeedback({ type: 'error', text: msg });
+          return { ok: false, error: msg };
+        }
+
+        setHireEscrowChecked(false);
+        setSelectedOppId(null);
+        setFeedback({
+          type: 'success',
+          text: easyMode
+            ? `${getApplicantName(app)} resmi dipilih dan dana ditahan di Rekening Bersama Aman. Pekerjaan kini berstatus Aktif.`
+            : `${getApplicantName(app)} resmi di-hire dan dana ditahan di Escrow (tanpa potongan token tambahan). Status proyek kini Aktif.`,
+        });
+        return { ok: true };
+      },
     });
   };
 
@@ -438,89 +395,57 @@ export const EmployerProjectsPage: React.FC = () => {
           </p>
         </div>
 
-        {/* 3 Clear Tabs: Proyek Saya | Menunggu Persetujuan | Kontrak & Talenta */}
-        <div role="tablist" className="inline-flex flex-wrap rounded-xl bg-subtle p-1 gap-1">
-          <button
-            type="button"
-            role="tab"
-            data-testid="tab-employer-projects"
-            aria-selected={activeTab === 'projects'}
-            onClick={() => setActiveTab('projects')}
-            className={`min-h-[42px] rounded-lg px-3.5 text-xs font-bold transition-colors whitespace-nowrap ${
-              activeTab === 'projects'
-                ? 'bg-surface text-ink shadow-xs'
-                : 'text-muted hover:text-ink'
-            }`}
-          >
-            {projectWord} ({totalMyOppCount})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            data-testid="tab-employer-approvals"
-            aria-selected={activeTab === 'approvals'}
-            onClick={() => setActiveTab('approvals')}
-            className={`inline-flex min-h-[42px] items-center gap-2 rounded-lg px-3.5 text-xs font-bold transition-colors whitespace-nowrap ${
-              activeTab === 'approvals'
-                ? 'bg-surface text-ink shadow-xs'
-                : 'text-muted hover:text-ink'
-            }`}
-          >
-            <span>{easyMode ? 'Periksa Hasil Kerja' : 'Menunggu Persetujuan'}</span>
-            {awaitingApprovalContracts.length > 0 && (
-              <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-indigo-600 px-1.5 py-0.5 text-[11px] font-extrabold text-white tabular-nums">
-                {awaitingApprovalContracts.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            data-testid="tab-employer-contracts"
-            aria-selected={activeTab === 'contracts'}
-            onClick={() => setActiveTab('contracts')}
-            className={`min-h-[42px] rounded-lg px-3.5 text-xs font-bold transition-colors whitespace-nowrap ${
-              activeTab === 'contracts'
-                ? 'bg-surface text-ink shadow-xs'
-                : 'text-muted hover:text-ink'
-            }`}
-          >
-            {easyMode
-              ? `Kontrak & Pekerja (${employerContracts.length})`
-              : `Kontrak & Talenta (${employerContracts.length + unlockedTalents.length})`}
-          </button>
-        </div>
+        {/* 3 Clear Tabs via shadcn Tabs */}
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => setActiveTab(v as 'projects' | 'approvals' | 'contracts')}
+        >
+          <TabsList className="flex-wrap h-auto">
+            <TabsTrigger value="projects" data-testid="tab-employer-projects">
+              {projectWord} ({totalMyOppCount})
+            </TabsTrigger>
+            <TabsTrigger value="approvals" data-testid="tab-employer-approvals" className="gap-2">
+              <span>{easyMode ? 'Periksa Hasil Kerja' : 'Menunggu Persetujuan'}</span>
+              {awaitingApprovalContracts.length > 0 && (
+                <Badge variant="brand" className="font-mono-num px-1.5 py-0 text-[11px]">
+                  {awaitingApprovalContracts.length}
+                </Badge>
+              )}
+            </TabsTrigger>
+            <TabsTrigger value="contracts" data-testid="tab-employer-contracts">
+              {easyMode
+                ? `Kontrak & Pekerja (${employerContracts.length})`
+                : `Kontrak & Talenta (${employerContracts.length + unlockedTalents.length})`}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
       </div>
 
-      {/* Urgent Banner if any deliverable is waiting for Shopee-style approval */}
+      {/* Urgent Banner if any deliverable is waiting for approval */}
       {awaitingApprovalContracts.length > 0 && activeTab !== 'approvals' && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-500/50 bg-indigo-50 px-5 py-4 text-indigo-950 dark:bg-indigo-950/60 dark:text-indigo-100">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand/30 bg-brand-soft px-5 py-4 text-ink">
           <div className="flex items-center gap-3">
-            <Clock className="h-5 w-5 shrink-0 text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
+            <Clock className="h-5 w-5 shrink-0 text-brand" weight="bold" aria-hidden="true" />
             <p className="text-sm font-bold">
-              Ada {awaitingApprovalContracts.length} hasil kerja menunggu persetujuan Anda (batas pemeriksaan 3x24 jam).
+              Ada {awaitingApprovalContracts.length} hasil kerja menunggu persetujuan Anda (batas pemeriksaan 3×24 jam).
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setActiveTab('approvals')}
-            className="min-h-[40px] rounded-xl bg-indigo-600 px-4 text-xs font-extrabold text-white hover:bg-indigo-700"
-          >
+          <Button type="button" variant="brand" size="sm" onClick={() => setActiveTab('approvals')}>
             Periksa Sekarang →
-          </button>
+          </Button>
         </div>
       )}
 
-      {/* Primary Create Project Trigger */}
+      {/* Primary Create Project Trigger -> Unified /umkm/projects/new */}
       <button
         type="button"
         data-testid="open-create-project-btn"
-        onClick={() => setCreateOpen(true)}
+        onClick={() => navigate('/umkm/projects/new')}
         className="flex w-full min-h-[68px] items-center justify-between gap-4 rounded-[20px] border-2 border-dashed border-line-strong bg-surface px-5 py-4 text-left transition-colors hover:border-brand hover:bg-subtle/60"
       >
         <div className="flex items-center gap-3.5">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gold text-gold-fg">
-            <Plus className="h-6 w-6 stroke-[2.25]" aria-hidden="true" />
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand text-brand-fg">
+            <Plus className="h-6 w-6" weight="bold" aria-hidden="true" />
           </span>
           <div>
             <span className="block text-sm font-extrabold text-ink">
@@ -529,13 +454,13 @@ export const EmployerProjectsPage: React.FC = () => {
             <span className="text-xs text-muted">
               {easyMode
                 ? 'Dana disetor ke Rekening Bersama Aman sebelum pekerjaan ditayangkan.'
-                : 'Mendukung Proyek, Part-Time, & Full-Time · Kuota Individu/Tim · Escrow Wajib Pra-Tayang.'}
+                : 'Wizard 3 langkah · Mendukung Proyek, Part-Time, & Full-Time · Escrow Wajib Pra-Tayang.'}
             </span>
           </div>
         </div>
-        <span className="hidden sm:inline-flex shrink-0 rounded-full bg-gold-soft px-3 py-1 text-xs font-bold text-gold-soft-fg">
+        <Badge variant="gold" className="hidden sm:inline-flex shrink-0">
           {escrowLabel}
-        </span>
+        </Badge>
       </button>
 
       {feedback && (
@@ -554,8 +479,15 @@ export const EmployerProjectsPage: React.FC = () => {
       {/* TAB 1: PROYEK SAYA (Unified Work Type Filter + Quota + Pre-Publish Escrow + Cancel/Refund) */}
       {activeTab === 'projects' && (
         <div className="space-y-4">
-          {/* Unified Work Type Filter */}
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Unified Work Type Filter via shadcn ToggleGroup */}
+          <ToggleGroup
+            type="single"
+            value={typeFilter}
+            onValueChange={(v) => setTypeFilter((v as 'all' | OpportunityType) || 'all')}
+            variant="outline"
+            spacing={2}
+            className="flex flex-wrap"
+          >
             {(
               [
                 { id: 'all', label: 'Semua Tipe' },
@@ -564,36 +496,29 @@ export const EmployerProjectsPage: React.FC = () => {
                 { id: 'full_time', label: 'Full-Time' },
               ] as const
             ).map((chip) => (
-              <button
+              <ToggleGroupItem
                 key={chip.id}
-                type="button"
-                onClick={() => setTypeFilter(chip.id)}
-                className={`min-h-[38px] rounded-xl border px-3.5 text-xs font-bold transition-colors ${
-                  typeFilter === chip.id
-                    ? 'border-brand bg-brand text-brand-fg'
-                    : 'border-line bg-surface text-muted hover:text-ink'
-                }`}
+                value={chip.id}
+                className="min-h-[38px] px-3.5 text-xs font-bold data-[state=on]:bg-brand data-[state=on]:text-brand-fg data-[state=on]:border-brand"
               >
                 {chip.label}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {myOpportunities.length === 0 ? (
-              <div className="col-span-full rounded-[20px] border border-line bg-surface p-10 text-center space-y-3">
+              <Card className="col-span-full p-10 text-center space-y-3">
                 <h2 className="type-h2 text-ink">Belum ada {projectWord.toLowerCase()} di kategori ini</h2>
                 <p className="text-sm text-muted">
                   Buat {projectWord.toLowerCase()} pertama Anda dan amankan dana di {escrowLabel} agar tampil ke talenta.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setCreateOpen(true)}
-                  className="min-h-[46px] rounded-xl bg-gold px-5 text-sm font-extrabold text-gold-fg"
-                >
-                  Buat {projectWord} Baru
-                </button>
-              </div>
+                <div className="pt-1">
+                  <Button type="button" variant="brand" onClick={() => navigate('/umkm/projects/new')}>
+                    Buat {projectWord} Baru
+                  </Button>
+                </div>
+              </Card>
             ) : (
               myOpportunities.map((opp) => {
                 const oppApps = applications.filter((a) => a.opportunityId === opp.id);
@@ -981,223 +906,6 @@ export const EmployerProjectsPage: React.FC = () => {
           )}
         </div>
       )}
-
-      {/* DRAWER: CREATE PROJECT (with Quota & Work Type -> triggers Pre-Publish Mandatory Escrow) */}
-      <Modal
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        variant="drawer"
-        title={easyMode ? 'Buat Pekerjaan Baru' : 'Buat Proyek / Lowongan Baru'}
-        description={
-          easyMode
-            ? 'Setelah formulir disimpan, Anda akan diminta menyetor dana ke Rekening Bersama Aman sebelum pekerjaan tayang.'
-            : 'Proyek tersimpan sebagai Menunggu Pembayaran hingga dana Escrow dikonfirmasi, agar pelamar dijamin aman.'
-        }
-      >
-        <form onSubmit={handleCreateDraft} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="opp-type" className="block text-xs font-bold text-ink mb-1.5">
-                Tipe Pekerjaan
-              </label>
-              <select
-                id="opp-type"
-                value={oppType}
-                onChange={(e) => setOppType(e.target.value as OpportunityType)}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
-              >
-                <option value="escrow_gig">Proyek</option>
-                <option value="part_time">Part-Time</option>
-                <option value="full_time">Full-Time</option>
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="opp-quota" className="block text-xs font-bold text-ink mb-1.5">
-                Kuota Talenta (Orang)
-              </label>
-              <input
-                id="opp-quota"
-                type="number"
-                min={1}
-                max={20}
-                value={quotaTotal}
-                onChange={(e) => setQuotaTotal(Math.max(1, Math.min(20, Number(e.target.value) || 1)))}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink tabular-nums"
-              />
-              <p className="mt-1 text-[11px] font-semibold text-muted">
-                {quotaTotal === 1 ? 'Individu (1 Orang)' : `Tim (${quotaTotal} Orang)`}
-              </p>
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="opp-title" className="block text-xs font-bold text-ink mb-1.5">
-              Judul {projectWord}
-            </label>
-            <input
-              id="opp-title"
-              type="text"
-              required
-              placeholder="Contoh: Desain stiker kemasan kopi & banner promo"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="opp-field" className="block text-xs font-bold text-ink mb-1.5">
-                Bidang Keahlian
-              </label>
-              <select
-                id="opp-field"
-                value={careerField}
-                onChange={(e) => setCareerField(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3 text-sm text-ink"
-              >
-                {CAREER_FIELD_OPTIONS.map((f) => (
-                  <option key={f} value={f}>
-                    {f}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="opp-mode" className="block text-xs font-bold text-ink mb-1.5">
-                Mode Kerja
-              </label>
-              <select
-                id="opp-mode"
-                value={workMode}
-                onChange={(e) => setWorkMode(e.target.value as WorkMode)}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3 text-sm text-ink"
-              >
-                <option value="onsite">On-site (Di Lokasi)</option>
-                <option value="hybrid">Hybrid</option>
-                <option value="remote">Remote (Jarak Jauh)</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-3">
-            <div className="col-span-2">
-              <label htmlFor="opp-budget" className="block text-xs font-bold text-ink mb-1.5">
-                Nominal Anggaran / Gaji
-              </label>
-              <input
-                id="opp-budget"
-                type="number"
-                min={1}
-                required
-                value={budgetMajor}
-                onChange={(e) => setBudgetMajor(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink tabular-nums"
-              />
-            </div>
-            <div>
-              <label htmlFor="opp-curr" className="block text-xs font-bold text-ink mb-1.5">
-                Mata Uang
-              </label>
-              <select
-                id="opp-curr"
-                value={budgetCurrency}
-                onChange={(e) => setBudgetCurrency(e.target.value as CurrencyCode)}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-2.5 text-sm text-ink"
-              >
-                <option value="IDR">IDR</option>
-                <option value="USD">USD</option>
-                <option value="SGD">SGD</option>
-                <option value="EUR">EUR</option>
-                <option value="GBP">GBP</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="opp-city" className="block text-xs font-bold text-ink mb-1.5">
-                Kota
-              </label>
-              <input
-                id="opp-city"
-                type="text"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
-              />
-            </div>
-            <div>
-              <label htmlFor="opp-deadline" className="block text-xs font-bold text-ink mb-1.5">
-                Batas Waktu
-              </label>
-              <input
-                id="opp-deadline"
-                type="date"
-                value={deadline}
-                onChange={(e) => setDeadline(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="opp-desc" className="block text-xs font-bold text-ink mb-1.5">
-              Deskripsi & Hasil Kerja yang Diharapkan
-            </label>
-            <textarea
-              id="opp-desc"
-              rows={3}
-              required
-              placeholder="Jelaskan detail pekerjaan, format file akhir, dan target waktu..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink"
-            />
-          </div>
-
-          <EscrowBreakdownBox
-            grossAmountMinor={parseMajorToMinor(budgetMajor, budgetCurrency)}
-            currency={budgetCurrency}
-          />
-
-          {(() => {
-            const draftTokenCost = getOpportunityPostTokenCost({ opportunityType: oppType, quotaTotal });
-            const draftTierLabel = getOpportunityPostTierLabel({ opportunityType: oppType, quotaTotal }, isId);
-            return (
-              <>
-                <div
-                  data-testid="create-project-token-summary"
-                  className="rounded-xl border border-gold/50 bg-gold-soft px-3.5 py-2.5 text-xs text-gold-soft-fg space-y-1.5"
-                >
-                  <div className="flex items-center justify-between gap-2 font-extrabold">
-                    <span>Biaya Tayang · {draftTierLabel}</span>
-                    <span className="tabular-nums">{draftTokenCost} Token</span>
-                  </div>
-                  <p className="opacity-90 leading-relaxed">
-                    <strong>{POST_PROJECT_TOKEN_COST} Token</strong> untuk Proyek Satuan (1 orang) ·{' '}
-                    <strong>{POST_TEAM_OR_HIRE_TOKEN_COST} Token</strong> untuk Part-Time, Full-Time, atau Proyek Tim (&gt;1 orang).
-                    Sudah termasuk <strong>akses terbuka ke semua profil &amp; chat pelamar</strong> (saldo saat ini:{' '}
-                    <strong>{employerProfile?.tokenBalance ?? 0} Token</strong>).
-                  </p>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={busy}
-                  data-testid="submit-create-project-btn"
-                  className="w-full min-h-[50px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
-                >
-                  {busy
-                    ? 'Menyimpan...'
-                    : `Lanjut ke Pembayaran ${escrowLabel} (${draftTokenCost} Token) →`}
-                </button>
-              </>
-            );
-          })()}
-        </form>
-      </Modal>
 
       {/* MODAL: PRE-PUBLISH MANDATORY ESCROW PAYMENT + TIERED TOKEN PUBLISHING FEE (5 OR 10 TOKENS) */}
       <Modal
@@ -1917,6 +1625,18 @@ export const EmployerProjectsPage: React.FC = () => {
           }}
         />
       )}
+
+      <EscrowDummyModal
+        open={Boolean(dummyEscrowAction)}
+        onClose={() => setDummyEscrowAction(null)}
+        title={dummyEscrowAction?.title || 'Setoran Escrow TiMu'}
+        subtitle={dummyEscrowAction?.subtitle}
+        amountMinor={dummyEscrowAction?.amountMinor || 0}
+        onConfirm={async () => {
+          if (!dummyEscrowAction) return { ok: false };
+          return dummyEscrowAction.run();
+        }}
+      />
     </div>
   );
 };

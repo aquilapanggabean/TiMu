@@ -6,9 +6,7 @@ import {
   Briefcase,
   Eye,
   EyeSlash,
-  Moon,
   Stack,
-  Sun,
   User,
 } from '@phosphor-icons/react';
 import { useWorkspace } from '../context/WorkspaceContext';
@@ -33,17 +31,12 @@ function isSafeInternalNext(nextRaw: string | null): nextRaw is string {
 export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
   useEntrance('aside > *, main > *', [mode], { staggerMs: 90 });
   const {
-    locale,
-    setLocale,
-    theme,
-    toggleTheme,
     signInWithAccount,
     demoPresets,
     signInWithDemoPreset,
   } = useWorkspace();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const isId = locale === 'id';
 
   const roleParam = searchParams.get('role');
   const nextPath = searchParams.get('next');
@@ -52,7 +45,6 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
   const [selectedRole, setSelectedRole] = useState<WorkspaceMode>(initialRole);
   const [fullName, setFullName] = useState('');
   const [businessName, setBusinessName] = useState('');
-  const [birthYear, setBirthYear] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -91,11 +83,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
     handleSelectRole(targetRole);
 
     if (mode === 'signup' && fullName.trim().length < 2) {
-      setStatusMessage(
-        isId
-          ? 'Masukkan nama lengkap minimal 2 karakter.'
-          : 'Enter your full name (at least 2 characters).'
-      );
+      setStatusMessage('Masukkan nama lengkap minimal 2 karakter.');
       return;
     }
 
@@ -114,18 +102,10 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
 
     if (!email.includes('@') || password.length < 6) {
       setStatusMessage(
-        isId
-          ? 'Masukkan alamat email terdaftar yang valid dan kata sandi minimal 6 karakter.'
-          : 'Enter a valid email address and a password with at least 6 characters.'
+        'Masukkan alamat email terdaftar yang valid dan kata sandi minimal 6 karakter.'
       );
       return;
     }
-
-    const parsedYear = birthYear.trim() ? Number.parseInt(birthYear.trim(), 10) : undefined;
-    const validBirthYear =
-      parsedYear && parsedYear >= 1930 && parsedYear <= new Date().getFullYear() - 15
-        ? parsedYear
-        : undefined;
 
     setSubmitting(true);
     const res = await signInWithAccount({
@@ -135,7 +115,6 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
       password,
       role: targetRole,
       isSignup: mode === 'signup',
-      birthYear: validBirthYear,
     });
     setSubmitting(false);
 
@@ -143,10 +122,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
       navigateAfterAuth(res.activeMode, res.isDualMode);
     } else {
       setStatusMessage(
-        res.error ||
-          (isId
-            ? 'Gagal memproses akun. Periksa kembali email dan kata sandi Anda.'
-            : 'Unable to sign in. Please verify your email and password.')
+        res.error || 'Gagal memproses akun. Periksa kembali email dan kata sandi Anda.'
       );
     }
   };
@@ -179,7 +155,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
             className="inline-flex min-h-[44px] items-center gap-2 type-label-ui text-[#94A3B8] hover:text-white transition-colors"
           >
             <ArrowLeft className="h-4 w-4" weight="bold" aria-hidden="true" />
-            <span>{isId ? 'Kembali ke Beranda' : 'Back to Home'}</span>
+            <span>Kembali ke Beranda</span>
           </Link>
 
           <p className="type-label-ui text-[#34D399]">
@@ -187,21 +163,13 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
           </p>
 
           <h2 className="type-h1 text-white max-w-[468px]">
-            {isId
-              ? 'Kolaborasi aman dengan dana terkunci sejak hari pertama.'
-              : 'Secure collaboration with funds locked in escrow from day one.'}
+            Kolaborasi aman dengan dana terkunci sejak hari pertama.
           </h2>
 
           <p className="type-body text-[#94A3B8] max-w-[468px]">
-            {isId ? (
-              <>
-                Setiap proyek didanai pra-tayang, ditinjau hingga{' '}
-                <span className="font-mono-num font-semibold text-white">3×24 jam</span>, dan
-                diakhiri sertifikat QR terverifikasi publik.
-              </>
-            ) : (
-              'Every project is pre-funded in escrow, reviewed within 72 hours, and sealed with a public QR completion certificate.'
-            )}
+            Setiap proyek didanai pra-tayang, ditinjau hingga{' '}
+            <span className="font-mono-num font-semibold text-white">3×24 jam</span>, dan
+            diakhiri sertifikat QR terverifikasi publik.
           </p>
         </div>
 
@@ -246,80 +214,42 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
       {/* Right 7/12 Form Panel (Figma P3 node 10:529) */}
       <main className="lg:col-span-7 flex flex-col justify-center px-5 py-8 sm:px-8 lg:px-14">
         <div className="mx-auto w-full max-w-[440px] space-y-4">
-          {/* Mobile Back & Theme/Language Controls */}
-          <div className="flex items-center justify-between gap-3">
+          {/* Mobile Back Link */}
+          <div className="flex items-center justify-between gap-3 lg:hidden">
             <Link
               to="/"
-              className="lg:hidden inline-flex min-h-[44px] items-center gap-1.5 type-label-ui text-muted hover:text-ink transition-colors"
+              className="inline-flex min-h-[44px] items-center gap-1.5 type-label-ui text-muted hover:text-ink transition-colors"
             >
               <ArrowLeft className="h-4 w-4" weight="bold" aria-hidden="true" />
-              <span>{isId ? 'Kembali ke Beranda' : 'Back to Home'}</span>
+              <span>Kembali ke Beranda</span>
             </Link>
-            <div className="hidden lg:block" />
-
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setLocale(isId ? 'en' : 'id')}
-                aria-label={isId ? 'Switch language to English' : 'Ubah bahasa ke Indonesia'}
-              >
-                {isId ? 'ID' : 'EN'}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                onClick={toggleTheme}
-                aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
-              >
-                {theme === 'dark' ? (
-                  <Sun className="h-4 w-4" weight="bold" aria-hidden="true" />
-                ) : (
-                  <Moon className="h-4 w-4" weight="bold" aria-hidden="true" />
-                )}
-              </Button>
-            </div>
           </div>
 
-          {/* Auth Card (Figma node 10:530) */}
+          {/* Auth Card */}
           <div className="rounded-[var(--radius-xl)] border border-line-subtle bg-surface p-7 sm:p-8 shadow-card space-y-[18px]">
             <TimuLogo showTagline />
 
             <div className="space-y-1.5">
               <h1 className="type-h2 text-ink">
-                {mode === 'signup'
-                  ? isId
-                    ? 'Buat Akun Ruang Kerja TiMu'
-                    : 'Create Your TiMu Workspace'
-                  : isId
-                  ? 'Masuk ke Ruang Kerja TiMu'
-                  : 'Sign in to TiMu Workspace'}
+                {mode === 'signup' ? 'Buat Akun TiMu' : 'Masuk ke Ruang Kerja TiMu'}
               </h1>
               <p className="type-body-sm text-caption">
                 {mode === 'signup'
-                  ? isId
-                    ? 'Pilih peran awal Anda. Peran kedua dapat diaktifkan kapan saja dari dalam ruang kerja.'
-                    : 'Choose your starting role. You can activate the second mode anytime.'
-                  : isId
-                  ? 'Pilih masuk sebagai pemilik UMKM atau beralih ke mode Talenta.'
-                  : 'Sign in as an SME owner or switch directly into Talent mode.'}
+                  ? 'Pilih peran akun Anda (Talenta atau UMKM). Peran lainnya dapat ditambahkan kapan saja di ruang kerja.'
+                  : 'Pilih masuk sebagai pemilik UMKM atau beralih ke mode Talenta.'}
               </p>
             </div>
 
             {nextPath?.startsWith('/admin') && (
               <div className="rounded-[var(--radius-md)] bg-brand-soft p-3.5 type-body-sm font-semibold text-brand">
-                {isId
-                  ? 'Autentikasi diperlukan untuk membuka Konsol Admin TiMu. Masuk dengan akun Administrator atau Mediator.'
-                  : 'Authentication is required to open the TiMu Admin Console.'}
+                Autentikasi diperlukan untuk membuka Konsol Admin TiMu. Masuk dengan akun Administrator atau Mediator.
               </div>
             )}
 
             {mode === 'signup' && (
               <div
                 role="radiogroup"
-                aria-label={isId ? 'Peran awal' : 'Starting workspace role'}
+                aria-label="Peran awal"
                 className="grid grid-cols-2 gap-2.5"
               >
                 <button
@@ -336,7 +266,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                 >
                   <span className="flex items-center gap-1.5 type-label-ui text-ink">
                     <Briefcase className="h-4 w-4 text-brand" weight="duotone" aria-hidden="true" />
-                    {isId ? 'UMKM' : 'SME'}
+                    UMKM
                   </span>
                   <span className="mt-0.5 text-[11px] text-caption">
                     Bonus <span className="font-mono-num font-semibold">3 Token</span> baru
@@ -357,7 +287,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                 >
                   <span className="flex items-center gap-1.5 type-label-ui text-ink">
                     <User className="h-4 w-4 text-brand" weight="duotone" aria-hidden="true" />
-                    {isId ? 'Talenta' : 'Talent'}
+                    Talenta
                   </span>
                   <span className="mt-0.5 text-[11px] text-caption">
                     First Quest <span className="font-mono-num font-semibold">+100 EXP</span>
@@ -371,72 +301,51 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                 <>
                   <InputField
                     id="auth-name"
-                    label={isId ? 'Nama Lengkap' : 'Full Name'}
+                    label="Nama lengkap"
                     type="text"
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder={isId ? 'Nama lengkap Anda' : 'Your full name'}
+                    placeholder="Nama lengkap Anda"
                   />
 
                   {selectedRole === 'employer' && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <InputField
-                        id="auth-biz"
-                        label={isId ? 'Nama Usaha (Opsional)' : 'Business Name'}
-                        type="text"
-                        value={businessName}
-                        onChange={(e) => setBusinessName(e.target.value)}
-                        placeholder={isId ? 'Nama usaha Anda' : 'Your business name'}
-                      />
-                      <InputField
-                        id="auth-birth-year"
-                        label={isId ? 'Tahun Lahir (Opsional)' : 'Birth Year'}
-                        type="number"
-                        min={1930}
-                        max={2012}
-                        value={birthYear}
-                        onChange={(e) => setBirthYear(e.target.value)}
-                        placeholder="1978"
-                        className="font-mono-num"
-                      />
-                    </div>
+                    <InputField
+                      id="auth-biz"
+                      label="Nama Usaha (opsional)"
+                      type="text"
+                      value={businessName}
+                      onChange={(e) => setBusinessName(e.target.value)}
+                      placeholder="Contoh: Warung Maju"
+                    />
                   )}
                 </>
               )}
 
               <InputField
                 id="auth-email"
-                label={isId ? 'Email Terdaftar' : 'Registered Email'}
+                label="Alamat email"
                 type="email"
                 required={!IS_DEMO_MODE || mode === 'signup'}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="nama@usaha.id"
+                placeholder={selectedRole === 'talent' ? 'email@pribadi.com' : 'email@usaha.com'}
               />
 
               <InputField
                 id="auth-password"
-                label={isId ? 'Kata Sandi' : 'Password'}
+                label="Kata sandi"
                 type={showPassword ? 'text' : 'password'}
                 required={!IS_DEMO_MODE || mode === 'signup'}
                 minLength={6}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder={isId ? 'Minimal 6 karakter' : 'Minimum 6 characters'}
+                placeholder="Minimal 6 karakter"
                 rightSlot={
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={
-                      showPassword
-                        ? isId
-                          ? 'Sembunyikan kata sandi'
-                          : 'Hide password'
-                        : isId
-                        ? 'Tampilkan kata sandi'
-                        : 'Show password'
-                    }
+                    aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
                     className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-sm)] text-caption hover:text-ink transition-colors"
                   >
                     {showPassword ? (
@@ -468,9 +377,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                   >
                     {submitting && selectedRole === 'employer'
                       ? 'Memproses...'
-                      : isId
-                      ? 'Masuk Sebagai UMKM'
-                      : 'Sign In as SME'}
+                      : 'Masuk Sebagai UMKM'}
                   </Button>
                   <Button
                     type="button"
@@ -481,9 +388,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                   >
                     {submitting && selectedRole === 'talent'
                       ? 'Memproses...'
-                      : isId
-                      ? 'Masuk Sebagai Talenta'
-                      : 'Sign In as Talent'}
+                      : 'Masuk Sebagai Talenta'}
                   </Button>
                 </div>
               ) : (
@@ -493,13 +398,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                   disabled={submitting}
                   className="w-full"
                 >
-                  {submitting
-                    ? isId
-                      ? 'Memproses...'
-                      : 'Creating account...'
-                    : isId
-                    ? 'Buat Akun Sekarang'
-                    : 'Create Account'}
+                  {submitting ? 'Memproses...' : 'Daftar dengan Email'}
                 </Button>
               )}
             </form>
@@ -508,7 +407,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
               <div className="space-y-2.5 pt-3 border-t border-line-subtle">
                 <div className="flex items-center justify-between">
                   <span className="type-label-micro text-caption">
-                    {isId ? 'Akun Demo Pengembangan (1 Klik)' : 'Localhost Demo Presets'}
+                    Akun Demo Pengembangan (1 Klik)
                   </span>
                   <Badge variant="neutral">Dev Mode</Badge>
                 </div>
@@ -537,11 +436,11 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                             aria-hidden="true"
                           />
                           <span className="truncate type-label-ui text-ink">
-                            {isId ? preset.labelId : preset.labelEn}
+                            {preset.labelId}
                           </span>
                         </span>
                         <Badge variant="brand" className="shrink-0">
-                          {isId ? preset.badgeId : preset.badgeEn}
+                          {preset.badgeId}
                         </Badge>
                       </button>
                     );
@@ -552,13 +451,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
 
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-line-subtle">
               <span className="type-body-sm text-caption">
-                {mode === 'login'
-                  ? isId
-                    ? 'Belum punya akun?'
-                    : 'No account yet?'
-                  : isId
-                  ? 'Sudah punya akun?'
-                  : 'Already registered?'}
+                {mode === 'login' ? 'Belum punya akun?' : 'Sudah punya akun?'}
               </span>
               {mode === 'login' ? (
                 <Link
@@ -567,7 +460,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                   }`}
                   className="inline-flex min-h-[44px] items-center type-label-ui text-brand hover:underline"
                 >
-                  {isId ? 'Daftar Gratis' : 'Sign Up Free'}
+                  Daftar Gratis
                 </Link>
               ) : (
                 <Link
@@ -576,7 +469,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                   }`}
                   className="inline-flex min-h-[44px] items-center type-label-ui text-brand hover:underline"
                 >
-                  {isId ? 'Masuk Akun' : 'Sign In'}
+                  Masuk Akun
                 </Link>
               )}
             </div>

@@ -2,15 +2,13 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Crown,
-  Moon,
   PencilSimple as Edit3,
   ShieldCheck,
   SignOut as LogOut,
-  Sun,
   UserCircle as UserRound,
 } from '@phosphor-icons/react';
 import { useWorkspace } from '../context/WorkspaceContext';
-import type { CurrencyCode, WorkspaceMode } from '../types/timu';
+import type { WorkspaceMode } from '../types/timu';
 import {
   TOKEN_PACKS,
   formatMoney,
@@ -19,6 +17,7 @@ import {
   isDualModeAccount,
 } from '../lib/domain';
 import { DualModeSwitcher } from '../components/DualModeSwitcher';
+import { EscrowDummyModal } from '../components/EscrowDummyModal';
 import { Modal } from '../components/Modal';
 import { RoleActivationModal } from '../components/RoleActivationModal';
 import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
@@ -27,11 +26,7 @@ export const EmployerBillingPage: React.FC = () => {
   const navigate = useNavigate();
   const {
     locale,
-    setLocale,
     currency,
-    setCurrency,
-    theme,
-    toggleTheme,
     loading,
     error,
     retryLoad,
@@ -54,35 +49,53 @@ export const EmployerBillingPage: React.FC = () => {
   const [city, setCity] = useState(employerProfile?.city || 'Bandung');
   const [timezone, setTimezone] = useState(employerProfile?.timezone || 'UTC+7');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [dummyCheckout, setDummyCheckout] = useState<{
+    title: string;
+    subtitle: string;
+    amountMinor: number;
+    run: () => Promise<{ ok: boolean; error?: string }>;
+  } | null>(null);
 
-  const handleBuyPack = async (packId: 'pack_1' | 'pack_5' | 'pack_15') => {
-    setBusy(true);
+  const handleBuyPack = (packId: 'pack_1' | 'pack_5' | 'pack_15') => {
+    const pack = TOKEN_PACKS.find((p) => p.id === packId) || TOKEN_PACKS[0];
+    const amountMinor = getTokenPackPriceMinor(pack, currency);
     setFeedback(null);
-    const res = await buyTokenPack(packId, currency);
-    setBusy(false);
-    if (res.ok) {
-      setFeedback({
-        type: 'success',
-        text: isId ? 'Token berhasil ditambahkan ke saldo UMKM.' : 'Tokens added to your balance.',
-      });
-    } else {
-      setFeedback({ type: 'error', text: res.error || 'Unable to top up Tokens.' });
-    }
+    setDummyCheckout({
+      title: `Isi Saldo · ${pack.tokens} Token UMKM`,
+      subtitle: 'Pembayaran Token UMKM diproses langsung melalui Simulasi Escrow TiMu.',
+      amountMinor,
+      run: async () => {
+        const res = await buyTokenPack(packId, currency);
+        if (res.ok) {
+          setFeedback({ type: 'success', text: 'Token berhasil ditambahkan ke saldo UMKM.' });
+        } else {
+          setFeedback({ type: 'error', text: res.error || 'Gagal menambah saldo Token.' });
+        }
+        return res;
+      },
+    });
   };
 
-  const handlePlan = async (planType: 'employer_premium' | 'verification_badge') => {
-    setBusy(true);
+  const handlePlan = (planType: 'employer_premium' | 'verification_badge') => {
+    const amountMinor = getSubscriptionPriceMinor(planType, currency);
     setFeedback(null);
-    const res = await activateSubscription(planType, currency, 'employer');
-    setBusy(false);
-    if (res.ok) {
-      setFeedback({
-        type: 'success',
-        text: isId ? 'Paket berhasil diaktifkan.' : 'Plan activated successfully.',
-      });
-    } else {
-      setFeedback({ type: 'error', text: res.error || 'Unable to activate plan.' });
-    }
+    setDummyCheckout({
+      title:
+        planType === 'employer_premium'
+          ? 'Aktivasi UMKM Prioritas'
+          : 'Aktivasi Lencana Terverifikasi',
+      subtitle: 'Aktivasi paket diproses langsung di dalam aplikasi TiMu.',
+      amountMinor,
+      run: async () => {
+        const res = await activateSubscription(planType, currency, 'employer');
+        if (res.ok) {
+          setFeedback({ type: 'success', text: 'Paket berhasil diaktifkan.' });
+        } else {
+          setFeedback({ type: 'error', text: res.error || 'Gagal mengaktifkan paket.' });
+        }
+        return res;
+      },
+    });
   };
 
   const handleSaveBusiness = async (e: React.FormEvent) => {
@@ -409,51 +422,10 @@ export const EmployerBillingPage: React.FC = () => {
       {/* 4. App Preferences & Restrained Sign Out */}
       <section className="rounded-[20px] border border-line bg-surface divide-y divide-line overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <span className="text-sm font-semibold text-ink">{isId ? 'Bahasa' : 'Language'}</span>
-          <div className="inline-flex rounded-xl bg-subtle p-1">
-            {(['en', 'id'] as const).map((code) => (
-              <button
-                key={code}
-                type="button"
-                onClick={() => setLocale(code)}
-                className={`min-h-[36px] rounded-lg px-3.5 text-xs font-bold ${
-                  locale === code ? 'bg-surface text-ink shadow-xs' : 'text-muted'
-                }`}
-              >
-                {code === 'en' ? 'English' : 'Bahasa Indonesia'}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <label htmlFor="emp-pref-curr" className="text-sm font-semibold text-ink">
-            {isId ? 'Mata Uang Pilihan' : 'Preferred Currency'}
-          </label>
-          <select
-            id="emp-pref-curr"
-            value={currency}
-            onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-            className="min-h-[40px] rounded-xl border border-line-strong bg-canvas px-3 text-xs font-bold text-ink"
-          >
-            <option value="IDR">IDR (Rp)</option>
-            <option value="USD">USD ($)</option>
-            <option value="SGD">SGD (S$)</option>
-            <option value="EUR">EUR (€)</option>
-            <option value="GBP">GBP (£)</option>
-          </select>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <span className="text-sm font-semibold text-ink">{isId ? 'Tampilan' : 'Appearance'}</span>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-line bg-canvas px-4 text-xs font-bold text-ink hover:bg-subtle"
-          >
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            {theme === 'dark' ? (isId ? 'Mode Terang' : 'Light Mode') : isId ? 'Mode Gelap' : 'Dark Mode'}
-          </button>
+          <span className="text-sm font-semibold text-ink">Bahasa &amp; Mata Uang</span>
+          <span className="text-xs font-semibold text-muted">
+            Bahasa Indonesia · IDR (Rp)
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 text-xs text-muted">
@@ -549,6 +521,19 @@ export const EmployerBillingPage: React.FC = () => {
           </button>
         </form>
       </Modal>
+
+      <EscrowDummyModal
+        open={Boolean(dummyCheckout)}
+        onClose={() => setDummyCheckout(null)}
+        title={dummyCheckout?.title || 'Pembayaran UMKM'}
+        subtitle={dummyCheckout?.subtitle}
+        amountMinor={dummyCheckout?.amountMinor || 0}
+        showEscrowSplit={false}
+        onConfirm={async () => {
+          if (!dummyCheckout) return { ok: false };
+          return dummyCheckout.run();
+        }}
+      />
     </div>
   );
 };

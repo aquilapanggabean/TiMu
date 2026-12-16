@@ -24,7 +24,9 @@ import { EmptyState, PageErrorState, PageSkeleton } from '../components/StateBlo
 import { EscrowStatusBadge } from '../components/StatusBadge';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
+import { Card } from '../components/ui/card';
 import { Input, InputField, Textarea } from '../components/ui/input';
+import { ScrollArea } from '../components/ui/scroll-area';
 
 function formatCountdown(reviewDeadlineAt?: string): string | null {
   if (!reviewDeadlineAt) return null;
@@ -352,7 +354,7 @@ export const WorkspaceProjectPage: React.FC = () => {
             escrowStatus={contract.escrowStatus}
           />
 
-          <div className="rounded-[var(--radius-lg)] border border-line-subtle bg-surface p-5 sm:p-6 space-y-5">
+          <Card className="p-5 sm:p-6 space-y-5 shadow-card">
             {/* Deliverable & Scope Section (Figma P7 node 13:520) */}
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -559,12 +561,12 @@ export const WorkspaceProjectPage: React.FC = () => {
                 )}
               </div>
             )}
-          </div>
+          </Card>
         </section>
 
-        {/* Right Pane (5/12): Integrated Workspace Discussion + Mutual Opt-In WA (Figma P7 node 13:528) */}
+        {/* Right Pane (5/12): Integrated Workspace Discussion + Mutual Opt-In WA */}
         <section className="lg:col-span-5">
-          <div className="flex flex-col justify-between gap-4 rounded-[var(--radius-lg)] border border-line-subtle bg-surface p-5 sm:p-[22px]">
+          <Card className="flex flex-col justify-between gap-4 p-5 sm:p-[22px] shadow-card">
             <div className="space-y-3.5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="type-h3 text-ink">
@@ -627,36 +629,38 @@ export const WorkspaceProjectPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Chat Message Thread (Figma P7 nodes 13:531 & 13:534 — flat surface bubbles) */}
-              <div className="max-h-[340px] min-h-[200px] overflow-y-auto space-y-2.5 pr-1">
-                {messages.length === 0 ? (
-                  <p className="py-10 text-center type-body-sm text-caption">
-                    Belum ada pesan diskusi. Seluruh percakapan di ruang kerja ini tercatat otomatis
-                    sebagai bukti resmi perlindungan Escrow.
-                  </p>
-                ) : (
-                  messages.map((m) => {
-                    const mine = m.senderId === profile?.id;
-                    return (
-                      <div
-                        key={m.id}
-                        className={`rounded-[var(--radius-md)] px-3.5 py-2.5 space-y-1 ${
-                          mine ? 'bg-brand-soft text-ink' : 'bg-subtle text-ink'
-                        }`}
-                      >
-                        <p
-                          className={`type-label-micro ${
-                            mine ? 'text-brand' : 'text-caption'
+              {/* Chat Message Thread via shadcn ScrollArea */}
+              <ScrollArea className="h-[300px] pr-3">
+                <div className="space-y-2.5">
+                  {messages.length === 0 ? (
+                    <p className="py-10 text-center type-body-sm text-caption">
+                      Belum ada pesan diskusi. Seluruh percakapan di ruang kerja ini tercatat otomatis
+                      sebagai bukti resmi perlindungan Escrow.
+                    </p>
+                  ) : (
+                    messages.map((m) => {
+                      const mine = m.senderId === profile?.id;
+                      return (
+                        <div
+                          key={m.id}
+                          className={`rounded-[var(--radius-md)] px-3.5 py-2.5 space-y-1 ${
+                            mine ? 'bg-brand-soft text-ink' : 'bg-subtle text-ink'
                           }`}
                         >
-                          {m.senderName}
-                        </p>
-                        <p className="type-body-sm text-ink">{m.body}</p>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
+                          <p
+                            className={`type-label-micro ${
+                              mine ? 'text-brand' : 'text-caption'
+                            }`}
+                          >
+                            {m.senderName}
+                          </p>
+                          <p className="type-body-sm text-ink">{m.body}</p>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </ScrollArea>
             </div>
 
             {/* Composer Bar (Figma P7 node 13:537) */}
@@ -688,7 +692,7 @@ export const WorkspaceProjectPage: React.FC = () => {
                 </Button>
               </form>
             )}
-          </div>
+          </Card>
         </section>
       </div>
 

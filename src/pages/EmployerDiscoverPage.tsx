@@ -15,6 +15,15 @@ import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../components/ui/select';
+import { Switch } from '../components/ui/switch';
+import { ToggleGroup, ToggleGroupItem } from '../components/ui/toggle-group';
+import {
   CAREER_FIELD_OPTIONS,
   formatMoney,
   getCareerGroupForField,
@@ -201,72 +210,60 @@ export const EmployerDiscoverPage: React.FC = () => {
         </div>
       )}
 
-      {/* Clean Filter Bar (Figma P6 node 13:379) */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-[var(--radius-md)] border border-line-subtle bg-surface px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {QUICK_FIELD_CHIPS.map((chip) => {
-            const active = selectedField === chip.matchField;
-            return (
-              <button
+      {/* Clean Editorial Filter Bar with shadcn ToggleGroup, Switch & Select */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 rounded-[var(--radius-lg)] border border-line-subtle bg-surface px-4 py-3.5 shadow-card">
+        <div className="flex flex-wrap items-center gap-3">
+          <ToggleGroup
+            type="single"
+            value={selectedField}
+            onValueChange={(v) => setSelectedField(v || 'all')}
+            variant="outline"
+            spacing={2}
+            className="flex flex-wrap"
+          >
+            {QUICK_FIELD_CHIPS.map((chip) => (
+              <ToggleGroupItem
                 key={chip.id}
-                type="button"
-                onClick={() => setSelectedField(chip.matchField)}
-                className={`inline-flex min-h-[44px] items-center rounded-[var(--radius-sm)] px-3.5 py-2 font-sans text-[12px] font-semibold transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-brand-soft text-brand'
-                    : 'bg-subtle text-muted hover:text-ink'
-                }`}
+                value={chip.matchField}
+                className="min-h-[40px] px-3.5 text-xs font-semibold data-[state=on]:bg-brand-soft data-[state=on]:text-brand data-[state=on]:border-brand/40"
               >
                 {chip.label}
-              </button>
-            );
-          })}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
 
-          <button
-            type="button"
-            aria-pressed={nearbyOnly}
-            onClick={() => setNearbyOnly((v) => !v)}
-            className={`inline-flex min-h-[44px] items-center rounded-[var(--radius-sm)] px-3.5 py-2 font-sans text-[12px] font-semibold transition-colors whitespace-nowrap ${
-              nearbyOnly
-                ? 'bg-brand-soft text-brand'
-                : 'bg-subtle text-muted hover:text-ink'
-            }`}
-          >
-            Jarak &lt; <span className="ml-1 font-mono-num">15 km</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-4 border-l border-line-subtle pl-3">
+            <label className="inline-flex min-h-[40px] items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
+              <Switch checked={nearbyOnly} onCheckedChange={setNearbyOnly} />
+              <span>
+                Jarak &lt; <span className="font-mono-num">15 km</span>
+              </span>
+            </label>
 
-          <button
-            type="button"
-            aria-pressed={verifiedOnly}
-            onClick={() => setVerifiedOnly((v) => !v)}
-            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-sm)] px-3.5 py-2 font-sans text-[12px] font-semibold transition-colors whitespace-nowrap ${
-              verifiedOnly
-                ? 'bg-emerald-soft text-emerald-ink'
-                : 'bg-subtle text-muted hover:text-ink'
-            }`}
-          >
-            <ShieldCheck className="h-4 w-4 shrink-0" weight="duotone" aria-hidden="true" />
-            <span>Hanya Terverifikasi</span>
-          </button>
+            <label className="inline-flex min-h-[40px] items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
+              <Switch checked={verifiedOnly} onCheckedChange={setVerifiedOnly} />
+              <span className="inline-flex items-center gap-1">
+                <ShieldCheck className="h-4 w-4 text-emerald-accent" weight="duotone" aria-hidden="true" />
+                Terverifikasi
+              </span>
+            </label>
+          </div>
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
-          <label htmlFor="discover-field-filter" className="sr-only">
-            {isId ? 'Filter Semua Bidang Karier' : 'Filter All Career Fields'}
-          </label>
-          <select
-            id="discover-field-filter"
-            value={selectedField}
-            onChange={(e) => setSelectedField(e.target.value)}
-            className="h-[44px] rounded-[var(--radius-sm)] border border-line-strong bg-canvas px-3 py-0 leading-normal type-body-sm font-medium text-ink"
-          >
-            <option value="all">{isId ? 'Semua Kategori Bidang' : 'All Career Fields'}</option>
-            {availableFields.map((field) => (
-              <option key={field} value={field}>
-                {field}
-              </option>
-            ))}
-          </select>
+          <Select value={selectedField} onValueChange={setSelectedField}>
+            <SelectTrigger id="discover-field-filter" className="w-full sm:w-[230px] h-[42px] bg-canvas text-xs font-semibold">
+              <SelectValue placeholder="Semua Kategori Bidang" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Semua Kategori Bidang</SelectItem>
+              {availableFields.map((field) => (
+                <SelectItem key={field} value={field}>
+                  {field}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 

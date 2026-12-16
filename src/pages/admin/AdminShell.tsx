@@ -5,12 +5,10 @@ import {
   Bank,
   ChartBar,
   List,
-  Moon,
   Scales,
   Scroll,
   ShieldCheck,
   SignOut,
-  Sun,
   Users,
   X,
 } from '@phosphor-icons/react';
@@ -38,7 +36,7 @@ const ADMIN_NAV = [
 export const AdminShell: React.FC<AdminShellProps> = ({ title, description, children }) => {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
-  const { accountEmail, authReady, profile, theme, toggleTheme, logout } = useWorkspace();
+  const { accountEmail, authReady, profile, logout } = useWorkspace();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   if (authReady && !accountEmail) {
@@ -199,19 +197,6 @@ export const AdminShell: React.FC<AdminShellProps> = ({ title, description, chil
               <p className="text-xs font-bold text-ink">{profile?.fullName || 'Administrator'}</p>
               <p className="text-[11px] text-muted">{accountEmail}</p>
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
-            >
-              {theme === 'dark' ? (
-                <Sun className="h-4 w-4" weight="bold" aria-hidden="true" />
-              ) : (
-                <Moon className="h-4 w-4" weight="bold" aria-hidden="true" />
-              )}
-            </Button>
           </div>
         </header>
 

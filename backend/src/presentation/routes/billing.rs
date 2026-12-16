@@ -131,6 +131,7 @@ pub async fn buy_tokens(
 
     if state.payments.flow_mode == MidtransFlowMode::SyncCompatibleSandbox
         || state.payments.midtrans.is_none()
+        || provider.is_sandbox()
         || currency != CurrencyCode::IDR
     {
         settle_payment_intent_tx(
@@ -240,6 +241,7 @@ pub async fn activate_subscription(
 
     if state.payments.flow_mode == MidtransFlowMode::SyncCompatibleSandbox
         || state.payments.midtrans.is_none()
+        || provider.is_sandbox()
         || currency != CurrencyCode::IDR
     {
         settle_payment_intent_tx(

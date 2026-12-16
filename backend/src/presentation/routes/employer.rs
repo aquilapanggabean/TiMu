@@ -634,6 +634,7 @@ pub async fn confirm_opportunity_escrow(
     // In sync_compatible_sandbox (or non-IDR sandbox), capture & settle immediately so existing frontend works seamlessly
     if state.payments.flow_mode == MidtransFlowMode::SyncCompatibleSandbox
         || state.payments.midtrans.is_none()
+        || provider.is_sandbox()
         || currency != CurrencyCode::IDR
     {
         settle_payment_intent_tx(

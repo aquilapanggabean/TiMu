@@ -53,7 +53,10 @@ impl PaymentRegistry {
     pub fn resolve(&self, currency: CurrencyCode) -> Arc<dyn PaymentProvider> {
         if currency == CurrencyCode::IDR {
             if let Some(mt) = &self.midtrans {
-                return mt.clone();
+                // Only use external Midtrans in production; sandbox/demo uses in-app Sistem Escrow Dummy.
+                if !mt.is_sandbox() {
+                    return mt.clone();
+                }
             }
         }
         self.sandbox.clone()
@@ -61,14 +64,8 @@ impl PaymentRegistry {
 
     pub fn summary(&self) -> PaymentProvidersSummary {
         let regional = match &self.midtrans {
-            Some(mt) => {
-                if mt.is_sandbox() {
-                    "Midtrans Snap (Sandbox)".to_string()
-                } else {
-                    "Midtrans Snap (Production)".to_string()
-                }
-            }
-            None => "Sandbox Payment Simulator".to_string(),
+            Some(mt) if !mt.is_sandbox() => "Midtrans Snap (Production)".to_string(),
+            _ => "Sistem Escrow Dummy TiMu (Simulasi)".to_string(),
         };
 
         let is_sandbox = self

@@ -333,29 +333,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [locale, setLocaleState] = useState<LocaleCode>(() => {
-    try {
-      return localStorage.getItem('timu_locale') === 'en' ? 'en' : 'id';
-    } catch {
-      return 'id';
-    }
-  });
-  const [currency, setCurrencyState] = useState<CurrencyCode>(() => {
-    try {
-      const saved = localStorage.getItem('timu_currency') as CurrencyCode | null;
-      return saved && ['USD', 'IDR', 'EUR', 'GBP', 'SGD'].includes(saved) ? saved : 'IDR';
-    } catch {
-      return 'IDR';
-    }
-  });
+  const locale: LocaleCode = 'id';
+  const currency: CurrencyCode = 'IDR';
   const [distanceUnit, setDistanceUnit] = useState<DistanceUnit>('km');
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    try {
-      return localStorage.getItem('timu_theme') === 'dark' ? 'dark' : 'light';
-    } catch {
-      return 'light';
-    }
-  });
+  const theme: ThemeMode = 'light';
   const [easyMode, setEasyMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem('timu_easy_mode') === 'true';
@@ -495,20 +476,19 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [buildHeaders, refreshAccessToken]
   );
 
-  // Sync theme to documentElement
+  // Lock light theme, Indonesian locale, and IDR currency
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    if (theme === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
+    document.documentElement.setAttribute('data-theme', 'light');
+    document.documentElement.classList.remove('dark');
+    document.documentElement.lang = 'id';
     try {
-      localStorage.setItem('timu_theme', theme);
+      localStorage.removeItem('timu_theme');
+      localStorage.removeItem('timu_locale');
+      localStorage.removeItem('timu_currency');
     } catch {
       // ignore storage errors
     }
-  }, [theme]);
+  }, []);
 
   // Sync Easy Mode (+20% font scale & spacing) to documentElement
   useEffect(() => {
@@ -525,13 +505,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [easyMode]);
 
-  // Sync <html lang> to active locale
-  useEffect(() => {
-    document.documentElement.lang = locale;
-  }, [locale]);
-
   const toggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+    // Dark mode is disabled; TiMu uses Warm Editorial Light Mode only.
   }, []);
 
   const toggleEasyMode = useCallback(() => {
@@ -555,22 +530,12 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setEasyMode(enabled);
   }, []);
 
-  const setLocale = useCallback((loc: LocaleCode) => {
-    setLocaleState(loc);
-    try {
-      localStorage.setItem('timu_locale', loc);
-    } catch {
-      // ignore
-    }
+  const setLocale = useCallback((_loc: LocaleCode) => {
+    // Locked to Bahasa Indonesia ('id').
   }, []);
 
-  const setCurrency = useCallback((cur: CurrencyCode) => {
-    setCurrencyState(cur);
-    try {
-      localStorage.setItem('timu_currency', cur);
-    } catch {
-      // ignore
-    }
+  const setCurrency = useCallback((_cur: CurrencyCode) => {
+    // Locked to IDR.
   }, []);
 
   const applyWorkspacePayload = useCallback((data: any) => {

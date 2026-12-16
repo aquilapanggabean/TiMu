@@ -7,13 +7,12 @@ import {
   Compass,
   Eye,
   House,
+  List,
   Lock,
   MagnifyingGlass,
-  Moon,
   PlusCircle,
   ShieldCheck,
   SignOut,
-  Sun,
   User,
   UserCircle,
   Wallet,
@@ -39,6 +38,20 @@ import {
   DropdownMenuTrigger,
 } from './ui/dropdown-menu';
 import { Button } from './ui/button';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from './ui/sheet';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from './ui/tooltip';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -58,10 +71,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     accountEmail,
     authReady,
     locale,
-    setLocale,
     currency,
-    theme,
-    toggleTheme,
     easyMode,
     toggleEasyMode,
     profile,
@@ -74,6 +84,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   } = useWorkspace();
 
   const [addRoleTarget, setAddRoleTarget] = useState<WorkspaceMode | null>(null);
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
 
   // Support Figma P5 deep link (/umkm/dashboard?easy=1)
   useEffect(() => {
@@ -273,10 +284,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   };
 
   return (
+    <TooltipProvider delayDuration={200}>
     <div className="min-h-screen w-full bg-canvas text-ink flex flex-col">
-      {/* Sticky Topbar (64px standard / 72px Mode Sederhana — Figma P4 13:193 & P5 13:266) */}
+      {/* Sticky Topbar (z-40 so Radix Dialog/Sheet z-50 always overlays cleanly) */}
       <header
-        className={`sticky top-0 z-[1000] w-full border-b border-line-subtle bg-surface safe-top transition-colors ${
+        className={`sticky top-0 z-40 w-full border-b border-line-subtle bg-surface safe-top transition-colors ${
           easyMode ? 'min-h-[72px]' : 'min-h-[64px]'
         }`}
       >
@@ -325,39 +337,25 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             </nav>
           </div>
 
-          {/* Right: Mode Sederhana Switch, Role Switcher (Mode UMKM ⇄ Mode Talenta), Balance Chip, Theme, Avatar */}
+          {/* Right: Role Switcher (Mode UMKM ⇄ Mode Talenta), Balance Chip, Mobile Drawer, Avatar */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={toggleEasyMode}
-              aria-pressed={easyMode}
-              aria-label={easyMode ? 'Mode Sederhana: AKTIF' : 'Mode Sederhana'}
-              data-testid="easy-mode-toggle"
-              className={`inline-flex h-[44px] items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 sm:px-3 font-sans text-[12px] font-semibold tracking-[0.02em] transition-colors whitespace-nowrap ${
-                easyMode
-                  ? 'bg-brand-soft text-brand'
-                  : 'bg-subtle text-muted hover:text-ink'
-              }`}
-            >
-              <Eye className="h-[16px] w-[16px] shrink-0" weight="bold" aria-hidden="true" />
-              <span className="sm:hidden">{easyMode ? 'Sederhana ✓' : 'Sederhana'}</span>
-              <span className="hidden sm:inline">
-                {easyMode ? 'Mode Sederhana: AKTIF' : 'Mode Sederhana'}
-              </span>
-            </button>
-
-            {/* Role Switcher: Mode UMKM ⇄ Mode Talenta (Figma P4 13:218 & P8 13:567) */}
+            {/* Role Switcher: Mode UMKM ⇄ Mode Talenta */}
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  data-testid="role-switcher-trigger"
-                  className="hidden md:inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-sm)] bg-brand-soft px-3 py-2 font-sans text-[11px] sm:text-[12px] font-semibold tracking-[0.02em] text-brand hover:opacity-90 transition-opacity whitespace-nowrap"
-                >
-                  <span>{effectiveIsEmployerNav ? 'Mode UMKM' : 'Mode Talenta'}</span>
-                  <ArrowsLeftRight className="h-3.5 w-3.5 shrink-0" weight="bold" aria-hidden="true" />
-                </button>
-              </DropdownMenuTrigger>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      data-testid="role-switcher-trigger"
+                      className="hidden md:inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-sm)] bg-brand-soft px-3 py-2 font-sans text-[12px] font-semibold tracking-[0.02em] text-brand hover:opacity-90 transition-opacity whitespace-nowrap"
+                    >
+                      <span>{effectiveIsEmployerNav ? 'Mode UMKM' : 'Mode Talenta'}</span>
+                      <ArrowsLeftRight className="h-3.5 w-3.5 shrink-0" weight="bold" aria-hidden="true" />
+                    </button>
+                  </DropdownMenuTrigger>
+                </TooltipTrigger>
+                <TooltipContent>Ganti peran ruang kerja (UMKM / Talenta)</TooltipContent>
+              </Tooltip>
               <DropdownMenuContent className="w-64">
                 <DropdownMenuLabel>
                   {isId ? 'Beralih Peran Ruang Kerja' : 'Switch Workspace Role'}
@@ -407,38 +405,110 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* Balance Chip: Gold Token for UMKM / Emerald Dompet for Talenta (no box-in-box borders) */}
+            {/* Balance Chip: Gold Token for UMKM / Emerald Dompet for Talenta */}
             {effectiveIsEmployerNav ? (
-              <Link
-                to="/umkm/billing"
-                className="hidden sm:inline-flex min-h-[44px] items-center rounded-[var(--radius-sm)] bg-gold-soft px-3 py-2 font-mono-num text-[12px] font-bold text-gold-ink hover:opacity-90 transition-opacity whitespace-nowrap"
-              >
-                {employerProfile?.tokenBalance ?? 0} Token
-              </Link>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Link
+                    to="/umkm/billing"
+                    className="hidden sm:inline-flex min-h-[44px] items-center rounded-[var(--radius-sm)] bg-gold-soft px-3 py-2 font-mono-num text-[12px] font-bold text-gold-ink hover:opacity-90 transition-opacity whitespace-nowrap"
+                  >
+                    {employerProfile?.tokenBalance ?? 0} Token
+                  </Link>
+                </TooltipTrigger>
+                <TooltipContent>Lihat saldo &amp; beli paket Token UMKM</TooltipContent>
+              </Tooltip>
             ) : (
-              <Link
-                to="/talent/wallet"
-                className="hidden sm:inline-flex min-h-[44px] items-center rounded-[var(--radius-sm)] bg-emerald-soft px-3 py-2 text-[12px] font-semibold text-emerald-ink hover:opacity-90 transition-opacity whitespace-nowrap"
-              >
-                Dompet:{' '}
-                <span className="ml-1 font-mono-num font-bold">
-                  {formatMoney(Math.max(0, availableWalletMinor), currency, locale)}
-                </span>
-              </Link>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Link
+                    to="/talent/wallet"
+                    className="hidden sm:inline-flex min-h-[44px] items-center rounded-[var(--radius-sm)] bg-emerald-soft px-3 py-2 text-[12px] font-semibold text-emerald-ink hover:opacity-90 transition-opacity whitespace-nowrap"
+                  >
+                    Dompet:{' '}
+                    <span className="ml-1 font-mono-num font-bold">
+                      {formatMoney(Math.max(0, availableWalletMinor), currency, locale)}
+                    </span>
+                  </Link>
+                </TooltipTrigger>
+                <TooltipContent>Buka Dompet Talenta &amp; Tarik Saldo</TooltipContent>
+              </Tooltip>
             )}
 
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
-              className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-subtle text-ink hover:opacity-90 transition-opacity"
-            >
-              {theme === 'dark' ? (
-                <Sun className="h-[18px] w-[18px]" weight="bold" aria-hidden="true" />
-              ) : (
-                <Moon className="h-[18px] w-[18px]" weight="bold" aria-hidden="true" />
-              )}
-            </button>
+            {/* Mobile Drawer Menu via shadcn Sheet */}
+            <Sheet open={mobileSheetOpen} onOpenChange={setMobileSheetOpen}>
+              <SheetTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="lg:hidden"
+                  aria-label="Buka menu navigasi"
+                >
+                  <List className="h-[18px] w-[18px]" weight="bold" aria-hidden="true" />
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="right" className="w-[300px] bg-surface text-ink">
+                <SheetHeader>
+                  <SheetTitle>Menu Ruang Kerja</SheetTitle>
+                  <SheetDescription>
+                    {effectiveIsEmployerNav ? 'Mode UMKM' : 'Mode Talenta'} · {displayOwnerName || 'TiMu'}
+                  </SheetDescription>
+                </SheetHeader>
+                <div className="flex flex-col gap-1.5 px-4">
+                  {navItems.map((item) => {
+                    const active = isNavActive(item.to);
+                    const Icon = item.icon;
+                    return (
+                      <Link
+                        key={item.to}
+                        to={item.to}
+                        onClick={() => setMobileSheetOpen(false)}
+                        className={`flex min-h-[44px] items-center justify-between rounded-xl px-3 text-sm font-semibold transition-colors ${
+                          active ? 'bg-brand-soft text-brand' : 'text-ink hover:bg-subtle'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Icon className="h-4 w-4" weight="duotone" aria-hidden="true" />
+                          <span>{item.label}</span>
+                        </span>
+                        {item.countBadge > 0 && (
+                          <span className="rounded-full bg-brand px-2 py-0.5 font-mono-num text-[11px] font-bold text-brand-fg">
+                            {item.countBadge}
+                          </span>
+                        )}
+                      </Link>
+                    );
+                  })}
+                  <div className="my-2 border-t border-line-subtle pt-3 space-y-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full justify-start"
+                      onClick={() => {
+                        setMobileSheetOpen(false);
+                        void handleModeChange(effectiveIsEmployerNav ? 'talent' : 'employer');
+                      }}
+                    >
+                      <ArrowsLeftRight className="h-4 w-4 text-brand" weight="bold" aria-hidden="true" />
+                      {effectiveIsEmployerNav ? 'Beralih ke Mode Talenta' : 'Beralih ke Mode UMKM'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="w-full justify-start text-status-error-text"
+                      onClick={() => {
+                        setMobileSheetOpen(false);
+                        void handleLogout();
+                      }}
+                    >
+                      <SignOut className="h-4 w-4" weight="bold" aria-hidden="true" />
+                      Keluar Akun
+                    </Button>
+                  </div>
+                </div>
+              </SheetContent>
+            </Sheet>
 
             {/* Profile Avatar Menu (Figma node 13:222) */}
             <DropdownMenu>
@@ -494,13 +564,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                       ? 'Beralih ke Mode Talenta'
                       : 'Beralih ke Mode UMKM'}
                   </span>
-                </DropdownMenuItem>
-
-                <DropdownMenuItem onSelect={() => setLocale(isId ? 'en' : 'id')}>
-                  <span className="font-mono-num text-xs font-bold text-caption">
-                    {isId ? 'EN' : 'ID'}
-                  </span>
-                  <span>{isId ? 'Bahasa Inggris (EN)' : 'Bahasa Indonesia (ID)'}</span>
                 </DropdownMenuItem>
 
                 <DropdownMenuItem onSelect={() => navigate('/')}>
@@ -606,6 +669,30 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         onActivated={handleRoleActivated}
       />
 
+      {/* Floating LMS-style Mode Sederhana pill at bottom-left */}
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            onClick={toggleEasyMode}
+            aria-pressed={easyMode}
+            aria-label={easyMode ? 'Mode Sederhana: AKTIF' : 'Mode Sederhana'}
+            data-testid="easy-mode-toggle"
+            className={`no-print fixed left-4 bottom-[76px] md:bottom-5 z-40 inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold shadow-card transition-all ${
+              easyMode
+                ? 'border-brand bg-brand text-brand-fg'
+                : 'border-line-strong bg-surface/95 text-muted hover:text-ink hover:border-brand/50'
+            }`}
+          >
+            <Eye className="h-3.5 w-3.5 shrink-0" weight="bold" aria-hidden="true" />
+            <span>{easyMode ? 'Mode Sederhana: AKTIF' : 'Mode Sederhana'}</span>
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="right">
+          {easyMode ? 'Nonaktifkan Mode Sederhana' : 'Aktifkan teks lebih besar & tampilan ringkas'}
+        </TooltipContent>
+      </Tooltip>
+
       {/* Mobile Bottom Navigation Bar (64px height, < 768px — Figma 4:504) */}
       <nav
         aria-label={isId ? 'Navigasi Mobile' : 'Mobile Navigation'}
@@ -654,5 +741,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         </div>
       </nav>
     </div>
+    </TooltipProvider>
   );
 };

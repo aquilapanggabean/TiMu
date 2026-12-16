@@ -200,7 +200,9 @@ impl AppConfig {
                     "timu-private".to_string()
                 }
             });
-        let s3_force_path_style = parse_bool_env("S3_FORCE_PATH_STYLE", true);
+        let aws_endpoint_url_s3 = non_empty_env("AWS_ENDPOINT_URL_S3");
+        let s3_force_path_style =
+            parse_bool_env("S3_FORCE_PATH_STYLE", aws_endpoint_url_s3.is_some());
         let aws_region = env::var("AWS_REGION")
             .ok()
             .filter(|s| !s.trim().is_empty())
@@ -252,7 +254,7 @@ impl AppConfig {
             s3_bucket_name,
             s3_force_path_style,
             aws_region,
-            aws_endpoint_url_s3: non_empty_env("AWS_ENDPOINT_URL_S3"),
+            aws_endpoint_url_s3,
             aws_access_key_id: non_empty_env("AWS_ACCESS_KEY_ID"),
             aws_secret_access_key: non_empty_env("AWS_SECRET_ACCESS_KEY"),
             audit_worm_s3_bucket,

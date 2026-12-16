@@ -12,10 +12,8 @@ import {
   Handshake,
   List,
   LockKey,
-  Moon,
   Seal,
   ShieldCheck,
-  Sun,
   UserCircle,
   Ghost,
   EyeSlash,
@@ -118,7 +116,7 @@ const FAQ_ITEMS = [
 ] as const;
 
 export const GatewayPage: React.FC = () => {
-  const { theme, toggleTheme, accountEmail, activeMode } = useWorkspace();
+  const { accountEmail, activeMode } = useWorkspace();
 
   const workspaceHomePath =
     activeMode === 'employer' ? '/umkm/dashboard' : '/talent/dashboard';
@@ -269,20 +267,6 @@ export const GatewayPage: React.FC = () => {
           </nav>
 
           <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
-            >
-              {theme === 'dark' ? (
-                <Sun className="h-[18px] w-[18px]" aria-hidden="true" />
-              ) : (
-                <Moon className="h-[18px] w-[18px]" aria-hidden="true" />
-              )}
-            </Button>
-
             {accountEmail ? (
               <Button asChild variant="brand" className="hidden sm:inline-flex">
                 <Link to={workspaceHomePath}>Buka Ruang Kerja</Link>
