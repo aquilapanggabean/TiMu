@@ -1,21 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle,
-  BadgeCheck,
-  CheckCircle2,
+  ArrowCounterClockwise as RefreshCcw,
+  ArrowSquareOut as ExternalLink,
+  ArrowUUpLeft as Undo2,
+  ChatCircle as MessageCircle,
+  CheckCircle as CheckCircle2,
   Clock,
   CreditCard,
-  ExternalLink,
   MapPin,
-  MessageCircle,
   Plus,
-  RefreshCcw,
-  ShieldAlert,
+  SealCheck as BadgeCheck,
   ShieldCheck,
-  Undo2,
+  ShieldWarning as ShieldAlert,
   Users,
-} from 'lucide-react';
+  Warning as AlertTriangle,
+} from '@phosphor-icons/react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type {
   Application,

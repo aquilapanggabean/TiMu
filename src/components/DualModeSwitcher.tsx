@@ -1,5 +1,5 @@
 import React from 'react';
-import { Briefcase, PlusCircle, UserRound } from 'lucide-react';
+import { Briefcase, PlusCircle, UserCircle } from '@phosphor-icons/react';
 import type { WorkspaceMode } from '../types/timu';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { getMissingWorkspaceMode, isDualModeAccount } from '../lib/domain';
@@ -59,7 +59,7 @@ export const DualModeSwitcher: React.FC<DualModeSwitcherProps> = ({
             {activeIsEmployer ? (
               <Briefcase className="h-4 w-4 shrink-0" aria-hidden="true" />
             ) : (
-              <UserRound className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <UserCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
             )}
             <span className="truncate">{activeLabel}</span>
           </span>
@@ -102,7 +102,7 @@ export const DualModeSwitcher: React.FC<DualModeSwitcherProps> = ({
             : 'bg-transparent text-muted hover:text-ink'
         }`}
       >
-        <UserRound className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <UserCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="truncate">{talentLabel}</span>
       </button>
 

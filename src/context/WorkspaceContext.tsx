@@ -1,20 +1,31 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { getDictionary, type Dictionary } from '../lib/i18n';
 import {
+  DEMO_PRESET_ACCOUNTS,
   canAccessWorkspaceMode,
   findDemoPresetAccount,
   resolveInitialRoleFlags,
+  type DemoPresetAccount,
   type DemoPresetId,
 } from '../lib/domain';
-import { localWorkspaceEngine } from '../lib/localWorkspaceEngine';
+import { IS_DEMO_MODE } from '../lib/env';
+import { runMidtransCheckout } from '../lib/midtransSnap';
+
+type LocalWorkspaceEngine = typeof import('../lib/localWorkspaceEngine')['localWorkspaceEngine'];
+let cachedLocalEngine: LocalWorkspaceEngine | null = null;
+async function loadLocalEngine(): Promise<LocalWorkspaceEngine | null> {
+  if (!IS_DEMO_MODE) return null;
+  if (cachedLocalEngine) return cachedLocalEngine;
+  const mod = await import('../lib/localWorkspaceEngine');
+  cachedLocalEngine = mod.localWorkspaceEngine;
+  return cachedLocalEngine;
+}
 import type {
   Application,
   ApplicationStatus,
   BlindTalentCardData,
   ChatMessage,
+  ContactConsentStatusResponse,
   Conversation,
   CurrencyCode,
   DistanceUnit,
@@ -25,6 +36,7 @@ import type {
   Opportunity,
   OpportunityType,
   PlanType,
+  SharedContactsResponse,
   SkillBadge,
   SubscriptionRecord,
   TalentPublicProfile,
@@ -41,12 +53,14 @@ interface PaymentProvidersSummary {
   isSandbox: boolean;
   internationalProvider: string;
   regionalProvider: string;
+  midtransClientKey?: string;
 }
 
 interface WorkspaceContextValue {
-  firebaseUser: User | null;
   accountEmail: string | null;
+  accessToken: string | null;
   authReady: boolean;
+  remoteBackendAvailable: boolean;
   isDemoWorkspace: boolean;
   demoBannerDismissed: boolean;
   dismissDemoBanner: () => void;
@@ -65,6 +79,7 @@ interface WorkspaceContextValue {
   toggleTheme: () => void;
   easyMode: boolean;
   toggleEasyMode: () => void;
+  setEasyModeDirect: (enabled: boolean) => void;
 
   profile: UserProfile | null;
   talentProfile: TalentPublicProfile | null;
@@ -97,13 +112,18 @@ interface WorkspaceContextValue {
   signInWithAccount: (payload: {
     fullName?: string;
     email: string;
+    password?: string;
     role?: WorkspaceMode;
     isSignup?: boolean;
-  }) => Promise<{ ok: boolean; activeMode?: WorkspaceMode; isDualMode?: boolean }>;
+    birthYear?: number;
+    businessName?: string;
+    industry?: string;
+  }) => Promise<{ ok: boolean; activeMode?: WorkspaceMode; isDualMode?: boolean; error?: string }>;
+  demoPresets: readonly DemoPresetAccount[];
   signInWithDemoPreset: (
     presetId: DemoPresetId,
     preferredMode?: WorkspaceMode
-  ) => Promise<{ ok: boolean; activeMode: WorkspaceMode; isDualMode: boolean }>;
+  ) => Promise<{ ok: boolean; activeMode: WorkspaceMode; isDualMode: boolean; error?: string }>;
   enterDemoWorkspace: (mode: WorkspaceMode) => Promise<void>;
   logout: () => Promise<void>;
 
@@ -127,7 +147,9 @@ interface WorkspaceContextValue {
     city: string;
     timezone: string;
   }) => Promise<{ ok: boolean; error?: string }>;
-  unlockTalent: (talentId: string) => Promise<{ ok: boolean; card?: BlindTalentCardData; conversationId?: string; error?: string }>;
+  unlockTalent: (
+    talentId: string
+  ) => Promise<{ ok: boolean; card?: BlindTalentCardData; conversationId?: string; error?: string }>;
   publishOpportunity: (payload: {
     opportunityType: OpportunityType;
     title: string;
@@ -145,10 +167,21 @@ interface WorkspaceContextValue {
   confirmOpportunityEscrow: (
     opportunityId: string
   ) => Promise<{ ok: boolean; opportunity?: Opportunity; insufficientTokens?: boolean; error?: string }>;
-  cancelOpportunityWithRefund: (opportunityId: string) => Promise<{ ok: boolean; refundedMinor?: number; error?: string }>;
-  applyToOpportunity: (opportunityId: string, pitch: string, portfolioLink: string) => Promise<{ ok: boolean; error?: string }>;
-  openApplicantChat: (applicationId: string) => Promise<{ ok: boolean; conversationId?: string; error?: string }>;
-  updateApplicationStatus: (applicationId: string, status: ApplicationStatus) => Promise<{ ok: boolean; error?: string }>;
+  cancelOpportunityWithRefund: (
+    opportunityId: string
+  ) => Promise<{ ok: boolean; refundedMinor?: number; error?: string }>;
+  applyToOpportunity: (
+    opportunityId: string,
+    pitch: string,
+    portfolioLink: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  openApplicantChat: (
+    applicationId: string
+  ) => Promise<{ ok: boolean; conversationId?: string; error?: string }>;
+  updateApplicationStatus: (
+    applicationId: string,
+    status: ApplicationStatus
+  ) => Promise<{ ok: boolean; error?: string }>;
   fundContract: (payload: {
     conversationId?: string;
     opportunityId?: string;
@@ -158,7 +191,12 @@ interface WorkspaceContextValue {
     grossAmountMinor: number;
     currency: CurrencyCode;
   }) => Promise<{ ok: boolean; contract?: EscrowContract; error?: string }>;
-  submitDeliverable: (contractId: string, deliverableUrl: string, deliverableNote: string) => Promise<{ ok: boolean; error?: string }>;
+  submitDeliverable: (
+    contractId: string,
+    deliverableUrl: string,
+    deliverableNote: string,
+    deliverableS3Key?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   requestRevision: (contractId: string, note: string) => Promise<{ ok: boolean; error?: string }>;
   reportDispute: (
     contractId: string,
@@ -168,23 +206,65 @@ interface WorkspaceContextValue {
       chronology: string;
       evidenceFileName?: string;
       evidenceUrl?: string;
+      evidenceS3Key?: string;
       chatTranscriptAttached: boolean;
       conversationId?: string;
     }
   ) => Promise<{ ok: boolean; error?: string }>;
-  releaseContract: (contractId: string) => Promise<{ ok: boolean; certificate?: VerifiableCertificate; error?: string }>;
-  withdrawWallet: (amountMinor: number, currency: CurrencyCode, payoutDestination: string) => Promise<{ ok: boolean; error?: string }>;
-  buyTokenPack: (packId: 'pack_1' | 'pack_5' | 'pack_15', currency: CurrencyCode) => Promise<{ ok: boolean; error?: string }>;
-  activateSubscription: (planType: PlanType, currency: CurrencyCode, targetRole: WorkspaceMode) => Promise<{ ok: boolean; error?: string }>;
+  releaseContract: (
+    contractId: string
+  ) => Promise<{ ok: boolean; certificate?: VerifiableCertificate; error?: string }>;
+  submitContractReview: (
+    contractId: string,
+    rating: number,
+    comment: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  withdrawWallet: (
+    amountMinor: number,
+    currency: CurrencyCode,
+    payoutDestination: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  buyTokenPack: (
+    packId: 'pack_1' | 'pack_5' | 'pack_15',
+    currency: CurrencyCode
+  ) => Promise<{ ok: boolean; error?: string }>;
+  activateSubscription: (
+    planType: PlanType,
+    currency: CurrencyCode,
+    targetRole: WorkspaceMode
+  ) => Promise<{ ok: boolean; error?: string }>;
   sendMessage: (
     conversationId: string,
     body: string,
-    options?: { attachmentUrl?: string; shareContactOptIn?: boolean; contactChannel?: 'whatsapp' | 'phone' }
+    options?: {
+      attachmentUrl?: string;
+      attachmentS3Key?: string;
+      shareContactOptIn?: boolean;
+      contactChannel?: 'whatsapp' | 'phone';
+    }
   ) => Promise<{ ok: boolean; error?: string }>;
+  grantContactConsent: (
+    conversationId: string,
+    channel?: 'whatsapp' | 'phone'
+  ) => Promise<{ ok: boolean; consent?: ContactConsentStatusResponse; error?: string }>;
+  revokeContactConsent: (
+    conversationId: string
+  ) => Promise<{ ok: boolean; consent?: ContactConsentStatusResponse; error?: string }>;
+  fetchSharedContacts: (
+    conversationId: string
+  ) => Promise<{ ok: boolean; contacts?: SharedContactsResponse; error?: string }>;
+  presignAndUploadFile: (
+    file: File,
+    folder: 'deliverables' | 'disputes' | 'attachments',
+    referenceId?: string
+  ) => Promise<{ ok: boolean; s3Key?: string; uploadUrl?: string; error?: string }>;
   joinConversationSocket: (conversationId: string) => void;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
+
+const TOKEN_STORAGE_KEY = 'timu_access_token';
+const ACCOUNT_STORAGE_KEY = 'timu_account_v1';
 
 function getOrCreateSessionId(): string {
   try {
@@ -198,9 +278,22 @@ function getOrCreateSessionId(): string {
   }
 }
 
-async function fetchJsonSafe(input: RequestInfo | URL, init?: RequestInit): Promise<{ ok: boolean; status: number; isJson: boolean; data: any }> {
+function createIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+async function fetchJsonSafe(
+  input: RequestInfo | URL,
+  init?: RequestInit
+): Promise<{ ok: boolean; status: number; isJson: boolean; data: any }> {
   try {
-    const res = await fetch(input, init);
+    const res = await fetch(input, {
+      credentials: 'include',
+      ...init,
+    });
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     const rawText = await res.text();
     const trimmed = rawText.trim();
@@ -215,10 +308,9 @@ async function fetchJsonSafe(input: RequestInfo | URL, init?: RequestInit): Prom
 }
 
 export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [accountEmail, setAccountEmail] = useState<string | null>(() => {
     try {
-      const raw = localStorage.getItem('timu_account_v1');
+      const raw = localStorage.getItem(ACCOUNT_STORAGE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as { email?: string };
       return typeof parsed.email === 'string' && parsed.email.includes('@') ? parsed.email : null;
@@ -226,7 +318,14 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return null;
     }
   });
-  const [authReady, setAuthReady] = useState(false);
+  const [accessToken, setAccessToken] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const [authReady] = useState(true);
   const [sessionId, setSessionId] = useState<string>(() => getOrCreateSessionId());
   const [demoBannerDismissed, setDemoBannerDismissed] = useState(false);
   const [remoteBackendAvailable, setRemoteBackendAvailable] = useState<boolean>(false);
@@ -288,15 +387,112 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const wsRef = useRef<WebSocket | null>(null);
   const joinedRoomsRef = useRef<Set<string>>(new Set());
   const backendModeRef = useRef<'remote' | 'local'>('remote');
+  const refreshPromiseRef = useRef<Promise<string | null> | null>(null);
+  const accessTokenRef = useRef<string | null>(accessToken);
+  const accountEmailRef = useRef<string | null>(accountEmail);
+  const paymentProvidersRef = useRef<PaymentProvidersSummary>(paymentProviders);
+  const easyModeRef = useRef<boolean>(easyMode);
 
-  const activeSessionKey = firebaseUser?.uid || sessionId;
+  useEffect(() => {
+    accessTokenRef.current = accessToken;
+  }, [accessToken]);
 
-  const apiHeaders = useCallback(
-    () => ({
-      'Content-Type': 'application/json',
-      'x-timu-session': activeSessionKey,
-    }),
+  useEffect(() => {
+    accountEmailRef.current = accountEmail;
+  }, [accountEmail]);
+
+  useEffect(() => {
+    paymentProvidersRef.current = paymentProviders;
+  }, [paymentProviders]);
+
+  useEffect(() => {
+    easyModeRef.current = easyMode;
+  }, [easyMode]);
+
+  const activeSessionKey = sessionId;
+
+  const storeAccessToken = useCallback((token: string | null) => {
+    accessTokenRef.current = token;
+    setAccessToken(token);
+    try {
+      if (token) {
+        sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+      } else {
+        sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const buildHeaders = useCallback(
+    (tokenOverride?: string | null, withIdempotency = false): Record<string, string> => {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'x-timu-session': activeSessionKey,
+      };
+      const tok = tokenOverride !== undefined ? tokenOverride : accessTokenRef.current;
+      if (tok) {
+        headers.Authorization = `Bearer ${tok}`;
+      }
+      if (withIdempotency) {
+        headers['Idempotency-Key'] = createIdempotencyKey();
+      }
+      return headers;
+    },
     [activeSessionKey]
+  );
+
+  // Singleflight access token rotation via HttpOnly refresh cookie (`timu_rt`)
+  const refreshAccessToken = useCallback(async (): Promise<string | null> => {
+    if (refreshPromiseRef.current) {
+      return refreshPromiseRef.current;
+    }
+    const promise = (async () => {
+      const res = await fetchJsonSafe('/api/auth/refresh', { method: 'POST' });
+      if (res.ok && res.isJson && typeof res.data?.token === 'string') {
+        storeAccessToken(res.data.token);
+        return res.data.token as string;
+      }
+      if (res.status === 401 || res.status === 403) {
+        storeAccessToken(null);
+      }
+      return null;
+    })().finally(() => {
+      refreshPromiseRef.current = null;
+    });
+    refreshPromiseRef.current = promise;
+    return promise;
+  }, [storeAccessToken]);
+
+  const apiCall = useCallback(
+    async (
+      url: string,
+      options: { method?: string; body?: unknown; idempotent?: boolean } = {}
+    ): Promise<{ ok: boolean; status: number; isJson: boolean; data: any }> => {
+      const idempotencyKey = options.idempotent ? createIdempotencyKey() : undefined;
+      const runOnce = (tok?: string | null) => {
+        const headers = buildHeaders(tok, false);
+        if (idempotencyKey) {
+          headers['Idempotency-Key'] = idempotencyKey;
+        }
+        return fetchJsonSafe(url, {
+          method: options.method || 'GET',
+          headers,
+          body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        });
+      };
+
+      const first = await runOnce();
+      if (first.status === 401 && accessTokenRef.current) {
+        const nextTok = await refreshAccessToken();
+        if (nextTok) {
+          return runOnce(nextTok);
+        }
+      }
+      return first;
+    },
+    [buildHeaders, refreshAccessToken]
   );
 
   // Sync theme to documentElement
@@ -329,12 +525,34 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [easyMode]);
 
+  // Sync <html lang> to active locale
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+
   const toggleTheme = useCallback(() => {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   }, []);
 
   const toggleEasyMode = useCallback(() => {
-    setEasyMode((prev) => !prev);
+    const next = !easyModeRef.current;
+    easyModeRef.current = next;
+    setEasyMode(next);
+    try {
+      localStorage.setItem('timu_easy_mode', next ? 'true' : 'false');
+    } catch {
+      // ignore
+    }
+    if (backendModeRef.current === 'remote') {
+      void apiCall('/api/workspace/preferences', {
+        method: 'POST',
+        body: { easyMode: next },
+      });
+    }
+  }, [apiCall]);
+
+  const setEasyModeDirect = useCallback((enabled: boolean) => {
+    setEasyMode(enabled);
   }, []);
 
   const setLocale = useCallback((loc: LocaleCode) => {
@@ -355,44 +573,17 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, []);
 
-  // Listen to Firebase Auth state
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
-      setAuthReady(true);
-      if (user) {
-        setSessionId(user.uid);
-        if (user.email && user.emailVerified) {
-          try {
-            await setDoc(
-              doc(db, 'users', user.uid, 'private', 'info'),
-              {
-                userId: user.uid,
-                email: user.email,
-                activeMode: 'talent',
-                preferredCurrency: currency,
-                preferredLocale: locale,
-                themePreference: theme,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              },
-              { merge: true }
-            );
-          } catch (err) {
-            try {
-              handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/private/info`);
-            } catch {
-              // handled gracefully
-            }
-          }
-        }
-      }
-    });
-    return () => unsub();
-  }, [currency, locale, theme]);
-
   const applyWorkspacePayload = useCallback((data: any) => {
     setProfile(data.profile);
+    try {
+      const explicitPref = localStorage.getItem('timu_easy_mode');
+      if (explicitPref === null && typeof data.profile?.easyMode === 'boolean' && data.profile.easyMode) {
+        easyModeRef.current = true;
+        setEasyMode(true);
+      }
+    } catch {
+      // ignore
+    }
     setTalentProfile(data.talentProfile);
     setEmployerProfile(data.employerProfile);
     setBlindTalents(data.blindTalents || []);
@@ -412,28 +603,73 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
     setError(null);
+    if (!IS_DEMO_MODE && !accessTokenRef.current) {
+      if (accountEmailRef.current) {
+        const refreshed = await refreshAccessToken();
+        if (!refreshed) {
+          setAccountEmail(null);
+          setProfile(null);
+          try {
+            localStorage.removeItem(ACCOUNT_STORAGE_KEY);
+          } catch {
+            // ignore
+          }
+          setLoading(false);
+          return;
+        }
+      } else {
+        setLoading(false);
+        return;
+      }
+    }
     try {
-      const result = await fetchJsonSafe('/api/workspace', { headers: apiHeaders() });
+      const result = await apiCall('/api/workspace');
       if (result.ok && result.isJson && result.data?.profile) {
         backendModeRef.current = 'remote';
         setRemoteBackendAvailable(true);
         applyWorkspacePayload(result.data);
+      } else if (IS_DEMO_MODE) {
+        const localEngine = await loadLocalEngine();
+        if (localEngine) {
+          backendModeRef.current = 'local';
+          setRemoteBackendAvailable(false);
+          const localData = localEngine.getWorkspaceSnapshot(activeSessionKey);
+          applyWorkspacePayload(localData);
+        }
       } else {
-        // Static deployment (e.g. Vercel) or offline PWA: activate resilient local engine seamlessly
-        backendModeRef.current = 'local';
-        setRemoteBackendAvailable(false);
-        const localData = localWorkspaceEngine.getWorkspaceSnapshot(activeSessionKey);
-        applyWorkspacePayload(localData);
+        backendModeRef.current = 'remote';
+        setRemoteBackendAvailable(result.status !== 0);
+        if (result.status === 401) {
+          storeAccessToken(null);
+          setAccountEmail(null);
+          setProfile(null);
+          try {
+            localStorage.removeItem(ACCOUNT_STORAGE_KEY);
+          } catch {
+            // ignore
+          }
+        } else {
+          setError('Gagal memuat ruang kerja dari server TiMu.');
+        }
       }
     } catch {
-      backendModeRef.current = 'local';
-      setRemoteBackendAvailable(false);
-      const localData = localWorkspaceEngine.getWorkspaceSnapshot(activeSessionKey);
-      applyWorkspacePayload(localData);
+      if (IS_DEMO_MODE) {
+        const localEngine = await loadLocalEngine();
+        if (localEngine) {
+          backendModeRef.current = 'local';
+          setRemoteBackendAvailable(false);
+          const localData = localEngine.getWorkspaceSnapshot(activeSessionKey);
+          applyWorkspacePayload(localData);
+        }
+      } else {
+        backendModeRef.current = 'remote';
+        setRemoteBackendAvailable(false);
+        setError('Gagal terhubung ke server TiMu.');
+      }
     } finally {
       setLoading(false);
     }
-  }, [activeSessionKey, apiHeaders, applyWorkspacePayload]);
+  }, [activeSessionKey, apiCall, applyWorkspacePayload, refreshAccessToken, storeAccessToken]);
 
   useEffect(() => {
     if (authReady) {
@@ -441,7 +677,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [authReady, loadWorkspace]);
 
-  // Real-time WebSocket connection ONLY when the live Express server is reachable
+  // Real-time WebSocket connection when live Rust backend is reachable (OAuth 2.1 auth frame)
   useEffect(() => {
     if (typeof window === 'undefined' || !remoteBackendAvailable) return;
     let active = true;
@@ -451,10 +687,14 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (!active) return;
       try {
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const socket = new WebSocket(`${proto}//${window.location.host}/ws`);
+        const query = accessToken ? '' : `?session=${encodeURIComponent(activeSessionKey)}`;
+        const socket = new WebSocket(`${proto}//${window.location.host}/ws${query}`);
         wsRef.current = socket;
 
         socket.onopen = () => {
+          if (accessToken) {
+            socket.send(JSON.stringify({ type: 'auth', token: accessToken }));
+          }
           for (const roomId of joinedRoomsRef.current) {
             socket.send(JSON.stringify({ type: 'room:join', conversationId: roomId }));
           }
@@ -468,6 +708,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               contract?: EscrowContract;
               certificate?: VerifiableCertificate;
             };
+            if (payload.type === 'auth:ok') {
+              for (const roomId of joinedRoomsRef.current) {
+                socket.send(JSON.stringify({ type: 'room:join', conversationId: roomId }));
+              }
+            }
             if (payload.type === 'message:created' && payload.message) {
               const msg = payload.message;
               setMessagesByConversation((prev) => {
@@ -502,7 +747,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         };
 
         socket.onerror = () => {
-          // Silently handled by onclose reconnect or static fallback
+          // Handled cleanly in onclose
         };
 
         socket.onclose = () => {
@@ -521,7 +766,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       wsRef.current?.close();
     };
-  }, [remoteBackendAvailable]);
+  }, [accessToken, activeSessionKey, remoteBackendAvailable]);
 
   const joinConversationSocket = useCallback((conversationId: string) => {
     joinedRoomsRef.current.add(conversationId);
@@ -530,11 +775,37 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, []);
 
+  const completeAsyncMidtransCheckout = useCallback(
+    async (
+      info: { orderId?: string; status?: string; snapToken?: string; redirectUrl?: string } | undefined
+    ) => {
+      if (!info || (!info.snapToken && !info.redirectUrl) || info.status !== 'pending') {
+        return { settled: true, pending: false };
+      }
+      const res = await runMidtransCheckout({
+        snapToken: info.snapToken,
+        redirectUrl: info.redirectUrl,
+        orderId: info.orderId,
+        clientKey: paymentProvidersRef.current.midtransClientKey,
+        isSandbox: paymentProvidersRef.current.isSandbox,
+        pollStatus: async (oid) => {
+          const r = await apiCall(`/api/payments/${encodeURIComponent(oid)}/status`);
+          return r.ok && r.isJson ? (r.data as { status: string }) : null;
+        },
+      });
+      await loadWorkspace();
+      return res;
+    },
+    [apiCall, loadWorkspace]
+  );
+
   const persistRoleFlagsForEmail = useCallback(
     (email: string, flags: { hasTalentProfile: boolean; hasEmployerProfile: boolean }) => {
       try {
         const raw = localStorage.getItem('timu_account_roles_v1');
-        const map = raw ? (JSON.parse(raw) as Record<string, { hasTalentProfile: boolean; hasEmployerProfile: boolean }>) : {};
+        const map = raw
+          ? (JSON.parse(raw) as Record<string, { hasTalentProfile: boolean; hasEmployerProfile: boolean }>)
+          : {};
         map[email.trim().toLowerCase()] = flags;
         localStorage.setItem('timu_account_roles_v1', JSON.stringify(map));
       } catch {
@@ -549,9 +820,16 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       try {
         const raw = localStorage.getItem('timu_account_roles_v1');
         if (!raw) return null;
-        const map = JSON.parse(raw) as Record<string, { hasTalentProfile: boolean; hasEmployerProfile: boolean }>;
+        const map = JSON.parse(raw) as Record<
+          string,
+          { hasTalentProfile: boolean; hasEmployerProfile: boolean }
+        >;
         const entry = map[email.trim().toLowerCase()];
-        if (entry && typeof entry.hasTalentProfile === 'boolean' && typeof entry.hasEmployerProfile === 'boolean') {
+        if (
+          entry &&
+          typeof entry.hasTalentProfile === 'boolean' &&
+          typeof entry.hasEmployerProfile === 'boolean'
+        ) {
           return entry;
         }
         return null;
@@ -568,26 +846,28 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return false;
       }
       setProfile((prev) => (prev ? { ...prev, activeMode: mode } : prev));
-      if (backendModeRef.current === 'local') {
-        const res = localWorkspaceEngine.updateActiveMode(activeSessionKey, mode);
-        setProfile(res.profile);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (localEngine) {
+          const res = localEngine.updateActiveMode(activeSessionKey, mode);
+          setProfile(res.profile);
+        }
         return true;
       }
       try {
-        const res = await fetchJsonSafe('/api/workspace/preferences', {
+        const res = await apiCall('/api/workspace/preferences', {
           method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify({ activeMode: mode }),
+          body: { activeMode: mode },
         });
         if (res.ok && res.data?.profile) {
           setProfile(res.data.profile);
         }
       } catch {
-        // local state already updated
+        // optimistic state already updated
       }
       return true;
     },
-    [activeSessionKey, apiHeaders, profile]
+    [activeSessionKey, apiCall, profile]
   );
 
   const activateRole = useCallback(
@@ -619,21 +899,24 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       };
 
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.activateRole(activeSessionKey, payload);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.activateRole(activeSessionKey, payload);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applyResult(localRes);
         return { ok: true };
       }
 
       try {
-        const res = await fetchJsonSafe('/api/workspace/activate-role', {
+        const res = await apiCall('/api/workspace/activate-role', {
           method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify(payload),
+          body: payload,
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.activateRole(activeSessionKey, payload);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.activateRole(activeSessionKey, payload);
           if (!localRes.ok) return { ok: false, error: localRes.error };
           applyResult(localRes);
           return { ok: true };
@@ -644,29 +927,147 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         applyResult(res.data);
         return { ok: true };
       } catch {
-        const localRes = localWorkspaceEngine.activateRole(activeSessionKey, payload);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.activateRole(activeSessionKey, payload);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applyResult(localRes);
         return { ok: true };
       }
     },
-    [accountEmail, activeSessionKey, apiHeaders, persistRoleFlagsForEmail]
+    [accountEmail, activeSessionKey, apiCall, persistRoleFlagsForEmail]
+  );
+
+  const finalizeSignedInProfile = useCallback(
+    async (token: string, nextProfile: UserProfile, preferredMode?: WorkspaceMode) => {
+      storeAccessToken(token);
+      setAccountEmail(nextProfile.email);
+      try {
+        localStorage.setItem(
+          ACCOUNT_STORAGE_KEY,
+          JSON.stringify({ email: nextProfile.email, fullName: nextProfile.fullName })
+        );
+      } catch {
+        // ignore
+      }
+      persistRoleFlagsForEmail(nextProfile.email, {
+        hasTalentProfile: nextProfile.hasTalentProfile,
+        hasEmployerProfile: nextProfile.hasEmployerProfile,
+      });
+
+      if (nextProfile.easyMode) {
+        setEasyMode(true);
+      }
+
+      if (
+        preferredMode &&
+        preferredMode !== nextProfile.activeMode &&
+        canAccessWorkspaceMode(nextProfile, preferredMode)
+      ) {
+        await fetchJsonSafe('/api/workspace/preferences', {
+          method: 'POST',
+          headers: buildHeaders(token, false),
+          body: JSON.stringify({ activeMode: preferredMode }),
+        });
+        nextProfile = { ...nextProfile, activeMode: preferredMode };
+      }
+
+      setProfile(nextProfile);
+
+      const wsRes = await fetchJsonSafe('/api/workspace', {
+        headers: buildHeaders(token, false),
+      });
+      if (wsRes.ok && wsRes.isJson && wsRes.data?.profile) {
+        backendModeRef.current = 'remote';
+        setRemoteBackendAvailable(true);
+        applyWorkspacePayload(wsRes.data);
+      }
+
+      return {
+        ok: true as const,
+        activeMode: (nextProfile.activeMode as WorkspaceMode) || 'talent',
+        isDualMode: Boolean(nextProfile.hasTalentProfile && nextProfile.hasEmployerProfile),
+      };
+    },
+    [applyWorkspacePayload, buildHeaders, persistRoleFlagsForEmail, storeAccessToken]
   );
 
   const signInWithAccount = useCallback(
-    async (payload: { fullName?: string; email: string; role?: WorkspaceMode; isSignup?: boolean }) => {
+    async (payload: {
+      fullName?: string;
+      email: string;
+      password?: string;
+      role?: WorkspaceMode;
+      isSignup?: boolean;
+      birthYear?: number;
+      businessName?: string;
+      industry?: string;
+    }) => {
       const normalizedEmail = payload.email.trim().toLowerCase();
-      if (!normalizedEmail.includes('@')) return { ok: false };
-      const preset = findDemoPresetAccount(normalizedEmail);
+      if (!normalizedEmail.includes('@')) {
+        return { ok: false, error: 'Masukkan alamat email yang valid.' };
+      }
+      const preset = IS_DEMO_MODE ? findDemoPresetAccount(normalizedEmail) : undefined;
       const initialMode: WorkspaceMode = payload.role || preset?.defaultMode || 'talent';
       const fallbackName = normalizedEmail
         .split('@')[0]
         .replace(/[._-]+/g, ' ')
         .replace(/\b\w/g, (ch) => ch.toUpperCase());
-      const resolvedName = (payload.fullName || '').trim() || preset?.fullName || fallbackName || 'TIMU Member';
+      const resolvedName = (payload.fullName || '').trim() || preset?.fullName || fallbackName || 'Pengguna TiMu';
 
-      // Deterministic preset accounts always start in their exact role condition;
-      // normal accounts start single-mode unless previously expanded on this email.
+      if (payload.birthYear && new Date().getFullYear() - payload.birthYear >= 45) {
+        setEasyMode(true);
+      }
+
+      // 1. Attempt real Rust backend authentication first (/api/auth/register or /api/auth/login)
+      if (payload.password) {
+        const endpoint = payload.isSignup ? '/api/auth/register' : '/api/auth/login';
+        const body = payload.isSignup
+          ? {
+              fullName: resolvedName,
+              email: normalizedEmail,
+              password: payload.password,
+              role: initialMode,
+              birthYear: payload.birthYear,
+              businessName: payload.businessName,
+              industry: payload.industry,
+            }
+          : {
+              email: normalizedEmail,
+              password: payload.password,
+            };
+
+        const authRes = await fetchJsonSafe(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+
+        if (authRes.ok && authRes.isJson && authRes.data?.token && authRes.data?.profile) {
+          return finalizeSignedInProfile(
+            authRes.data.token,
+            authRes.data.profile as UserProfile,
+            payload.role
+          );
+        }
+
+        // If backend explicitly rejected credentials/duplicate email (4xx), surface the real error
+        if (authRes.isJson && authRes.status >= 400 && authRes.status < 500) {
+          return {
+            ok: false,
+            error: authRes.data?.error || 'Email atau kata sandi tidak sesuai.',
+          };
+        }
+      }
+
+      if (!IS_DEMO_MODE) {
+        return {
+          ok: false,
+          error: 'Gagal terhubung ke server TiMu. Silakan coba beberapa saat lagi.',
+        };
+      }
+
+      // 2. Resilient local / static fallback if Rust server is unreachable (dev/demo only)
       let roleFlags: { activeMode: WorkspaceMode; hasTalentProfile: boolean; hasEmployerProfile: boolean };
       if (preset) {
         const presetDual = preset.hasTalentProfile && preset.hasEmployerProfile;
@@ -688,79 +1089,60 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       try {
         localStorage.setItem(
-          'timu_account_v1',
+          ACCOUNT_STORAGE_KEY,
           JSON.stringify({ email: normalizedEmail, fullName: resolvedName })
         );
       } catch {
-        // ignore storage errors
+        // ignore
       }
       persistRoleFlagsForEmail(normalizedEmail, {
         hasTalentProfile: roleFlags.hasTalentProfile,
         hasEmployerProfile: roleFlags.hasEmployerProfile,
       });
 
+      const localEngine = await loadLocalEngine();
+      if (!localEngine) {
+        return {
+          ok: false,
+          error: 'Mode demo lokal hanya tersedia di localhost.',
+        };
+      }
       setAccountEmail(normalizedEmail);
-      setProfile((prev) =>
-        prev
-          ? {
-              ...prev,
-              fullName: resolvedName,
-              email: normalizedEmail,
-              activeMode: roleFlags.activeMode,
-              hasTalentProfile: roleFlags.hasTalentProfile,
-              hasEmployerProfile: roleFlags.hasEmployerProfile,
-            }
-          : prev
-      );
-
-      const prefPatch = {
+      const updated = localEngine.updatePreferences(activeSessionKey, {
         activeMode: roleFlags.activeMode,
         hasTalentProfile: roleFlags.hasTalentProfile,
         hasEmployerProfile: roleFlags.hasEmployerProfile,
         fullName: resolvedName,
         email: normalizedEmail,
-      };
+      });
+      setProfile(updated.profile);
 
-      if (backendModeRef.current === 'local') {
-        const updated = localWorkspaceEngine.updatePreferences(activeSessionKey, prefPatch);
-        setProfile(updated.profile);
-        return {
-          ok: true,
-          activeMode: roleFlags.activeMode,
-          isDualMode: roleFlags.hasTalentProfile && roleFlags.hasEmployerProfile,
-        };
-      }
-
-      try {
-        const res = await fetchJsonSafe('/api/workspace/preferences', {
-          method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify(prefPatch),
-        });
-        if (res.ok && res.isJson && res.data?.profile) {
-          setProfile(res.data.profile);
-        }
-      } catch {
-        const updated = localWorkspaceEngine.updatePreferences(activeSessionKey, prefPatch);
-        setProfile(updated.profile);
-      }
       return {
         ok: true,
         activeMode: roleFlags.activeMode,
         isDualMode: roleFlags.hasTalentProfile && roleFlags.hasEmployerProfile,
       };
     },
-    [activeSessionKey, apiHeaders, persistRoleFlagsForEmail, readSavedRoleFlagsForEmail]
+    [activeSessionKey, finalizeSignedInProfile, persistRoleFlagsForEmail, readSavedRoleFlagsForEmail]
   );
 
   const signInWithDemoPreset = useCallback(
     async (presetId: DemoPresetId, preferredMode?: WorkspaceMode) => {
+      if (!IS_DEMO_MODE) {
+        return {
+          ok: false,
+          activeMode: 'talent' as WorkspaceMode,
+          isDualMode: false,
+          error: 'Mode demo hanya tersedia di localhost.',
+        };
+      }
       const preset = findDemoPresetAccount(presetId);
       if (!preset) {
         return { ok: false, activeMode: 'talent' as WorkspaceMode, isDualMode: false };
       }
       const res = await signInWithAccount({
         email: preset.email,
+        password: preset.passwordHint,
         fullName: preset.fullName,
         role:
           preset.hasTalentProfile && preset.hasEmployerProfile
@@ -771,6 +1153,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         ok: res.ok,
         activeMode: res.activeMode || preset.defaultMode,
         isDualMode: Boolean(res.isDualMode),
+        error: res.error,
       };
     },
     [signInWithAccount]
@@ -789,79 +1172,89 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             }
           : prev
       );
-      if (backendModeRef.current === 'local') {
-        const updated = localWorkspaceEngine.updatePreferences(activeSessionKey, roleFlags);
-        setProfile(updated.profile);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (localEngine) {
+          const updated = localEngine.updatePreferences(activeSessionKey, roleFlags);
+          setProfile(updated.profile);
+        }
         return;
       }
       try {
-        const res = await fetchJsonSafe('/api/workspace/preferences', {
+        const res = await apiCall('/api/workspace/preferences', {
           method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify(roleFlags),
+          body: roleFlags,
         });
         if (res.ok && res.isJson && res.data?.profile) {
           setProfile(res.data.profile);
         }
       } catch {
-        const updated = localWorkspaceEngine.updatePreferences(activeSessionKey, roleFlags);
-        setProfile(updated.profile);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (localEngine) {
+          const updated = localEngine.updatePreferences(activeSessionKey, roleFlags);
+          setProfile(updated.profile);
+        }
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall]
   );
 
   const logout = useCallback(async () => {
     try {
-      await signOut(auth);
+      await fetchJsonSafe('/api/auth/logout', { method: 'POST' });
     } catch {
-      // ignore if not signed into firebase
+      // ignore network error on logout
     }
+    storeAccessToken(null);
     try {
-      localStorage.removeItem('timu_account_v1');
+      localStorage.removeItem(ACCOUNT_STORAGE_KEY);
     } catch {
-      // ignore storage errors
+      // ignore
     }
-    setFirebaseUser(null);
     setAccountEmail(null);
-  }, []);
+  }, [storeAccessToken]);
 
   const completeFirstQuest = useCallback(
     async (draft: FirstQuestDraft) => {
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.completeFirstQuest(activeSessionKey, draft);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.completeFirstQuest(activeSessionKey, draft);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         setProfile(localRes.profile);
         setTalentProfile(localRes.talentProfile);
         return { ok: true };
       }
       try {
-        const res = await fetchJsonSafe('/api/talent/first-quest', {
+        const res = await apiCall('/api/talent/first-quest', {
           method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify(draft),
+          body: draft,
         });
         if (!res.isJson) {
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
           backendModeRef.current = 'local';
-          const localRes = localWorkspaceEngine.completeFirstQuest(activeSessionKey, draft);
+          const localRes = localEngine.completeFirstQuest(activeSessionKey, draft);
           if (!localRes.ok) return { ok: false, error: localRes.error };
           setProfile(localRes.profile);
           setTalentProfile(localRes.talentProfile);
           return { ok: true };
         }
-        if (!res.ok) return { ok: false, error: res.data?.error || 'Could not save First Quest.' };
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal menyimpan First Quest.' };
         setProfile(res.data.profile);
         setTalentProfile(res.data.talentProfile);
         return { ok: true };
       } catch {
-        const localRes = localWorkspaceEngine.completeFirstQuest(activeSessionKey, draft);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.completeFirstQuest(activeSessionKey, draft);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         setProfile(localRes.profile);
         setTalentProfile(localRes.talentProfile);
         return { ok: true };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall]
   );
 
   const saveTalentProfile = useCallback(
@@ -878,20 +1271,23 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       topSkills?: string[];
       interests?: string[];
     }) => {
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.saveTalentProfile(activeSessionKey, payload);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.saveTalentProfile(activeSessionKey, payload);
         setProfile(localRes.profile);
         setTalentProfile(localRes.talentProfile);
         return { ok: true, expAwarded: localRes.expAwarded };
       }
       try {
-        const res = await fetchJsonSafe('/api/talent/profile', {
+        const res = await apiCall('/api/talent/profile', {
           method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify(payload),
+          body: payload,
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.saveTalentProfile(activeSessionKey, payload);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.saveTalentProfile(activeSessionKey, payload);
           setProfile(localRes.profile);
           setTalentProfile(localRes.talentProfile);
           return { ok: true, expAwarded: localRes.expAwarded };
@@ -901,43 +1297,50 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setTalentProfile(res.data.talentProfile);
         return { ok: true, expAwarded: res.data.expAwarded || 0 };
       } catch {
-        const localRes = localWorkspaceEngine.saveTalentProfile(activeSessionKey, payload);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.saveTalentProfile(activeSessionKey, payload);
         setProfile(localRes.profile);
         setTalentProfile(localRes.talentProfile);
         return { ok: true, expAwarded: localRes.expAwarded };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall]
   );
 
   const saveEmployerProfile = useCallback(
     async (payload: { businessName: string; industry: string; city: string; timezone: string }) => {
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.saveEmployerProfile(activeSessionKey, payload);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.saveEmployerProfile(activeSessionKey, payload);
         setEmployerProfile(localRes.employerProfile);
         return { ok: true };
       }
       try {
-        const res = await fetchJsonSafe('/api/employer/profile', {
+        const res = await apiCall('/api/employer/profile', {
           method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify(payload),
+          body: payload,
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.saveEmployerProfile(activeSessionKey, payload);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.saveEmployerProfile(activeSessionKey, payload);
           setEmployerProfile(localRes.employerProfile);
           return { ok: true };
         }
-        if (!res.ok) return { ok: false, error: res.data?.error || 'Failed to save business profile.' };
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal menyimpan profil usaha.' };
         setEmployerProfile(res.data.employerProfile);
         return { ok: true };
       } catch {
-        const localRes = localWorkspaceEngine.saveEmployerProfile(activeSessionKey, payload);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.saveEmployerProfile(activeSessionKey, payload);
         setEmployerProfile(localRes.employerProfile);
         return { ok: true };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall]
   );
 
   const applyUnlockResult = useCallback((talentId: string, data: any) => {
@@ -956,35 +1359,41 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const unlockTalent = useCallback(
     async (talentId: string) => {
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.unlockTalent(activeSessionKey, talentId);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.unlockTalent(activeSessionKey, talentId);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applyUnlockResult(talentId, localRes);
         return { ok: true, card: localRes.card, conversationId: localRes.conversation.id };
       }
       try {
-        const res = await fetchJsonSafe('/api/employer/unlock-talent', {
+        const res = await apiCall('/api/employer/unlock-talent', {
           method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify({ talentId }),
+          body: { talentId },
+          idempotent: true,
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.unlockTalent(activeSessionKey, talentId);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.unlockTalent(activeSessionKey, talentId);
           if (!localRes.ok) return { ok: false, error: localRes.error };
           applyUnlockResult(talentId, localRes);
           return { ok: true, card: localRes.card, conversationId: localRes.conversation.id };
         }
-        if (!res.ok) return { ok: false, error: res.data?.error || 'Unable to unlock talent.' };
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal membuka kontak talenta.' };
         applyUnlockResult(talentId, res.data);
         return { ok: true, card: res.data.card, conversationId: res.data.conversation.id };
       } catch {
-        const localRes = localWorkspaceEngine.unlockTalent(activeSessionKey, talentId);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.unlockTalent(activeSessionKey, talentId);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applyUnlockResult(talentId, localRes);
         return { ok: true, card: localRes.card, conversationId: localRes.conversation.id };
       }
     },
-    [activeSessionKey, apiHeaders, applyUnlockResult]
+    [activeSessionKey, apiCall, applyUnlockResult]
   );
 
   const publishOpportunity = useCallback(
@@ -1002,8 +1411,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       deadline: string;
       quotaTotal?: number;
     }) => {
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.publishOpportunity(activeSessionKey, payload);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.publishOpportunity(activeSessionKey, payload);
         if (!localRes.ok) return { ok: false, error: 'Gagal membuat proyek.' };
         setOpportunities((prev) => [localRes.opportunity, ...prev]);
         setEmployerProfile(localRes.employerProfile);
@@ -1011,13 +1422,14 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return { ok: true, opportunity: localRes.opportunity };
       }
       try {
-        const res = await fetchJsonSafe('/api/employer/opportunities', {
+        const res = await apiCall('/api/employer/opportunities', {
           method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify(payload),
+          body: payload,
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.publishOpportunity(activeSessionKey, payload);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.publishOpportunity(activeSessionKey, payload);
           setOpportunities((prev) => [localRes.opportunity, ...prev]);
           setEmployerProfile(localRes.employerProfile);
           setTokenLedger(localRes.tokenLedger);
@@ -1029,14 +1441,16 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setTokenLedger(res.data.tokenLedger);
         return { ok: true, opportunity: res.data.opportunity };
       } catch {
-        const localRes = localWorkspaceEngine.publishOpportunity(activeSessionKey, payload);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.publishOpportunity(activeSessionKey, payload);
         setOpportunities((prev) => [localRes.opportunity, ...prev]);
         setEmployerProfile(localRes.employerProfile);
         setTokenLedger(localRes.tokenLedger);
         return { ok: true, opportunity: localRes.opportunity };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall]
   );
 
   const confirmOpportunityEscrow = useCallback(
@@ -1050,8 +1464,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (data.employerProfile) setEmployerProfile(data.employerProfile);
         if (data.tokenLedger) setTokenLedger(data.tokenLedger);
       };
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.confirmOpportunityEscrow(activeSessionKey, opportunityId);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.confirmOpportunityEscrow(activeSessionKey, opportunityId);
         if (!localRes.ok) {
           return {
             ok: false,
@@ -1063,12 +1479,16 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return { ok: true, opportunity: localRes.opportunity };
       }
       try {
-        const res = await fetchJsonSafe(`/api/employer/opportunities/${opportunityId}/confirm-escrow`, {
+        const res = await apiCall(`/api/employer/opportunities/${opportunityId}/confirm-escrow`, {
           method: 'POST',
-          headers: apiHeaders(),
+          idempotent: true,
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.confirmOpportunityEscrow(activeSessionKey, opportunityId);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) {
+            return { ok: false, error: 'Gagal menghubungi server pembayaran TiMu.' };
+          }
+          const localRes = localEngine.confirmOpportunityEscrow(activeSessionKey, opportunityId);
           if (!localRes.ok) {
             return {
               ok: false,
@@ -1087,9 +1507,34 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           };
         }
         applyConfirm(res.data);
+        if (
+          res.data.opportunity?.escrowStatus !== 'LOCKED' &&
+          (res.data.snapToken || res.data.redirectUrl)
+        ) {
+          const payRes = await completeAsyncMidtransCheckout({
+            orderId: res.data.orderId,
+            status: 'pending',
+            snapToken: res.data.snapToken,
+            redirectUrl: res.data.redirectUrl,
+          });
+          if (payRes.error) {
+            return { ok: false, error: payRes.error, opportunity: res.data.opportunity };
+          }
+          if (payRes.pending) {
+            return {
+              ok: true,
+              opportunity: res.data.opportunity,
+              error: 'Pembayaran Escrow menunggu konfirmasi Midtrans.',
+            };
+          }
+        }
         return { ok: true, opportunity: res.data.opportunity };
       } catch {
-        const localRes = localWorkspaceEngine.confirmOpportunityEscrow(activeSessionKey, opportunityId);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) {
+          return { ok: false, error: 'Gagal menghubungi server pembayaran TiMu.' };
+        }
+        const localRes = localEngine.confirmOpportunityEscrow(activeSessionKey, opportunityId);
         if (!localRes.ok) {
           return {
             ok: false,
@@ -1101,7 +1546,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return { ok: true, opportunity: localRes.opportunity };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall, completeAsyncMidtransCheckout]
   );
 
   const cancelOpportunityWithRefund = useCallback(
@@ -1110,19 +1555,22 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setOpportunities((prev) => prev.map((o) => (o.id === opportunityId ? opp : o)));
         if (updatedApps) setApplications(updatedApps);
       };
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.cancelOpportunityWithRefund(activeSessionKey, opportunityId);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.cancelOpportunityWithRefund(activeSessionKey, opportunityId);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applyCancel(localRes.opportunity);
         return { ok: true, refundedMinor: localRes.refundedMinor };
       }
       try {
-        const res = await fetchJsonSafe(`/api/employer/opportunities/${opportunityId}/cancel-refund`, {
+        const res = await apiCall(`/api/employer/opportunities/${opportunityId}/cancel-refund`, {
           method: 'POST',
-          headers: apiHeaders(),
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.cancelOpportunityWithRefund(activeSessionKey, opportunityId);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.cancelOpportunityWithRefund(activeSessionKey, opportunityId);
           if (!localRes.ok) return { ok: false, error: localRes.error };
           applyCancel(localRes.opportunity);
           return { ok: true, refundedMinor: localRes.refundedMinor };
@@ -1131,31 +1579,46 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         applyCancel(res.data.opportunity, res.data.applications);
         return { ok: true, refundedMinor: res.data.refundedMinor || 0 };
       } catch {
-        const localRes = localWorkspaceEngine.cancelOpportunityWithRefund(activeSessionKey, opportunityId);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.cancelOpportunityWithRefund(activeSessionKey, opportunityId);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applyCancel(localRes.opportunity);
         return { ok: true, refundedMinor: localRes.refundedMinor };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall]
   );
 
   const applyToOpportunity = useCallback(
     async (opportunityId: string, pitch: string, portfolioLink: string) => {
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.applyToOpportunity(activeSessionKey, opportunityId, pitch, portfolioLink);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.applyToOpportunity(
+          activeSessionKey,
+          opportunityId,
+          pitch,
+          portfolioLink
+        );
         if (!localRes.ok) return { ok: false, error: localRes.error };
         setApplications((prev) => [localRes.application, ...prev]);
         return { ok: true };
       }
       try {
-        const res = await fetchJsonSafe(`/api/opportunities/${opportunityId}/apply`, {
+        const res = await apiCall(`/api/opportunities/${opportunityId}/apply`, {
           method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify({ pitch, portfolioLink }),
+          body: { pitch, portfolioLink },
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.applyToOpportunity(activeSessionKey, opportunityId, pitch, portfolioLink);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.applyToOpportunity(
+            activeSessionKey,
+            opportunityId,
+            pitch,
+            portfolioLink
+          );
           if (!localRes.ok) return { ok: false, error: localRes.error };
           setApplications((prev) => [localRes.application, ...prev]);
           return { ok: true };
@@ -1164,13 +1627,20 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setApplications((prev) => [res.data.application, ...prev]);
         return { ok: true };
       } catch {
-        const localRes = localWorkspaceEngine.applyToOpportunity(activeSessionKey, opportunityId, pitch, portfolioLink);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.applyToOpportunity(
+          activeSessionKey,
+          opportunityId,
+          pitch,
+          portfolioLink
+        );
         if (!localRes.ok) return { ok: false, error: localRes.error };
         setApplications((prev) => [localRes.application, ...prev]);
         return { ok: true };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall]
   );
 
   const openApplicantChat = useCallback(
@@ -1186,19 +1656,22 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }));
       };
 
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.openApplicantChat(activeSessionKey, applicationId);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.openApplicantChat(activeSessionKey, applicationId);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applyConv(localRes.conversation, localRes.messages);
         return { ok: true, conversationId: localRes.conversation.id };
       }
       try {
-        const res = await fetchJsonSafe(`/api/applications/${applicationId}/open-chat`, {
+        const res = await apiCall(`/api/applications/${applicationId}/open-chat`, {
           method: 'POST',
-          headers: apiHeaders(),
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.openApplicantChat(activeSessionKey, applicationId);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.openApplicantChat(activeSessionKey, applicationId);
           if (!localRes.ok) return { ok: false, error: localRes.error };
           applyConv(localRes.conversation, localRes.messages);
           return { ok: true, conversationId: localRes.conversation.id };
@@ -1207,31 +1680,36 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         applyConv(res.data.conversation, res.data.messages || []);
         return { ok: true, conversationId: res.data.conversation.id };
       } catch {
-        const localRes = localWorkspaceEngine.openApplicantChat(activeSessionKey, applicationId);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.openApplicantChat(activeSessionKey, applicationId);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applyConv(localRes.conversation, localRes.messages);
         return { ok: true, conversationId: localRes.conversation.id };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall]
   );
 
   const updateApplicationStatus = useCallback(
     async (applicationId: string, status: ApplicationStatus) => {
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.updateApplicationStatus(activeSessionKey, applicationId, status);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.updateApplicationStatus(activeSessionKey, applicationId, status);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         setApplications((prev) => prev.map((a) => (a.id === applicationId ? localRes.application : a)));
         return { ok: true };
       }
       try {
-        const res = await fetchJsonSafe(`/api/applications/${applicationId}/status`, {
+        const res = await apiCall(`/api/applications/${applicationId}/status`, {
           method: 'PATCH',
-          headers: apiHeaders(),
-          body: JSON.stringify({ status }),
+          body: { status },
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.updateApplicationStatus(activeSessionKey, applicationId, status);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.updateApplicationStatus(activeSessionKey, applicationId, status);
           if (!localRes.ok) return { ok: false, error: localRes.error };
           setApplications((prev) => prev.map((a) => (a.id === applicationId ? localRes.application : a)));
           return { ok: true };
@@ -1240,13 +1718,15 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setApplications((prev) => prev.map((a) => (a.id === applicationId ? res.data.application : a)));
         return { ok: true };
       } catch {
-        const localRes = localWorkspaceEngine.updateApplicationStatus(activeSessionKey, applicationId, status);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.updateApplicationStatus(activeSessionKey, applicationId, status);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         setApplications((prev) => prev.map((a) => (a.id === applicationId ? localRes.application : a)));
         return { ok: true };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall]
   );
 
   const fundContract = useCallback(
@@ -1274,56 +1754,95 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (data.messagesByConversation) setMessagesByConversation(data.messagesByConversation);
       };
 
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.fundContract(activeSessionKey, payload);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.fundContract(activeSessionKey, payload);
         applyFunded(localRes);
         return { ok: true, contract: localRes.contract };
       }
       try {
-        const res = await fetchJsonSafe('/api/contracts/fund', {
+        const res = await apiCall('/api/contracts/fund', {
           method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify(payload),
+          body: payload,
+          idempotent: true,
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.fundContract(activeSessionKey, payload);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) {
+            return { ok: false, error: 'Gagal menghubungi server kontrak TiMu.' };
+          }
+          const localRes = localEngine.fundContract(activeSessionKey, payload);
           applyFunded(localRes);
           return { ok: true, contract: localRes.contract };
         }
         if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal membuka kontrak Escrow.' };
         applyFunded(res.data);
+        if (res.data.payment?.status === 'pending') {
+          const payRes = await completeAsyncMidtransCheckout({
+            orderId: res.data.payment.providerIntentId,
+            status: res.data.payment.status,
+            snapToken: res.data.payment.snapToken,
+            redirectUrl: res.data.payment.redirectUrl,
+          });
+          if (payRes.error) {
+            return { ok: false, error: payRes.error, contract: res.data.contract };
+          }
+        }
         return { ok: true, contract: res.data.contract };
       } catch {
-        const localRes = localWorkspaceEngine.fundContract(activeSessionKey, payload);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) {
+          return { ok: false, error: 'Gagal menghubungi server kontrak TiMu.' };
+        }
+        const localRes = localEngine.fundContract(activeSessionKey, payload);
         applyFunded(localRes);
         return { ok: true, contract: localRes.contract };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall, completeAsyncMidtransCheckout]
   );
 
   const submitDeliverable = useCallback(
-    async (contractId: string, deliverableUrl: string, deliverableNote: string) => {
+    async (
+      contractId: string,
+      deliverableUrl: string,
+      deliverableNote: string,
+      deliverableS3Key?: string
+    ) => {
       const applySub = (data: any) => {
         setContracts((prev) => prev.map((c) => (c.id === contractId ? data.contract : c)));
         if (data.opportunities) setOpportunities(data.opportunities);
         if (data.conversations) setConversations(data.conversations);
         if (data.messagesByConversation) setMessagesByConversation(data.messagesByConversation);
       };
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.submitDeliverable(activeSessionKey, contractId, deliverableUrl, deliverableNote);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.submitDeliverable(
+          activeSessionKey,
+          contractId,
+          deliverableUrl,
+          deliverableNote
+        );
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applySub(localRes);
         return { ok: true };
       }
       try {
-        const res = await fetchJsonSafe(`/api/contracts/${contractId}/deliverable`, {
+        const res = await apiCall(`/api/contracts/${contractId}/deliverable`, {
           method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify({ deliverableUrl, deliverableNote }),
+          body: { deliverableUrl, deliverableNote, deliverableS3Key },
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.submitDeliverable(activeSessionKey, contractId, deliverableUrl, deliverableNote);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.submitDeliverable(
+            activeSessionKey,
+            contractId,
+            deliverableUrl,
+            deliverableNote
+          );
           if (!localRes.ok) return { ok: false, error: localRes.error };
           applySub(localRes);
           return { ok: true };
@@ -1332,13 +1851,20 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         applySub(res.data);
         return { ok: true };
       } catch {
-        const localRes = localWorkspaceEngine.submitDeliverable(activeSessionKey, contractId, deliverableUrl, deliverableNote);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.submitDeliverable(
+          activeSessionKey,
+          contractId,
+          deliverableUrl,
+          deliverableNote
+        );
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applySub(localRes);
         return { ok: true };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall]
   );
 
   const requestRevision = useCallback(
@@ -1349,20 +1875,23 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (data.conversations) setConversations(data.conversations);
         if (data.messagesByConversation) setMessagesByConversation(data.messagesByConversation);
       };
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.requestRevision(activeSessionKey, contractId, note);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.requestRevision(activeSessionKey, contractId, note);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applyRev(localRes);
         return { ok: true };
       }
       try {
-        const res = await fetchJsonSafe(`/api/contracts/${contractId}/revision`, {
+        const res = await apiCall(`/api/contracts/${contractId}/revision`, {
           method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify({ note }),
+          body: { note },
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.requestRevision(activeSessionKey, contractId, note);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.requestRevision(activeSessionKey, contractId, note);
           if (!localRes.ok) return { ok: false, error: localRes.error };
           applyRev(localRes);
           return { ok: true };
@@ -1371,13 +1900,15 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         applyRev(res.data);
         return { ok: true };
       } catch {
-        const localRes = localWorkspaceEngine.requestRevision(activeSessionKey, contractId, note);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.requestRevision(activeSessionKey, contractId, note);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applyRev(localRes);
         return { ok: true };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall]
   );
 
   const reportDispute = useCallback(
@@ -1389,6 +1920,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         chronology: string;
         evidenceFileName?: string;
         evidenceUrl?: string;
+        evidenceS3Key?: string;
         chatTranscriptAttached: boolean;
         conversationId?: string;
       }
@@ -1399,20 +1931,23 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (data.conversations) setConversations(data.conversations);
         if (data.messagesByConversation) setMessagesByConversation(data.messagesByConversation);
       };
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.reportDispute(activeSessionKey, contractId, payload);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.reportDispute(activeSessionKey, contractId, payload);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applyDispute(localRes);
         return { ok: true };
       }
       try {
-        const res = await fetchJsonSafe(`/api/contracts/${contractId}/dispute`, {
+        const res = await apiCall(`/api/contracts/${contractId}/dispute`, {
           method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify(payload),
+          body: payload,
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.reportDispute(activeSessionKey, contractId, payload);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.reportDispute(activeSessionKey, contractId, payload);
           if (!localRes.ok) return { ok: false, error: localRes.error };
           applyDispute(localRes);
           return { ok: true };
@@ -1421,13 +1956,15 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         applyDispute(res.data);
         return { ok: true };
       } catch {
-        const localRes = localWorkspaceEngine.reportDispute(activeSessionKey, contractId, payload);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.reportDispute(activeSessionKey, contractId, payload);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applyDispute(localRes);
         return { ok: true };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall]
   );
 
   const releaseContract = useCallback(
@@ -1450,19 +1987,23 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (data.messagesByConversation) setMessagesByConversation(data.messagesByConversation);
       };
 
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.releaseContract(activeSessionKey, contractId);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.releaseContract(activeSessionKey, contractId);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applyRelease(localRes);
         return { ok: true, certificate: localRes.certificate };
       }
       try {
-        const res = await fetchJsonSafe(`/api/contracts/${contractId}/release`, {
+        const res = await apiCall(`/api/contracts/${contractId}/release`, {
           method: 'POST',
-          headers: apiHeaders(),
+          idempotent: true,
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.releaseContract(activeSessionKey, contractId);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.releaseContract(activeSessionKey, contractId);
           if (!localRes.ok) return { ok: false, error: localRes.error };
           applyRelease(localRes);
           return { ok: true, certificate: localRes.certificate };
@@ -1471,126 +2012,242 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         applyRelease(res.data);
         return { ok: true, certificate: res.data.certificate };
       } catch {
-        const localRes = localWorkspaceEngine.releaseContract(activeSessionKey, contractId);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.releaseContract(activeSessionKey, contractId);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applyRelease(localRes);
         return { ok: true, certificate: localRes.certificate };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall]
+  );
+
+  const submitContractReview = useCallback(
+    async (contractId: string, rating: number, comment: string) => {
+      if (backendModeRef.current === 'local') {
+        return { ok: true };
+      }
+      const res = await apiCall(`/api/contracts/${contractId}/review`, {
+        method: 'POST',
+        body: { rating, comment },
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.data?.error || 'Gagal mengirim ulasan kontrak.' };
+      }
+      return { ok: true };
+    },
+    [apiCall]
   );
 
   const withdrawWallet = useCallback(
     async (amountMinor: number, currencyCode: CurrencyCode, payoutDestination: string) => {
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.withdrawWallet(activeSessionKey, amountMinor, currencyCode, payoutDestination);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.withdrawWallet(
+          activeSessionKey,
+          amountMinor,
+          currencyCode,
+          payoutDestination
+        );
         if (!localRes.ok) return { ok: false, error: localRes.error };
         setWalletTransactions(localRes.walletTransactions);
         return { ok: true };
       }
       try {
-        const res = await fetchJsonSafe('/api/wallet/withdraw', {
+        const res = await apiCall('/api/wallet/withdraw', {
           method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify({ amountMinor, currency: currencyCode, payoutDestination }),
+          body: { amountMinor, currency: currencyCode, payoutDestination },
+          idempotent: true,
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.withdrawWallet(activeSessionKey, amountMinor, currencyCode, payoutDestination);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.withdrawWallet(
+            activeSessionKey,
+            amountMinor,
+            currencyCode,
+            payoutDestination
+          );
           if (!localRes.ok) return { ok: false, error: localRes.error };
           setWalletTransactions(localRes.walletTransactions);
           return { ok: true };
         }
-        if (!res.ok) return { ok: false, error: res.data?.error || 'Withdrawal failed.' };
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Penarikan dana gagal.' };
         setWalletTransactions(res.data.walletTransactions);
         return { ok: true };
       } catch {
-        const localRes = localWorkspaceEngine.withdrawWallet(activeSessionKey, amountMinor, currencyCode, payoutDestination);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.withdrawWallet(
+          activeSessionKey,
+          amountMinor,
+          currencyCode,
+          payoutDestination
+        );
         if (!localRes.ok) return { ok: false, error: localRes.error };
         setWalletTransactions(localRes.walletTransactions);
         return { ok: true };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall]
   );
 
   const buyTokenPack = useCallback(
     async (packId: 'pack_1' | 'pack_5' | 'pack_15', currencyCode: CurrencyCode) => {
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.buyTokenPack(activeSessionKey, packId, currencyCode);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.buyTokenPack(activeSessionKey, packId, currencyCode);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         setEmployerProfile(localRes.employerProfile);
         setTokenLedger(localRes.tokenLedger);
         return { ok: true };
       }
       try {
-        const res = await fetchJsonSafe('/api/billing/tokens', {
+        const res = await apiCall('/api/billing/tokens', {
           method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify({ packId, currency: currencyCode }),
+          body: { packId, currency: currencyCode },
+          idempotent: true,
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.buyTokenPack(activeSessionKey, packId, currencyCode);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) {
+            return { ok: false, error: 'Gagal menghubungi server pembayaran Token.' };
+          }
+          const localRes = localEngine.buyTokenPack(activeSessionKey, packId, currencyCode);
           if (!localRes.ok) return { ok: false, error: localRes.error };
           setEmployerProfile(localRes.employerProfile);
           setTokenLedger(localRes.tokenLedger);
           return { ok: true };
         }
-        if (!res.ok) return { ok: false, error: res.data?.error || 'Token checkout failed.' };
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Pembelian Token gagal.' };
         setEmployerProfile(res.data.employerProfile);
         setTokenLedger(res.data.tokenLedger);
+        if (res.data.checkout?.status === 'pending') {
+          const payRes = await completeAsyncMidtransCheckout({
+            orderId: res.data.checkout.providerIntentId,
+            status: res.data.checkout.status,
+            snapToken: res.data.checkout.snapToken,
+            redirectUrl: res.data.checkout.redirectUrl,
+          });
+          if (payRes.error) {
+            return { ok: false, error: payRes.error };
+          }
+          if (payRes.pending) {
+            return {
+              ok: false,
+              error: 'Menunggu konfirmasi Midtrans. Saldo Token akan bertambah otomatis setelah pembayaran selesai.',
+            };
+          }
+        }
         return { ok: true };
       } catch {
-        const localRes = localWorkspaceEngine.buyTokenPack(activeSessionKey, packId, currencyCode);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) {
+          return { ok: false, error: 'Gagal menghubungi server pembayaran Token.' };
+        }
+        const localRes = localEngine.buyTokenPack(activeSessionKey, packId, currencyCode);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         setEmployerProfile(localRes.employerProfile);
         setTokenLedger(localRes.tokenLedger);
         return { ok: true };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall, completeAsyncMidtransCheckout]
   );
 
   const activateSubscription = useCallback(
     async (planType: PlanType, currencyCode: CurrencyCode, targetRole: WorkspaceMode) => {
       const applySub = (data: any) => {
-        setSubscriptions((prev) => [data.subscription, ...prev]);
+        if (data.subscription) {
+          setSubscriptions((prev) => [data.subscription, ...prev]);
+        }
         setTalentProfile(data.talentProfile);
         setEmployerProfile(data.employerProfile);
         if (data.tokenLedger) setTokenLedger(data.tokenLedger);
       };
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.activateSubscription(activeSessionKey, planType, currencyCode, targetRole);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.activateSubscription(
+          activeSessionKey,
+          planType,
+          currencyCode,
+          targetRole
+        );
         applySub(localRes);
         return { ok: true };
       }
       try {
-        const res = await fetchJsonSafe('/api/billing/subscription', {
+        const res = await apiCall('/api/billing/subscription', {
           method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify({ planType, currency: currencyCode, targetRole }),
+          body: { planType, currency: currencyCode, targetRole },
+          idempotent: true,
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.activateSubscription(activeSessionKey, planType, currencyCode, targetRole);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) {
+            return { ok: false, error: 'Gagal menghubungi server pembayaran langganan.' };
+          }
+          const localRes = localEngine.activateSubscription(
+            activeSessionKey,
+            planType,
+            currencyCode,
+            targetRole
+          );
           applySub(localRes);
           return { ok: true };
         }
-        if (!res.ok) return { ok: false, error: res.data?.error || 'Subscription activation failed.' };
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Aktivasi langganan gagal.' };
         applySub(res.data);
+        if (res.data.checkout?.status === 'pending') {
+          const payRes = await completeAsyncMidtransCheckout({
+            orderId: res.data.checkout.providerIntentId,
+            status: res.data.checkout.status,
+            snapToken: res.data.checkout.snapToken,
+            redirectUrl: res.data.checkout.redirectUrl,
+          });
+          if (payRes.error) {
+            return { ok: false, error: payRes.error };
+          }
+          if (payRes.pending) {
+            return {
+              ok: false,
+              error: 'Menunggu konfirmasi Midtrans. Paket akan aktif otomatis setelah pembayaran selesai.',
+            };
+          }
+        }
         return { ok: true };
       } catch {
-        const localRes = localWorkspaceEngine.activateSubscription(activeSessionKey, planType, currencyCode, targetRole);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) {
+          return { ok: false, error: 'Gagal menghubungi server pembayaran langganan.' };
+        }
+        const localRes = localEngine.activateSubscription(
+          activeSessionKey,
+          planType,
+          currencyCode,
+          targetRole
+        );
         applySub(localRes);
         return { ok: true };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall, completeAsyncMidtransCheckout]
   );
 
   const sendMessage = useCallback(
     async (
       conversationId: string,
       body: string,
-      options?: { attachmentUrl?: string; shareContactOptIn?: boolean; contactChannel?: 'whatsapp' | 'phone' }
+      options?: {
+        attachmentUrl?: string;
+        attachmentS3Key?: string;
+        shareContactOptIn?: boolean;
+        contactChannel?: 'whatsapp' | 'phone';
+      }
     ) => {
       const applyMsg = (message: ChatMessage, conversation: Conversation) => {
         setMessagesByConversation((prev) => {
@@ -1601,45 +2258,177 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setConversations((prev) => prev.map((c) => (c.id === conversationId ? conversation : c)));
       };
 
-      if (backendModeRef.current === 'local') {
-        const localRes = localWorkspaceEngine.sendMessage(activeSessionKey, conversationId, body, options);
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.sendMessage(activeSessionKey, conversationId, body, options);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applyMsg(localRes.message, localRes.conversation);
         return { ok: true };
       }
       try {
-        const res = await fetchJsonSafe(`/api/conversations/${conversationId}/messages`, {
+        const res = await apiCall(`/api/conversations/${conversationId}/messages`, {
           method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify({ body, ...options }),
+          body: { body, ...options },
         });
         if (!res.isJson) {
-          const localRes = localWorkspaceEngine.sendMessage(activeSessionKey, conversationId, body, options);
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.sendMessage(activeSessionKey, conversationId, body, options);
           if (!localRes.ok) return { ok: false, error: localRes.error };
           applyMsg(localRes.message, localRes.conversation);
           return { ok: true };
         }
-        if (!res.ok) return { ok: false, error: res.data?.error || 'Message failed to send.' };
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Pesan gagal dikirim.' };
         applyMsg(res.data.message, res.data.conversation);
         return { ok: true };
       } catch {
-        const localRes = localWorkspaceEngine.sendMessage(activeSessionKey, conversationId, body, options);
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.sendMessage(activeSessionKey, conversationId, body, options);
         if (!localRes.ok) return { ok: false, error: localRes.error };
         applyMsg(localRes.message, localRes.conversation);
         return { ok: true };
       }
     },
-    [activeSessionKey, apiHeaders]
+    [activeSessionKey, apiCall]
+  );
+
+  const grantContactConsent = useCallback(
+    async (conversationId: string, channel: 'whatsapp' | 'phone' = 'whatsapp') => {
+      if (backendModeRef.current === 'local') {
+        return {
+          ok: true,
+          consent: {
+            conversationId,
+            status: 'mutual_unlocked',
+            channel,
+            employerConsented: true,
+            talentConsented: true,
+            mutualUnlocked: true,
+          },
+        };
+      }
+      const res = await apiCall(`/api/conversations/${conversationId}/contact-consent`, {
+        method: 'POST',
+        body: { channel },
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.data?.error || 'Gagal menyetujui berbagi kontak.' };
+      }
+      return { ok: true, consent: res.data as ContactConsentStatusResponse };
+    },
+    [apiCall]
+  );
+
+  const revokeContactConsent = useCallback(
+    async (conversationId: string) => {
+      if (backendModeRef.current === 'local') {
+        return {
+          ok: true,
+          consent: {
+            conversationId,
+            status: 'revoked',
+            channel: 'whatsapp',
+            employerConsented: false,
+            talentConsented: false,
+            mutualUnlocked: false,
+          },
+        };
+      }
+      const res = await apiCall(`/api/conversations/${conversationId}/contact-consent`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.data?.error || 'Gagal mencabut izin kontak.' };
+      }
+      return { ok: true, consent: res.data as ContactConsentStatusResponse };
+    },
+    [apiCall]
+  );
+
+  const fetchSharedContacts = useCallback(
+    async (conversationId: string) => {
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        return {
+          ok: true,
+          contacts: {
+            conversationId,
+            channel: 'whatsapp',
+            employerPhone: '+6281210248899',
+            talentPhone: '+6281984125500',
+            whatsappDeepLink: 'https://wa.me/6281984125500',
+          },
+        };
+      }
+      const res = await apiCall(`/api/conversations/${conversationId}/shared-contacts`);
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: res.data?.error || 'Kontak WhatsApp baru terbuka setelah kedua pihak menyetujui.',
+        };
+      }
+      return { ok: true, contacts: res.data as SharedContactsResponse };
+    },
+    [apiCall]
+  );
+
+  const presignAndUploadFile = useCallback(
+    async (
+      file: File,
+      folder: 'deliverables' | 'disputes' | 'attachments',
+      referenceId?: string
+    ) => {
+      if (backendModeRef.current === 'local') {
+        return { ok: false, error: 'Unggah langsung S3 aktif saat terhubung ke server Rust.' };
+      }
+      const contentType = file.type || 'application/octet-stream';
+      const presignRes = await apiCall('/api/uploads/presign', {
+        method: 'POST',
+        body: {
+          folder,
+          referenceId,
+          fileName: file.name,
+          contentType,
+          contentLengthBytes: file.size,
+        },
+      });
+      if (!presignRes.ok || !presignRes.data?.uploadUrl) {
+        return {
+          ok: false,
+          error: presignRes.data?.error || 'Gagal membuat tautan unggah aman S3.',
+        };
+      }
+      try {
+        const putRes = await fetch(presignRes.data.uploadUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': contentType },
+          body: file,
+        });
+        if (!putRes.ok) {
+          return { ok: false, error: `Unggah ke penyimpanan S3 gagal (HTTP ${putRes.status}).` };
+        }
+        return {
+          ok: true,
+          s3Key: presignRes.data.s3Key as string,
+          uploadUrl: presignRes.data.uploadUrl as string,
+        };
+      } catch {
+        return { ok: false, error: 'Gagal menghubungi server penyimpanan objek S3.' };
+      }
+    },
+    [apiCall]
   );
 
   const dict = useMemo(() => getDictionary(locale), [locale]);
   const activeMode: WorkspaceMode = profile?.activeMode ?? 'talent';
 
   const value: WorkspaceContextValue = {
-    firebaseUser,
     accountEmail,
+    accessToken,
     authReady,
-    isDemoWorkspace: !firebaseUser && !accountEmail,
+    remoteBackendAvailable,
+    isDemoWorkspace: IS_DEMO_MODE && !accountEmail && !accessToken,
     demoBannerDismissed,
     dismissDemoBanner: () => setDemoBannerDismissed(true),
     loading,
@@ -1656,6 +2445,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     toggleTheme,
     easyMode,
     toggleEasyMode,
+    setEasyModeDirect,
     profile,
     talentProfile,
     employerProfile,
@@ -1675,6 +2465,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     switchMode,
     activateRole,
     signInWithAccount,
+    demoPresets: IS_DEMO_MODE ? DEMO_PRESET_ACCOUNTS : [],
     signInWithDemoPreset,
     enterDemoWorkspace,
     logout,
@@ -1693,10 +2484,15 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     requestRevision,
     reportDispute,
     releaseContract,
+    submitContractReview,
     withdrawWallet,
     buyTokenPack,
     activateSubscription,
     sendMessage,
+    grantContactConsent,
+    revokeContactConsent,
+    fetchSharedContacts,
+    presignAndUploadFile,
     joinConversationSocket,
   };
 

@@ -1,16 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  Award,
-  Edit3,
-  ExternalLink,
-  LogOut,
+  ArrowSquareOut as ExternalLink,
+  Certificate as Award,
   Moon,
+  PencilSimple as Edit3,
+  PlusCircle as Sparkles,
   ShieldCheck,
-  Sparkles,
+  SignOut as LogOut,
   Sun,
-  UserRound,
-} from 'lucide-react';
+  UserCircle as UserRound,
+} from '@phosphor-icons/react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type { CurrencyCode, WorkspaceMode } from '../types/timu';
 import {

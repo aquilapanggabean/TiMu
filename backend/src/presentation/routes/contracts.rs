@@ -1,0 +1,1123 @@
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    Json,
+};
+use chrono::{Duration, Utc};
+use serde::Serialize;
+use serde_json::json;
+use sqlx::FromRow;
+use std::collections::HashMap;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::domain::first_quest::REVIEW_WINDOW_HOURS;
+use crate::domain::money::{calculate_escrow_breakdown, CurrencyCode};
+use crate::domain::state_machine::{
+    can_employer_request_revision, can_file_dispute, can_talent_submit_deliverable,
+    should_escalate_revision_to_dispute, EscrowStatus,
+};
+use crate::domain::validators::is_safe_external_url;
+use crate::error::AppError;
+use crate::infrastructure::db::{
+    audit_repo::{append_audit_log, AuditLogInput},
+    begin_financial_tx,
+    repositories::{
+        cancel_pending_jobs_tx, execute_escrow_release_tx, fetch_contract_by_id,
+        fetch_talent_profile_dto, fetch_user_applications, fetch_user_checkout_identity,
+        fetch_user_conversations_with_messages, fetch_user_opportunities,
+        fetch_user_wallet_transactions, schedule_job_tx,
+    },
+};
+use crate::infrastructure::payment::{CheckoutRequest, CheckoutResponse};
+use crate::presentation::dto::{
+    Application, ChatMessage, Conversation, CreateReviewRequest, DisputeReport, EscrowContract,
+    FileDisputeRequest, FundContractRequest, Opportunity, RequestRevisionRequest, ReviewRecord,
+    RevisionRecord, SkillBadge, SubmitDeliverableRequest, TalentPublicProfile,
+    VerifiableCertificate, WalletTransaction,
+};
+use crate::presentation::middleware::auth::AuthContext;
+use crate::presentation::state::AppState;
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FundContractResponse {
+    pub contract: EscrowContract,
+    pub payment: CheckoutResponse,
+    pub opportunities: Vec<Opportunity>,
+    pub applications: Vec<Application>,
+    pub conversations: Vec<Conversation>,
+    pub messages_by_conversation: HashMap<String, Vec<ChatMessage>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ContractMutationResponse {
+    pub contract: EscrowContract,
+    pub opportunities: Vec<Opportunity>,
+    pub conversations: Vec<Conversation>,
+    pub messages_by_conversation: HashMap<String, Vec<ChatMessage>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FileDisputeResponse {
+    pub contract: EscrowContract,
+    pub dispute: DisputeReport,
+    pub opportunities: Vec<Opportunity>,
+    pub conversations: Vec<Conversation>,
+    pub messages_by_conversation: HashMap<String, Vec<ChatMessage>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseContractResponse {
+    pub contract: EscrowContract,
+    pub payment: CheckoutResponse,
+    pub certificate: VerifiableCertificate,
+    pub badge: SkillBadge,
+    pub talent_profile: TalentPublicProfile,
+    pub opportunities: Vec<Opportunity>,
+    pub wallet_transactions: Vec<WalletTransaction>,
+    pub conversations: Vec<Conversation>,
+    pub messages_by_conversation: HashMap<String, Vec<ChatMessage>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewResponse {
+    pub review: ReviewRecord,
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/contracts/fund",
+    request_body = FundContractRequest,
+    responses((status = 201, body = FundContractResponse), (status = 400)),
+    tag = "Escrow"
+)]
+pub async fn fund_contract(
+    auth: AuthContext,
+    State(state): State<AppState>,
+    Json(req): Json<FundContractRequest>,
+) -> Result<(StatusCode, Json<FundContractResponse>), AppError> {
+    if req.title.trim().chars().count() < 3 || req.scope_summary.trim().chars().count() < 5 {
+        return Err(AppError::bad_request("Detail kontrak tidak valid."));
+    }
+    let currency = CurrencyCode::from_str_code(&req.currency)
+        .ok_or_else(|| AppError::bad_request("Mata uang tidak valid."))?;
+    let breakdown = calculate_escrow_breakdown(req.gross_amount_minor)
+        .map_err(AppError::bad_request)?;
+
+    let contract_id = format!("ctr_{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let (customer_name, customer_email) =
+        fetch_user_checkout_identity(&state.db, &state.pii_cipher, &auth.user_id).await?;
+    let provider = state.payments.resolve(currency);
+    let payment = provider
+        .create_checkout(CheckoutRequest {
+            order_id: format!("TIMU-CTR-{contract_id}"),
+            amount_minor: breakdown.gross_amount_minor,
+            currency,
+            description: format!("Escrow Contract: {}", req.title.trim()),
+            customer_name,
+            customer_email,
+        })
+        .await?;
+
+    let opp_id = req
+        .opportunity_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("direct_hire")
+        .to_string();
+
+    let mut tx = state.db.begin().await?;
+    let _talent_exists: String = sqlx::query_scalar("SELECT id FROM users WHERE id = $1")
+        .bind(req.talent_id.trim())
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("Talenta tidak ditemukan."))?;
+
+    let business_name: String =
+        sqlx::query_scalar("SELECT business_name FROM employer_profiles WHERE user_id = $1")
+            .bind(&auth.user_id)
+            .fetch_one(&mut *tx)
+            .await?;
+
+    let now = Utc::now();
+    sqlx::query(
+        r#"
+        INSERT INTO escrow_contracts (
+            id, opportunity_id, employer_id, talent_id, title, scope_summary,
+            gross_amount_minor, platform_fee_minor, net_talent_minor, currency,
+            escrow_provider, escrow_status, provider_payment_intent_id,
+            deliverable_url, deliverable_note, revision_count, revision_notes,
+            created_at, updated_at
+        ) VALUES (
+            $1, $2, $3, $4, $5, $6,
+            $7, $8, $9, $10,
+            $11, 'funded', $12,
+            '', '', 0, '[]'::jsonb,
+            $13, $13
+        )
+        "#,
+    )
+    .bind(&contract_id)
+    .bind(&opp_id)
+    .bind(&auth.user_id)
+    .bind(req.talent_id.trim())
+    .bind(req.title.trim())
+    .bind(req.scope_summary.trim())
+    .bind(breakdown.gross_amount_minor)
+    .bind(breakdown.platform_fee_minor)
+    .bind(breakdown.net_talent_minor)
+    .bind(currency.as_str())
+    .bind(&payment.provider)
+    .bind(&payment.provider_intent_id)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+
+    if opp_id != "direct_hire" {
+        sqlx::query(
+            r#"
+            UPDATE opportunities
+            SET quota_filled = LEAST(quota_total, quota_filled + 1),
+                status = 'active',
+                escrow_funded_minor = COALESCE(escrow_funded_minor, $1),
+                updated_at = $2
+            WHERE id = $3
+            "#,
+        )
+        .bind(breakdown.gross_amount_minor)
+        .bind(now)
+        .bind(&opp_id)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            "UPDATE applications SET status = 'hired' WHERE opportunity_id = $1 AND talent_id = $2",
+        )
+        .bind(&opp_id)
+        .bind(req.talent_id.trim())
+        .execute(&mut *tx)
+        .await?;
+
+        cancel_pending_jobs_tx(&mut tx, "auto_refund_open_project", &opp_id).await?;
+    }
+
+    // Attach or create conversation
+    let existing_conv_id: Option<String> = if let Some(ref cid) = req.conversation_id {
+        sqlx::query_scalar("SELECT id FROM conversations WHERE id = $1")
+            .bind(cid)
+            .fetch_optional(&mut *tx)
+            .await?
+    } else {
+        sqlx::query_scalar(
+            "SELECT id FROM conversations WHERE employer_id = $1 AND talent_id = $2 LIMIT 1",
+        )
+        .bind(&auth.user_id)
+        .bind(req.talent_id.trim())
+        .fetch_optional(&mut *tx)
+        .await?
+    };
+
+    let conv_id = match existing_conv_id {
+        Some(cid) => {
+            sqlx::query("UPDATE conversations SET contract_id = $1 WHERE id = $2")
+                .bind(&contract_id)
+                .bind(&cid)
+                .execute(&mut *tx)
+                .await?;
+            cid
+        }
+        None => {
+            let cid = format!("conv_{}_{}", auth.user_id, req.talent_id.trim());
+            sqlx::query(
+                "INSERT INTO conversations (id, employer_id, talent_id, contract_id, last_message_preview, last_message_at, created_at) VALUES ($1, $2, $3, $4, $5, $6, $6)",
+            )
+            .bind(&cid)
+            .bind(&auth.user_id)
+            .bind(req.talent_id.trim())
+            .bind(&contract_id)
+            .bind(format!("Dana Escrow untuk \"{}\" ditahan aman.", req.title.trim()))
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+            cid
+        }
+    };
+
+    let msg_id = format!("msg_{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let sys_body = format!(
+        "Dana Escrow untuk \"{}\" ditahan aman via {}. Proyek kini berstatus Aktif.",
+        req.title.trim(),
+        payment.provider_label
+    );
+    sqlx::query(
+        "INSERT INTO chat_messages (id, conversation_id, sender_id, sender_name, body, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(&msg_id)
+    .bind(&conv_id)
+    .bind(&auth.user_id)
+    .bind(&business_name)
+    .bind(&sys_body)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query("UPDATE conversations SET last_message_preview = $1, last_message_at = $2 WHERE id = $3")
+        .bind(&sys_body)
+        .bind(now)
+        .bind(&conv_id)
+        .execute(&mut *tx)
+        .await?;
+
+    append_audit_log(
+        &mut tx,
+        AuditLogInput {
+            actor_user_id: Some(&auth.user_id),
+            actor_role: Some("employer"),
+            entity_type: "escrow_contract",
+            entity_id: &contract_id,
+            action: "CONTRACT_FUNDED",
+            before_state: None,
+            after_state: json!({
+                "escrowStatus": "funded",
+                "grossAmountMinor": breakdown.gross_amount_minor,
+                "talentId": req.talent_id.trim()
+            }),
+        },
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    let contract = fetch_contract_by_id(&state.db, &contract_id).await?;
+    let sys_msg = ChatMessage {
+        id: msg_id,
+        conversation_id: conv_id.clone(),
+        sender_id: auth.user_id.clone(),
+        sender_name: business_name,
+        body: sys_body,
+        attachment_url: None,
+        shared_contact_payload: None,
+        read_at: None,
+        created_at: now.to_rfc3339(),
+    };
+    state
+        .broadcast_message_created(&conv_id, sys_msg, Some(contract.clone()), None)
+        .await;
+
+    let (opportunities, applications, (conversations, messages_by_conversation)) = tokio::try_join!(
+        fetch_user_opportunities(&state.db, &auth.user_id, 50),
+        fetch_user_applications(&state.db, &auth.user_id, 50),
+        fetch_user_conversations_with_messages(&state.db, &auth.user_id, 50, 30),
+    )?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(FundContractResponse {
+            contract,
+            payment,
+            opportunities,
+            applications,
+            conversations,
+            messages_by_conversation,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/contracts/{id}/deliverable",
+    params(("id" = String, Path, description = "Contract ID")),
+    request_body = SubmitDeliverableRequest,
+    responses((status = 200, body = ContractMutationResponse), (status = 400), (status = 404), (status = 409)),
+    tag = "Escrow"
+)]
+pub async fn submit_deliverable(
+    auth: AuthContext,
+    Path(contract_id): Path<String>,
+    State(state): State<AppState>,
+    Json(req): Json<SubmitDeliverableRequest>,
+) -> Result<Json<ContractMutationResponse>, AppError> {
+    if req.deliverable_url.trim().chars().count() < 5
+        || !is_safe_external_url(&req.deliverable_url)
+    {
+        return Err(AppError::bad_request("Deliverable URL must be http or https."));
+    }
+    if req.deliverable_note.trim().chars().count() < 5 {
+        return Err(AppError::bad_request("Masukkan catatan hasil kerja minimal 5 karakter."));
+    }
+
+    let mut tx = state.db.begin().await?;
+    #[derive(FromRow)]
+    struct LockRow {
+        id: String,
+        opportunity_id: String,
+        employer_id: String,
+        talent_id: String,
+        title: String,
+        escrow_status: String,
+    }
+    let locked: LockRow = sqlx::query_as(
+        "SELECT id, opportunity_id, employer_id, talent_id, title, escrow_status FROM escrow_contracts WHERE id = $1 FOR UPDATE",
+    )
+    .bind(&contract_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("Kontrak Escrow tidak ditemukan."))?;
+
+    if locked.talent_id != auth.user_id && locked.employer_id != auth.user_id {
+        return Err(AppError::forbidden("Tidak memiliki akses ke kontrak ini."));
+    }
+
+    let status = EscrowStatus::from_str_status(&locked.escrow_status)
+        .ok_or_else(|| AppError::internal("Invalid escrow status"))?;
+    if !can_talent_submit_deliverable(status) {
+        let msg = if status == EscrowStatus::PendingFunding {
+            "Dana Escrow belum masuk. Tunggu UMKM mengunci dana sebelum mengirim hasil kerja."
+        } else {
+            "Hasil kerja tidak dapat dikirim pada status kontrak saat ini."
+        };
+        return Err(AppError::conflict(msg));
+    }
+
+    let now = Utc::now();
+    let deadline = now + Duration::hours(REVIEW_WINDOW_HOURS);
+    sqlx::query(
+        r#"
+        UPDATE escrow_contracts
+        SET deliverable_url = $1,
+            deliverable_s3_key = $2,
+            deliverable_note = $3,
+            escrow_status = 'deliverable_submitted',
+            deliverable_submitted_at = $4,
+            review_deadline_at = $5,
+            updated_at = $4
+        WHERE id = $6
+        "#,
+    )
+    .bind(req.deliverable_url.trim())
+    .bind(req.deliverable_s3_key.as_deref())
+    .bind(req.deliverable_note.trim())
+    .bind(now)
+    .bind(deadline)
+    .bind(&locked.id)
+    .execute(&mut *tx)
+    .await?;
+
+    if !locked.opportunity_id.is_empty() && locked.opportunity_id != "direct_hire" {
+        sqlx::query(
+            "UPDATE opportunities SET status = 'awaiting_approval', updated_at = $1 WHERE id = $2",
+        )
+        .bind(now)
+        .bind(&locked.opportunity_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    cancel_pending_jobs_tx(&mut tx, "auto_release_escrow", &locked.id).await?;
+    schedule_job_tx(&mut tx, "auto_release_escrow", &locked.id, deadline).await?;
+
+    append_audit_log(
+        &mut tx,
+        AuditLogInput {
+            actor_user_id: Some(&auth.user_id),
+            actor_role: Some("talent"),
+            entity_type: "escrow_contract",
+            entity_id: &locked.id,
+            action: "DELIVERABLE_SUBMITTED",
+            before_state: Some(json!({ "escrowStatus": locked.escrow_status })),
+            after_state: json!({
+                "escrowStatus": "deliverable_submitted",
+                "reviewDeadlineAt": deadline.to_rfc3339()
+            }),
+        },
+    )
+    .await?;
+
+    let talent_name: String = sqlx::query_scalar("SELECT full_name FROM users WHERE id = $1")
+        .bind(&locked.talent_id)
+        .fetch_one(&mut *tx)
+        .await?;
+
+    let conv_opt: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM conversations WHERE contract_id = $1 LIMIT 1",
+    )
+    .bind(&locked.id)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let mut broadcast_msg: Option<(String, ChatMessage)> = None;
+    if let Some(conv_id) = conv_opt {
+        let msg_id = format!("msg_{}", &Uuid::new_v4().simple().to_string()[..8]);
+        let body = format!(
+            "Hasil kerja untuk \"{}\" telah diunggah. UMKM memiliki waktu 3x24 jam untuk memeriksa dan menyetujui.",
+            locked.title
+        );
+        sqlx::query(
+            "INSERT INTO chat_messages (id, conversation_id, sender_id, sender_name, body, created_at) VALUES ($1, $2, 'system', $3, $4, $5)",
+        )
+        .bind(&msg_id)
+        .bind(&conv_id)
+        .bind(&talent_name)
+        .bind(&body)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+
+        let preview: String = body.chars().take(120).collect();
+        sqlx::query("UPDATE conversations SET last_message_preview = $1, last_message_at = $2 WHERE id = $3")
+            .bind(&preview)
+            .bind(now)
+            .bind(&conv_id)
+            .execute(&mut *tx)
+            .await?;
+
+        broadcast_msg = Some((
+            conv_id.clone(),
+            ChatMessage {
+                id: msg_id,
+                conversation_id: conv_id,
+                sender_id: "system".to_string(),
+                sender_name: talent_name,
+                body,
+                attachment_url: None,
+                shared_contact_payload: None,
+                read_at: None,
+                created_at: now.to_rfc3339(),
+            },
+        ));
+    }
+
+    tx.commit().await?;
+
+    let contract = fetch_contract_by_id(&state.db, &contract_id).await?;
+    if let Some((cid, msg)) = broadcast_msg {
+        state
+            .broadcast_message_created(&cid, msg, Some(contract.clone()), None)
+            .await;
+    }
+
+    let (opportunities, (conversations, messages_by_conversation)) = tokio::try_join!(
+        fetch_user_opportunities(&state.db, &auth.user_id, 50),
+        fetch_user_conversations_with_messages(&state.db, &auth.user_id, 50, 30),
+    )?;
+
+    Ok(Json(ContractMutationResponse {
+        contract,
+        opportunities,
+        conversations,
+        messages_by_conversation,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/contracts/{id}/revision",
+    params(("id" = String, Path, description = "Contract ID")),
+    request_body = RequestRevisionRequest,
+    responses((status = 200, body = ContractMutationResponse), (status = 400), (status = 404), (status = 409)),
+    tag = "Escrow"
+)]
+pub async fn request_revision(
+    auth: AuthContext,
+    Path(contract_id): Path<String>,
+    State(state): State<AppState>,
+    Json(req): Json<RequestRevisionRequest>,
+) -> Result<Json<ContractMutationResponse>, AppError> {
+    if req.note.trim().chars().count() < 5 {
+        return Err(AppError::bad_request("Catatan revisi minimal 5 karakter."));
+    }
+
+    let mut tx = state.db.begin().await?;
+    #[derive(FromRow)]
+    struct LockRow {
+        id: String,
+        opportunity_id: String,
+        employer_id: String,
+        title: String,
+        escrow_status: String,
+        revision_count: i32,
+        revision_notes: serde_json::Value,
+    }
+    let locked: LockRow = sqlx::query_as(
+        "SELECT id, opportunity_id, employer_id, title, escrow_status, revision_count, revision_notes FROM escrow_contracts WHERE id = $1 FOR UPDATE",
+    )
+    .bind(&contract_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("Kontrak Escrow tidak ditemukan."))?;
+
+    if locked.employer_id != auth.user_id {
+        return Err(AppError::forbidden("Hanya UMKM pemilik kontrak yang dapat meminta revisi."));
+    }
+
+    let status = EscrowStatus::from_str_status(&locked.escrow_status)
+        .ok_or_else(|| AppError::internal("Invalid escrow status"))?;
+    if !can_employer_request_revision(status) {
+        return Err(AppError::conflict(
+            "Revisi hanya dapat diminta saat hasil kerja sedang menunggu persetujuan.",
+        ));
+    }
+
+    let now = Utc::now();
+    let mut notes: Vec<RevisionRecord> =
+        serde_json::from_value(locked.revision_notes).unwrap_or_default();
+    notes.push(RevisionRecord {
+        note: req.note.trim().to_string(),
+        requested_at: now.to_rfc3339(),
+    });
+
+    cancel_pending_jobs_tx(&mut tx, "auto_release_escrow", &locked.id).await?;
+
+    let escalate = should_escalate_revision_to_dispute(locked.revision_count);
+    let business_name: String =
+        sqlx::query_scalar("SELECT business_name FROM employer_profiles WHERE user_id = $1")
+            .bind(&locked.employer_id)
+            .fetch_one(&mut *tx)
+            .await?;
+
+    let conv_opt: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM conversations WHERE contract_id = $1 LIMIT 1",
+    )
+    .bind(&locked.id)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let sys_body = if escalate {
+        sqlx::query(
+            "UPDATE escrow_contracts SET escrow_status = 'disputed', revision_notes = $1, updated_at = $2 WHERE id = $3",
+        )
+        .bind(json!(&notes))
+        .bind(now)
+        .bind(&locked.id)
+        .execute(&mut *tx)
+        .await?;
+
+        if !locked.opportunity_id.is_empty() && locked.opportunity_id != "direct_hire" {
+            sqlx::query("UPDATE opportunities SET status = 'disputed', updated_at = $1 WHERE id = $2")
+                .bind(now)
+                .bind(&locked.opportunity_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+
+        let dsp_id = format!("dsp_{}", &Uuid::new_v4().simple().to_string()[..8]);
+        sqlx::query(
+            r#"
+            INSERT INTO dispute_reports (
+                id, contract_id, opportunity_id, reported_by_user_id, reported_by_role,
+                reason, chronology, chat_transcript_attached, conversation_id, status, created_at
+            ) VALUES ($1, $2, $3, $4, 'employer', $5, $6, true, $7, 'under_review', $8)
+            ON CONFLICT (contract_id) DO NOTHING
+            "#,
+        )
+        .bind(&dsp_id)
+        .bind(&locked.id)
+        .bind(&locked.opportunity_id)
+        .bind(&auth.user_id)
+        .bind("Batas maksimal 2x revisi terlampaui")
+        .bind(req.note.trim())
+        .bind(&conv_opt)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+
+        schedule_job_tx(
+            &mut tx,
+            "dispute_sla_reminder",
+            &locked.id,
+            now + Duration::hours(72),
+        )
+        .await?;
+
+        append_audit_log(
+            &mut tx,
+            AuditLogInput {
+                actor_user_id: Some(&auth.user_id),
+                actor_role: Some("employer"),
+                entity_type: "escrow_contract",
+                entity_id: &locked.id,
+                action: "REVISION_LIMIT_DISPUTE_FREEZE",
+                before_state: Some(json!({ "revisionCount": locked.revision_count })),
+                after_state: json!({ "escrowStatus": "disputed", "reason": "Max 2 revisions exceeded" }),
+            },
+        )
+        .await?;
+
+        format!(
+            "[SENGKETA OTOMATIS] Penolakan revisi ke-3 untuk \"{}\" membekukan dana Escrow untuk mediasi CS (batas maks. 2x revisi): {}",
+            locked.title,
+            req.note.trim()
+        )
+    } else {
+        sqlx::query(
+            "UPDATE escrow_contracts SET escrow_status = 'revision_requested', revision_count = revision_count + 1, revision_notes = $1, updated_at = $2 WHERE id = $3",
+        )
+        .bind(json!(&notes))
+        .bind(now)
+        .bind(&locked.id)
+        .execute(&mut *tx)
+        .await?;
+
+        if !locked.opportunity_id.is_empty() && locked.opportunity_id != "direct_hire" {
+            sqlx::query("UPDATE opportunities SET status = 'active', updated_at = $1 WHERE id = $2")
+                .bind(now)
+                .bind(&locked.opportunity_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+
+        append_audit_log(
+            &mut tx,
+            AuditLogInput {
+                actor_user_id: Some(&auth.user_id),
+                actor_role: Some("employer"),
+                entity_type: "escrow_contract",
+                entity_id: &locked.id,
+                action: "REVISION_REQUESTED",
+                before_state: Some(json!({ "revisionCount": locked.revision_count })),
+                after_state: json!({
+                    "escrowStatus": "revision_requested",
+                    "revisionCount": locked.revision_count + 1
+                }),
+            },
+        )
+        .await?;
+
+        format!("UMKM meminta revisi untuk \"{}\": {}", locked.title, req.note.trim())
+    };
+
+    let mut broadcast_msg: Option<(String, ChatMessage)> = None;
+    if let Some(conv_id) = conv_opt {
+        let msg_id = format!("msg_{}", &Uuid::new_v4().simple().to_string()[..8]);
+        sqlx::query(
+            "INSERT INTO chat_messages (id, conversation_id, sender_id, sender_name, body, created_at) VALUES ($1, $2, 'system', $3, $4, $5)",
+        )
+        .bind(&msg_id)
+        .bind(&conv_id)
+        .bind(&business_name)
+        .bind(&sys_body)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+
+        let preview: String = sys_body.chars().take(120).collect();
+        sqlx::query("UPDATE conversations SET last_message_preview = $1, last_message_at = $2 WHERE id = $3")
+            .bind(&preview)
+            .bind(now)
+            .bind(&conv_id)
+            .execute(&mut *tx)
+            .await?;
+
+        broadcast_msg = Some((
+            conv_id.clone(),
+            ChatMessage {
+                id: msg_id,
+                conversation_id: conv_id,
+                sender_id: "system".to_string(),
+                sender_name: business_name,
+                body: sys_body,
+                attachment_url: None,
+                shared_contact_payload: None,
+                read_at: None,
+                created_at: now.to_rfc3339(),
+            },
+        ));
+    }
+
+    tx.commit().await?;
+
+    let contract = fetch_contract_by_id(&state.db, &contract_id).await?;
+    if let Some((cid, msg)) = broadcast_msg {
+        state
+            .broadcast_message_created(&cid, msg, Some(contract.clone()), None)
+            .await;
+    }
+
+    let (opportunities, (conversations, messages_by_conversation)) = tokio::try_join!(
+        fetch_user_opportunities(&state.db, &auth.user_id, 50),
+        fetch_user_conversations_with_messages(&state.db, &auth.user_id, 50, 30),
+    )?;
+
+    Ok(Json(ContractMutationResponse {
+        contract,
+        opportunities,
+        conversations,
+        messages_by_conversation,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/contracts/{id}/dispute",
+    params(("id" = String, Path, description = "Contract ID")),
+    request_body = FileDisputeRequest,
+    responses((status = 201, body = FileDisputeResponse), (status = 400), (status = 404), (status = 409)),
+    tag = "Escrow"
+)]
+pub async fn file_dispute(
+    auth: AuthContext,
+    Path(contract_id): Path<String>,
+    State(state): State<AppState>,
+    Json(req): Json<FileDisputeRequest>,
+) -> Result<(StatusCode, Json<FileDisputeResponse>), AppError> {
+    if !["employer", "talent"].contains(&req.reported_by_role.as_str()) {
+        return Err(AppError::bad_request("reportedByRole tidak valid."));
+    }
+    if req.reason.trim().chars().count() < 3 || req.chronology.trim().chars().count() < 10 {
+        return Err(AppError::bad_request("Lengkapi alasan dan kronologi laporan."));
+    }
+    if let Some(ref url) = req.evidence_url {
+        if !is_safe_external_url(url) {
+            return Err(AppError::bad_request("URL bukti harus menggunakan http atau https."));
+        }
+    }
+
+    let mut tx = state.db.begin().await?;
+    #[derive(FromRow)]
+    struct LockRow {
+        id: String,
+        opportunity_id: String,
+        employer_id: String,
+        talent_id: String,
+        escrow_status: String,
+    }
+    let locked: LockRow = sqlx::query_as(
+        "SELECT id, opportunity_id, employer_id, talent_id, escrow_status FROM escrow_contracts WHERE id = $1 FOR UPDATE",
+    )
+    .bind(&contract_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("Kontrak Escrow tidak ditemukan."))?;
+
+    if locked.employer_id != auth.user_id && locked.talent_id != auth.user_id {
+        return Err(AppError::forbidden("Tidak memiliki akses ke kontrak ini."));
+    }
+
+    let status = EscrowStatus::from_str_status(&locked.escrow_status)
+        .ok_or_else(|| AppError::internal("Invalid escrow status"))?;
+    if !can_file_dispute(status) {
+        return Err(AppError::conflict(
+            "Laporan sengketa hanya bisa diajukan pada proyek aktif atau menunggu persetujuan.",
+        ));
+    }
+
+    let now = Utc::now();
+    let conv_id: Option<String> = if let Some(ref cid) = req.conversation_id {
+        Some(cid.clone())
+    } else {
+        sqlx::query_scalar("SELECT id FROM conversations WHERE contract_id = $1 LIMIT 1")
+            .bind(&locked.id)
+            .fetch_optional(&mut *tx)
+            .await?
+    };
+
+    let dsp_id = format!("dsp_{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let evidence_file_name = req
+        .evidence_file_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let evidence_url = req
+        .evidence_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    sqlx::query(
+        r#"
+        INSERT INTO dispute_reports (
+            id, contract_id, opportunity_id, reported_by_user_id, reported_by_role,
+            reason, chronology, evidence_file_name, evidence_s3_key, evidence_url,
+            chat_transcript_attached, conversation_id, status, created_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'under_review', $13)
+        "#,
+    )
+    .bind(&dsp_id)
+    .bind(&locked.id)
+    .bind(&locked.opportunity_id)
+    .bind(&auth.user_id)
+    .bind(&req.reported_by_role)
+    .bind(req.reason.trim())
+    .bind(req.chronology.trim())
+    .bind(&evidence_file_name)
+    .bind(req.evidence_s3_key.as_deref())
+    .bind(&evidence_url)
+    .bind(req.chat_transcript_attached)
+    .bind(&conv_id)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query("UPDATE escrow_contracts SET escrow_status = 'disputed', updated_at = $1 WHERE id = $2")
+        .bind(now)
+        .bind(&locked.id)
+        .execute(&mut *tx)
+        .await?;
+
+    if !locked.opportunity_id.is_empty() && locked.opportunity_id != "direct_hire" {
+        sqlx::query("UPDATE opportunities SET status = 'disputed', updated_at = $1 WHERE id = $2")
+            .bind(now)
+            .bind(&locked.opportunity_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+
+    cancel_pending_jobs_tx(&mut tx, "auto_release_escrow", &locked.id).await?;
+    schedule_job_tx(
+        &mut tx,
+        "dispute_sla_reminder",
+        &locked.id,
+        now + Duration::hours(72),
+    )
+    .await?;
+
+    append_audit_log(
+        &mut tx,
+        AuditLogInput {
+            actor_user_id: Some(&auth.user_id),
+            actor_role: Some(&req.reported_by_role),
+            entity_type: "dispute",
+            entity_id: &dsp_id,
+            action: "DISPUTE_FREEZE",
+            before_state: Some(json!({ "escrowStatus": locked.escrow_status })),
+            after_state: json!({
+                "escrowStatus": "disputed",
+                "contractId": locked.id,
+                "reason": req.reason.trim()
+            }),
+        },
+    )
+    .await?;
+
+    let mut broadcast_msg: Option<(String, ChatMessage)> = None;
+    if let Some(cid) = &conv_id {
+        let msg_id = format!("msg_{}", &Uuid::new_v4().simple().to_string()[..8]);
+        let role_label = if req.reported_by_role == "employer" {
+            "UMKM"
+        } else {
+            "Talenta"
+        };
+        let transcript_note = if req.chat_transcript_attached {
+            " Riwayat Chat TiMu ditautkan sebagai bukti sah."
+        } else {
+            ""
+        };
+        let body = format!(
+            "[SENGKETA / DALAM PENINJAUAN] {role_label} mengajukan laporan: \"{}\". Dana Escrow dibekukan sementara hingga peninjauan selesai.{transcript_note}",
+            req.reason.trim()
+        );
+        sqlx::query(
+            "INSERT INTO chat_messages (id, conversation_id, sender_id, sender_name, body, created_at) VALUES ($1, $2, 'system', 'TIMU', $3, $4)",
+        )
+        .bind(&msg_id)
+        .bind(cid)
+        .bind(&body)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+
+        let preview: String = body.chars().take(120).collect();
+        sqlx::query("UPDATE conversations SET last_message_preview = $1, last_message_at = $2 WHERE id = $3")
+            .bind(&preview)
+            .bind(now)
+            .bind(cid)
+            .execute(&mut *tx)
+            .await?;
+
+        broadcast_msg = Some((
+            cid.clone(),
+            ChatMessage {
+                id: msg_id,
+                conversation_id: cid.clone(),
+                sender_id: "system".to_string(),
+                sender_name: "TIMU".to_string(),
+                body,
+                attachment_url: None,
+                shared_contact_payload: None,
+                read_at: None,
+                created_at: now.to_rfc3339(),
+            },
+        ));
+    }
+
+    tx.commit().await?;
+
+    let contract = fetch_contract_by_id(&state.db, &contract_id).await?;
+    let dispute = contract
+        .dispute
+        .clone()
+        .ok_or_else(|| AppError::internal("Dispute missing after insert"))?;
+
+    if let Some((cid, msg)) = broadcast_msg {
+        state
+            .broadcast_message_created(&cid, msg, Some(contract.clone()), None)
+            .await;
+    }
+
+    let (opportunities, (conversations, messages_by_conversation)) = tokio::try_join!(
+        fetch_user_opportunities(&state.db, &auth.user_id, 50),
+        fetch_user_conversations_with_messages(&state.db, &auth.user_id, 50, 30),
+    )?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(FileDisputeResponse {
+            contract,
+            dispute,
+            opportunities,
+            conversations,
+            messages_by_conversation,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/contracts/{id}/release",
+    params(("id" = String, Path, description = "Contract ID")),
+    responses((status = 200, body = ReleaseContractResponse), (status = 404), (status = 409)),
+    tag = "Escrow"
+)]
+pub async fn release_contract(
+    auth: AuthContext,
+    Path(contract_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<ReleaseContractResponse>, AppError> {
+    state
+        .verify_active_token_version(&auth.user_id, auth.token_version)
+        .await?;
+
+    let pre = fetch_contract_by_id(&state.db, &contract_id).await?;
+    if pre.employer_id != auth.user_id {
+        return Err(AppError::forbidden("Hanya UMKM pemilik kontrak yang dapat mencairkan Escrow."));
+    }
+
+    let currency = CurrencyCode::from_str_code(&pre.currency).unwrap_or(CurrencyCode::IDR);
+    let payment = CheckoutResponse {
+        provider: pre.escrow_provider.clone(),
+        provider_name: pre.escrow_provider.clone(),
+        is_sandbox: state.payments.summary().is_sandbox,
+        provider_intent_id: pre.provider_payment_intent_id.clone(),
+        status: "released".to_string(),
+        provider_label: state.payments.resolve(currency).label(),
+        timestamp: Utc::now().to_rfc3339(),
+        snap_token: None,
+        redirect_url: None,
+        payment_type: None,
+    };
+
+    let mut tx = begin_financial_tx(&state.db).await?;
+    let (certificate, badge, msg_opt, conv_id) =
+        execute_escrow_release_tx(&mut tx, &contract_id, Some(&auth.user_id), "employer").await?;
+    tx.commit().await?;
+
+    let contract = fetch_contract_by_id(&state.db, &contract_id).await?;
+    if let Some(msg) = msg_opt {
+        state
+            .broadcast_message_created(&conv_id, msg, Some(contract.clone()), Some(certificate.clone()))
+            .await;
+    }
+
+    let (
+        talent_profile,
+        opportunities,
+        wallet_transactions,
+        (conversations, messages_by_conversation),
+    ) = tokio::try_join!(
+        fetch_talent_profile_dto(&state.db, &auth.user_id),
+        fetch_user_opportunities(&state.db, &auth.user_id, 50),
+        fetch_user_wallet_transactions(&state.db, &auth.user_id, 50),
+        fetch_user_conversations_with_messages(&state.db, &auth.user_id, 50, 30),
+    )?;
+
+    Ok(Json(ReleaseContractResponse {
+        contract,
+        payment,
+        certificate,
+        badge,
+        talent_profile,
+        opportunities,
+        wallet_transactions,
+        conversations,
+        messages_by_conversation,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/contracts/{id}/review",
+    params(("id" = String, Path, description = "Contract ID")),
+    request_body = CreateReviewRequest,
+    responses((status = 201, body = ReviewResponse), (status = 400), (status = 404), (status = 409)),
+    tag = "Escrow"
+)]
+pub async fn create_review(
+    auth: AuthContext,
+    Path(contract_id): Path<String>,
+    State(state): State<AppState>,
+    Json(req): Json<CreateReviewRequest>,
+) -> Result<(StatusCode, Json<ReviewResponse>), AppError> {
+    if !(1..=5).contains(&req.rating) {
+        return Err(AppError::bad_request("Rating harus antara 1 sampai 5 bintang."));
+    }
+
+    let contract = fetch_contract_by_id(&state.db, &contract_id).await?;
+    if contract.escrow_status != "released" {
+        return Err(AppError::conflict(
+            "Ulasan hanya dapat diberikan setelah proyek selesai dan Escrow dicairkan.",
+        ));
+    }
+
+    let reviewee_id = if auth.user_id == contract.employer_id {
+        contract.talent_id.clone()
+    } else if auth.user_id == contract.talent_id {
+        contract.employer_id.clone()
+    } else {
+        return Err(AppError::forbidden("Anda bukan pihak dalam kontrak ini."));
+    };
+
+    let rev_id = format!("rev_{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let now = Utc::now();
+    sqlx::query(
+        "INSERT INTO reviews (id, contract_id, reviewer_id, reviewee_id, rating, comment, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(&rev_id)
+    .bind(&contract.id)
+    .bind(&auth.user_id)
+    .bind(&reviewee_id)
+    .bind(req.rating)
+    .bind(req.comment.trim())
+    .bind(now)
+    .execute(&state.db)
+    .await
+    .map_err(|e| {
+        if e.to_string().contains("unique") || e.to_string().contains("duplicate") {
+            AppError::conflict("Anda sudah memberikan ulasan untuk kontrak ini.")
+        } else {
+            AppError::from(e)
+        }
+    })?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(ReviewResponse {
+            review: ReviewRecord {
+                id: rev_id,
+                contract_id: contract.id,
+                reviewer_id: auth.user_id,
+                reviewee_id,
+                rating: req.rating,
+                comment: req.comment.trim().to_string(),
+                created_at: now.to_rfc3339(),
+            },
+        }),
+    ))
+}

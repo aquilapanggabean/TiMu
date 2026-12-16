@@ -1,19 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle,
-  Award,
+  ArrowSquareOut as ExternalLink,
   Briefcase,
-  CheckCircle2,
+  Certificate as Award,
+  ChatCircle as MessageCircle,
+  CheckCircle as CheckCircle2,
   Clock,
-  ExternalLink,
   FileText,
-  MessageCircle,
-  Search,
-  ShieldAlert,
-  Upload,
+  MagnifyingGlass as Search,
+  ShieldWarning as ShieldAlert,
+  UploadSimple as Upload,
   Users,
-} from 'lucide-react';
+  Warning as AlertTriangle,
+} from '@phosphor-icons/react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type { ApplicationStatus, EscrowContract } from '../types/timu';
 import {
@@ -105,9 +105,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
 
   // Deliverable submission modal state
   const [deliverableContract, setDeliverableContract] = useState<EscrowContract | null>(null);
-  const [deliverableUrl, setDeliverableUrl] = useState(
-    'https://portfolio.example.com/deliverables/final-v1'
-  );
+  const [deliverableUrl, setDeliverableUrl] = useState('');
   const [deliverableNote, setDeliverableNote] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
 
@@ -487,10 +485,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
                           type="button"
                           onClick={() => {
                             setDeliverableContract(contract);
-                            setDeliverableUrl(
-                              contract.deliverableUrl ||
-                                'https://portfolio.example.com/deliverables/final-v1'
-                            );
+                            setDeliverableUrl(contract.deliverableUrl || '');
                           }}
                           className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-gold px-4 text-sm font-extrabold text-gold-fg hover:bg-gold-hover transition-colors"
                         >

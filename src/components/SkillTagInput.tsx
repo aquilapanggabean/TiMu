@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Plus, X } from 'lucide-react';
+import { CheckCircle, Plus, X } from '@phosphor-icons/react';
 import { UMKM_PRESET_SKILLS } from '../lib/domain';
 
 interface SkillTagInputProps {
@@ -89,7 +89,7 @@ export const SkillTagInput: React.FC<SkillTagInputProps> = ({
                   : 'bg-subtle text-muted'
               }`}
             >
-              {meetsMinimum && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+              {meetsMinimum && <CheckCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
               {meetsMinimum
                 ? `${selectedSkills.length} skill dipilih (min. ${minSkills} terpenuhi)`
                 : `Minimal ${minSkills} skill (${selectedSkills.length}/${minSkills})`}

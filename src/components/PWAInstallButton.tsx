@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, WifiOff } from 'lucide-react';
+import { DownloadSimple, WifiSlash } from '@phosphor-icons/react';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 import { Modal } from './Modal';
 import { useWorkspace } from '../context/WorkspaceContext';
@@ -21,7 +21,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
           compact ? 'px-2.5' : 'w-full px-3.5 py-2'
         }`}
       >
-        <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <DownloadSimple className="h-4 w-4 shrink-0" aria-hidden="true" />
         {!compact && <span>{dict.common.installApp}</span>}
       </button>
     );
@@ -38,7 +38,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
             compact ? 'px-2.5' : 'w-full px-3.5 py-2'
           }`}
         >
-          <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <DownloadSimple className="h-4 w-4 shrink-0" aria-hidden="true" />
           {!compact && <span>{dict.common.installApp}</span>}
         </button>
 
@@ -78,7 +78,7 @@ export const OfflineIndicator: React.FC = () => {
       role="status"
       className="fixed bottom-20 left-4 z-50 flex items-center gap-2 rounded-xl border border-line-strong bg-gold-soft px-3.5 py-2 text-xs font-semibold text-gold-soft-fg shadow-card sm:bottom-4"
     >
-      <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <WifiSlash className="h-4 w-4 shrink-0" aria-hidden="true" />
       <span>{dict.common.offlineNotice}</span>
     </div>
   );

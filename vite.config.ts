@@ -12,14 +12,21 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: [
+          'icon.svg',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+        ],
         manifest: {
           id: '/',
-          name: 'TIMU (Titik Temu)',
-          short_name: 'TIMU',
-          description: 'Escrow-backed peer-to-peer talent and SME marketplace with blind skill-first discovery and verifiable skill credentials.',
-          theme_color: '#4F6110',
-          background_color: '#F4F7EE',
+          name: 'TiMu (Titik Temu)',
+          short_name: 'TiMu',
+          description:
+            'Platform Rekening Bersama aman untuk menghubungkan UMKM dan talenta muda Indonesia. #UMKMNaikTalentaBangkit',
+          theme_color: '#4338CA',
+          background_color: '#F8FAFC',
           display: 'standalone',
           start_url: '/',
           scope: '/',
@@ -49,9 +56,35 @@ export default defineConfig(() => {
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,ico,png,jpg,jpeg,svg,webp,woff,woff2}'],
+          navigateFallback: null,
           navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
           runtimeCaching: [
+            {
+              urlPattern: ({ request }) => request.mode === 'navigate',
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'timu-html-navigations',
+                networkTimeoutSeconds: 3,
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /\.(?:js|css|svg|png|jpg|jpeg|webp|woff2)$/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'timu-static-ui-assets',
+                expiration: {
+                  maxEntries: 80,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -86,7 +119,6 @@ export default defineConfig(() => {
           enabled: false,
         },
       }),
-      // Copies src/assets into dist/ so root-relative URLs still resolve in production builds.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -103,6 +135,34 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (
+              id.includes('node_modules/react/') ||
+              id.includes('node_modules/react-dom/') ||
+              id.includes('node_modules/react-router-dom/') ||
+              id.includes('node_modules/react-router/')
+            ) {
+              return 'react-vendor';
+            }
+            if (id.includes('node_modules/@radix-ui/')) {
+              return 'radix-ui';
+            }
+            if (id.includes('node_modules/@phosphor-icons/')) {
+              return 'phosphor-icons';
+            }
+            if (id.includes('node_modules/@tanstack/')) {
+              return 'admin-table';
+            }
+            if (id.includes('node_modules/lucide-react/')) {
+              return 'ui-icons';
+            }
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
@@ -110,6 +170,17 @@ export default defineConfig(() => {
     },
     server: {
       hmr: false,
+      proxy: {
+        '/api': {
+          target: process.env.VITE_API_URL || 'http://127.0.0.1:8080',
+          changeOrigin: true,
+        },
+        '/ws': {
+          target: process.env.VITE_API_URL || 'http://127.0.0.1:8080',
+          ws: true,
+          changeOrigin: true,
+        },
+      },
     },
   };
 });

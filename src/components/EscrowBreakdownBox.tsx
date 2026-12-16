@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from '@phosphor-icons/react';
 import type { CurrencyCode } from '../types/timu';
 import { calculateEscrowBreakdown, formatMoney } from '../lib/domain';
 import { useWorkspace } from '../context/WorkspaceContext';

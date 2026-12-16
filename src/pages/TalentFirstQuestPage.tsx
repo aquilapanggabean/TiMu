@@ -1,6 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Award, CheckCircle2, ChevronDown, ChevronUp, Eye, Sparkles } from 'lucide-react';
+import {
+  CaretDown as ChevronDown,
+  CaretUp as ChevronUp,
+  Certificate as Award,
+  CheckCircle as CheckCircle2,
+  Eye,
+  PlusCircle as Sparkles,
+} from '@phosphor-icons/react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { BlindTalentCard } from '../components/BlindTalentCard';
 import { CareerFieldCombobox } from '../components/CareerFieldCombobox';
@@ -61,7 +68,7 @@ export const TalentFirstQuestPage: React.FC = () => {
     topSkills: talentProfile?.topSkills?.length
       ? talentProfile.topSkills.slice(0, 10)
       : ['Desain Feed IG/Canva', 'Desain Kemasan & Menu'],
-    portfolioUrl: talentProfile?.portfolioUrl || 'https://portfolio.example.com/tm-1024',
+    portfolioUrl: talentProfile?.portfolioUrl || '',
   }));
 
   const [openStep, setOpenStep] = useState<number>(4);
@@ -466,7 +473,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                               type="url"
                               value={draft.portfolioUrl}
                               onChange={(e) => setDraft({ ...draft, portfolioUrl: e.target.value })}
-                              placeholder="https://portfolio.example.com/..."
+                              placeholder="https://..."
                               className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
                             />
                           </div>

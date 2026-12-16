@@ -1,6 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect width="512" height="512" rx="112" fill="#4F6110"/>
-  <circle cx="196" cy="256" r="92" fill="none" stroke="#FFFFF0" stroke-width="28"/>
-  <circle cx="316" cy="256" r="92" fill="none" stroke="#FEA405" stroke-width="28"/>
-  <circle cx="256" cy="256" r="24" fill="#FFFFF0"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="90 78 320 320" role="img" aria-labelledby="title desc">
+  <title id="title">Timu symbol</title>
+  <desc id="desc">Two interlocking violet and lime ribbons with two circular nodes, representing collaboration between businesses and talent.</desc>
+  <defs>
+    <linearGradient id="violet" x1="151" y1="133" x2="291" y2="270" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A78BFA"/>
+      <stop offset=".48" stop-color="#7543FF"/>
+      <stop offset="1" stop-color="#3920CE"/>
+    </linearGradient>
+    <linearGradient id="violetFold" x1="126" y1="277" x2="243" y2="242" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3214AE"/>
+      <stop offset="1" stop-color="#161245"/>
+    </linearGradient>
+    <linearGradient id="lime" x1="212" y1="351" x2="363" y2="196" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#61EB8F"/>
+      <stop offset=".48" stop-color="#9BF749"/>
+      <stop offset="1" stop-color="#D7FF72"/>
+    </linearGradient>
+    <linearGradient id="limeFold" x1="306" y1="165" x2="380" y2="216" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#30235F"/>
+      <stop offset=".56" stop-color="#383A79"/>
+      <stop offset="1" stop-color="#82BB43"/>
+    </linearGradient>
+    <linearGradient id="dotV" x1="129" y1="321" x2="163" y2="378" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#9B7CFF"/><stop offset="1" stop-color="#4220E5"/>
+    </linearGradient>
+    <linearGradient id="dotL" x1="345" y1="95" x2="373" y2="157" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E1FF88"/><stop offset="1" stop-color="#9EF62F"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#limeFold)" d="M302 164 C327 165 358 175 375 185 C389 194 390 209 379 221 L326 263 L283 227 Z"/>
+  <path fill="url(#violetFold)" d="M116 270 L188 211 L242 220 L259 274 L212 331 L135 303 Q114 295 116 270Z"/>
+  <path fill="url(#violet)" d="M114 271 L114 235 Q114 211 133 195 L224 122 Q247 103 270 119 L310 151 Q328 166 328 190 L328 222 Q328 241 312 235 L266 202 Q252 192 239 201 L136 285 Q124 295 120 288 Q114 282 114 271Z"/>
+  <path fill="url(#lime)" d="M182 269 Q182 250 196 248 Q209 246 223 260 L248 281 Q260 291 272 281 L363 208 Q381 194 378 187 Q390 194 390 215 L390 261 Q390 279 374 292 L282 365 Q259 382 237 366 L199 335 Q182 321 182 300 Z"/>
+  <circle cx="360" cy="128" r="31.5" fill="url(#dotL)"/>
+  <circle cx="145" cy="355" r="31" fill="url(#dotV)"/>
 </svg>

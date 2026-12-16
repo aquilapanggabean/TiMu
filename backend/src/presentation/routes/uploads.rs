@@ -1,0 +1,205 @@
+use axum::{
+    extract::{Query, State},
+    Json,
+};
+use uuid::Uuid;
+
+use crate::error::AppError;
+use crate::presentation::dto::{
+    PresignGetQuery, PresignGetResponse, PresignPutRequest, PresignPutResponse,
+};
+use crate::presentation::middleware::auth::AuthContext;
+use crate::presentation::state::AppState;
+
+fn sanitize_filename(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(80)
+        .collect();
+    if cleaned.is_empty() {
+        "file.bin".to_string()
+    } else {
+        cleaned
+    }
+}
+
+async fn authorize_folder_access(
+    state: &AppState,
+    user_id: &str,
+    folder: &str,
+    ref_id: &str,
+    allow_privileged_read: bool,
+) -> Result<(), AppError> {
+    match folder {
+        "kyc" | "avatars" => {
+            if ref_id != user_id {
+                return Err(AppError::forbidden(
+                    "Tidak memiliki akses ke berkas pribadi pengguna lain.",
+                ));
+            }
+        }
+        "disputes" | "deliverables" => {
+            if allow_privileged_read {
+                let role: Option<String> = sqlx::query_scalar(
+                    "SELECT platform_role FROM users WHERE id = $1 AND erased_at IS NULL",
+                )
+                .bind(user_id)
+                .fetch_optional(&state.db)
+                .await?;
+                if matches!(role.as_deref(), Some("admin" | "mediator")) {
+                    let exists: Option<String> =
+                        sqlx::query_scalar("SELECT id FROM escrow_contracts WHERE id = $1")
+                            .bind(ref_id)
+                            .fetch_optional(&state.db)
+                            .await?;
+                    if exists.is_some() {
+                        return Ok(());
+                    }
+                }
+            }
+            let allowed: Option<String> = sqlx::query_scalar(
+                "SELECT id FROM escrow_contracts WHERE id = $1 AND (employer_id = $2 OR talent_id = $2)",
+            )
+            .bind(ref_id)
+            .bind(user_id)
+            .fetch_optional(&state.db)
+            .await?;
+            if allowed.is_none() {
+                return Err(AppError::forbidden(
+                    "Tidak memiliki akses ke berkas kontrak ini.",
+                ));
+            }
+        }
+        "chat" => {
+            let allowed: Option<String> = sqlx::query_scalar(
+                "SELECT id FROM conversations WHERE id = $1 AND (employer_id = $2 OR talent_id = $2)",
+            )
+            .bind(ref_id)
+            .bind(user_id)
+            .fetch_optional(&state.db)
+            .await?;
+            if allowed.is_none() {
+                return Err(AppError::forbidden(
+                    "Tidak memiliki akses ke lampiran chat ini.",
+                ));
+            }
+        }
+        _ => {
+            return Err(AppError::bad_request("Folder upload tidak valid."));
+        }
+    }
+    Ok(())
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/uploads/presign",
+    request_body = PresignPutRequest,
+    responses((status = 200, body = PresignPutResponse), (status = 400), (status = 403)),
+    tag = "Uploads"
+)]
+pub async fn presign_upload(
+    auth: AuthContext,
+    State(state): State<AppState>,
+    Json(req): Json<PresignPutRequest>,
+) -> Result<Json<PresignPutResponse>, AppError> {
+    if !["avatars", "kyc", "deliverables", "disputes", "chat"].contains(&req.folder.as_str()) {
+        return Err(AppError::bad_request("Folder upload tidak valid."));
+    }
+    state
+        .s3
+        .validate_upload_request(&req.content_type, req.content_length_bytes)?;
+
+    // Enforce BOLA (OWASP API1) on PUT presign as well
+    let ref_part = match req.folder.as_str() {
+        "kyc" | "avatars" => auth.user_id.clone(),
+        "disputes" | "deliverables" | "chat" => {
+            let raw_ref = req
+                .reference_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    AppError::bad_request("referenceId wajib diisi untuk folder kontrak atau chat.")
+                })?;
+            authorize_folder_access(&state, &auth.user_id, &req.folder, raw_ref, false).await?;
+            sanitize_filename(raw_ref)
+        }
+        _ => return Err(AppError::bad_request("Folder upload tidak valid.")),
+    };
+
+    let safe_name = sanitize_filename(&req.file_name);
+    let uid = &Uuid::new_v4().simple().to_string()[..8];
+    let s3_key = format!("{}/{}/{}_{}", req.folder, ref_part, uid, safe_name);
+    let expires_in_secs = 600_u64;
+
+    let upload_url = state
+        .s3
+        .presign_put(
+            &s3_key,
+            req.content_type.trim(),
+            req.content_length_bytes,
+            expires_in_secs,
+        )
+        .await?;
+
+    Ok(Json(PresignPutResponse {
+        upload_url,
+        s3_key,
+        expires_in_secs,
+        method: "PUT".to_string(),
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/uploads/presign",
+    params(("s3Key" = String, Query, description = "S3 object key")),
+    responses((status = 200, body = PresignGetResponse), (status = 400), (status = 403)),
+    tag = "Uploads"
+)]
+pub async fn presign_download(
+    auth: AuthContext,
+    Query(query): Query<PresignGetQuery>,
+    State(state): State<AppState>,
+) -> Result<Json<PresignGetResponse>, AppError> {
+    let key = query.s3_key.trim();
+    if key.is_empty() || key.contains("..") {
+        return Err(AppError::bad_request("s3Key tidak valid."));
+    }
+
+    let mut parts = key.split('/');
+    let folder = parts.next().unwrap_or("");
+    let ref_id = parts.next().unwrap_or("");
+
+    match folder {
+        "avatars" => {
+            // Avatar images are scoped per user prefix; allow authenticated access or own prefix
+            if ref_id.is_empty() {
+                return Err(AppError::bad_request("s3Key avatar tidak valid."));
+            }
+        }
+        "kyc" | "disputes" | "deliverables" | "chat" => {
+            authorize_folder_access(&state, &auth.user_id, folder, ref_id, true).await?;
+        }
+        _ => {
+            return Err(AppError::forbidden("Prefix objek tidak diizinkan."));
+        }
+    }
+
+    let expires_in_secs = 600_u64;
+    let download_url = state.s3.presign_get(key, expires_in_secs).await?;
+
+    Ok(Json(PresignGetResponse {
+        download_url,
+        s3_key: key.to_string(),
+        expires_in_secs,
+    }))
+}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Crown, MapPin, Search, Users } from 'lucide-react';
+import { Crown, MagnifyingGlass, MapPin, Users } from '@phosphor-icons/react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type { Opportunity } from '../types/timu';
 import {
@@ -34,7 +34,7 @@ export const TalentOpportunitiesPage: React.FC = () => {
   const [applyOpp, setApplyOpp] = useState<Opportunity | null>(null);
   const [pitch, setPitch] = useState('');
   const [portfolioLink, setPortfolioLink] = useState(
-    talentProfile?.portfolioUrl || 'https://portfolio.example.com/tm-1024'
+    talentProfile?.portfolioUrl || ''
   );
   const [applyBusy, setApplyBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -122,7 +122,7 @@ export const TalentOpportunitiesPage: React.FC = () => {
       {/* Prominent Search + Unified Work Type Filter Chips */}
       <div className="space-y-3.5">
         <div className="relative max-w-xl">
-          <Search
+          <MagnifyingGlass
             className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-muted"
             aria-hidden="true"
           />

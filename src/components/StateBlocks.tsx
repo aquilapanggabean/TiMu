@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertCircle, RotateCcw } from 'lucide-react';
+import { ArrowCounterClockwise, WarningCircle } from '@phosphor-icons/react';
 
 export const LoadingSkeleton: React.FC<{
   label?: string;
@@ -93,7 +93,7 @@ export const ErrorState: React.FC<{
     >
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-start gap-3">
-          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <WarningCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
           <div>
             <h2 className="text-sm font-bold">{title}</h2>
             <p className="mt-1 text-sm opacity-90">{message}</p>
@@ -104,7 +104,7 @@ export const ErrorState: React.FC<{
           onClick={onRetry}
           className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl border border-status-error-text/40 bg-surface px-4 py-2 text-sm font-semibold text-status-error-text hover:opacity-90 transition-opacity whitespace-nowrap"
         >
-          <RotateCcw className="h-4 w-4" aria-hidden="true" />
+          <ArrowCounterClockwise className="h-4 w-4" aria-hidden="true" />
           {retryLabel}
         </button>
       </div>

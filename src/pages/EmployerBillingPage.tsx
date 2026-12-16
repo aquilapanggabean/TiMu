@@ -2,13 +2,13 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Crown,
-  Edit3,
-  LogOut,
   Moon,
+  PencilSimple as Edit3,
   ShieldCheck,
+  SignOut as LogOut,
   Sun,
-  UserRound,
-} from 'lucide-react';
+  UserCircle as UserRound,
+} from '@phosphor-icons/react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type { CurrencyCode, WorkspaceMode } from '../types/timu';
 import {
@@ -246,7 +246,7 @@ export const EmployerBillingPage: React.FC = () => {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-2xl border border-line bg-subtle p-3.5">
             <p className="text-xs font-extrabold text-ink">
-              {isId ? 'Jemput Bola Talenta — 1 Token' : 'Talent Outreach — 1 Token'}
+              {isId ? 'Jemput Bola Talenta · 1 Token' : 'Talent Outreach · 1 Token'}
             </p>
             <p className="mt-1 text-xs text-muted leading-relaxed">
               {isId
@@ -256,7 +256,7 @@ export const EmployerBillingPage: React.FC = () => {
           </div>
           <div className="rounded-2xl border border-line bg-subtle p-3.5">
             <p className="text-xs font-extrabold text-ink">
-              {isId ? 'Proyek Satuan (1 Orang) — 5 Token' : 'Solo Project (1 Talent) — 5 Tokens'}
+              {isId ? 'Proyek Satuan (1 Orang) · 5 Token' : 'Solo Project (1 Talent) · 5 Tokens'}
             </p>
             <p className="mt-1 text-xs text-muted leading-relaxed">
               {isId
@@ -266,7 +266,7 @@ export const EmployerBillingPage: React.FC = () => {
           </div>
           <div className="rounded-2xl border border-line bg-subtle p-3.5">
             <p className="text-xs font-extrabold text-ink">
-              {isId ? 'Part-Time, Full-Time & Tim — 10 Token' : 'Part-Time, Full-Time & Team — 10 Tokens'}
+              {isId ? 'Part-Time, Full-Time & Tim · 10 Token' : 'Part-Time, Full-Time & Team · 10 Tokens'}
             </p>
             <p className="mt-1 text-xs text-muted leading-relaxed">
               {isId

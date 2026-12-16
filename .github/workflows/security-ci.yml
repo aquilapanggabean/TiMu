@@ -1,0 +1,30 @@
+name: TiMu Backend Security & Quality Gate
+
+on:
+  push:
+    branches: [main, backend]
+  pull_request:
+    paths: ["backend/**"]
+
+jobs:
+  rust-security-gate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Check formatting & Clippy lints
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+      - name: Run Unit Tests
+        run: cargo test --locked
+      - name: Audit Dependencies (RustSec)
+        uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          cargo-lock-path: backend/Cargo.lock

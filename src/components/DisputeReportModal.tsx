@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertTriangle, FileText, Paperclip, ShieldAlert, X } from 'lucide-react';
+import { FileText, Paperclip, ShieldWarning, Warning, X } from '@phosphor-icons/react';
 import { EMPLOYER_REPORT_REASONS, TALENT_REPORT_REASONS } from '../lib/domain';
 import type { EscrowContract } from '../types/timu';
 
@@ -82,7 +82,7 @@ export const DisputeReportModal: React.FC<DisputeReportModalProps> = ({
         <div className="flex items-start justify-between gap-4 border-b border-line pb-4">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300">
-              <ShieldAlert className="h-5 w-5" aria-hidden="true" />
+              <ShieldWarning className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
               <h2 id="dispute-modal-title" className="font-display text-lg font-extrabold text-ink">
@@ -108,7 +108,7 @@ export const DisputeReportModal: React.FC<DisputeReportModalProps> = ({
         </div>
 
         <div className="mt-4 rounded-xl border border-rose-500/40 bg-rose-50 p-3.5 text-xs font-semibold text-rose-900 dark:bg-rose-950/50 dark:text-rose-200 flex items-start gap-2.5">
-          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <Warning className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
           <p>
             Saat laporan dikirim, status proyek berubah menjadi <strong>Dalam Peninjauan</strong> dan{' '}
             {easyMode ? 'dana di Rekening Bersama Aman' : 'dana Escrow'} akan{' '}

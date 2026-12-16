@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Briefcase, Sparkles, UserRound } from 'lucide-react';
+import { Briefcase, PlusCircle, UserCircle } from '@phosphor-icons/react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { CAREER_FIELD_OPTIONS, STARTER_EMPLOYER_TOKENS } from '../lib/domain';
 import type { WorkspaceMode } from '../types/timu';
@@ -140,8 +140,8 @@ export const RoleActivationModal: React.FC<RoleActivationModalProps> = ({
       description={
         isEmployerTarget
           ? isId
-            ? `Aktifkan ruang kerja UMKM di akun yang sama — langsung dapat ${STARTER_EMPLOYER_TOKENS} Token awal untuk cari talenta atau posting proyek.`
-            : `Enable the SME workspace on this same account — includes ${STARTER_EMPLOYER_TOKENS} starter Tokens.`
+            ? `Aktifkan ruang kerja UMKM di akun yang sama, langsung dapat ${STARTER_EMPLOYER_TOKENS} Token awal untuk cari talenta atau posting proyek.`
+            : `Enable the SME workspace on this same account, including ${STARTER_EMPLOYER_TOKENS} starter Tokens.`
           : isId
           ? 'Aktifkan profil Pencari Kerja di akun yang sama untuk mengisi First Quest, melamar proyek ber-Escrow, dan meraih sertifikat.'
           : 'Enable the Talent workspace on this same account to complete First Quest, apply for Escrow projects, and earn certificates.'
@@ -153,7 +153,7 @@ export const RoleActivationModal: React.FC<RoleActivationModalProps> = ({
             {isEmployerTarget ? (
               <Briefcase className="h-4 w-4" aria-hidden="true" />
             ) : (
-              <UserRound className="h-4 w-4" aria-hidden="true" />
+              <UserCircle className="h-4 w-4" aria-hidden="true" />
             )}
           </span>
           <p className="leading-relaxed">
@@ -317,7 +317,7 @@ export const RoleActivationModal: React.FC<RoleActivationModalProps> = ({
             data-testid="confirm-activate-role-btn"
             className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-brand px-5 text-sm font-bold text-brand-fg hover:bg-brand-hover transition-colors disabled:opacity-60"
           >
-            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            <PlusCircle className="h-4 w-4" aria-hidden="true" />
             {submitting
               ? isId
                 ? 'Mengaktifkan...'

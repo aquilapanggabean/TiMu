@@ -1,8 +1,5 @@
-import firebaseRulesPlugin from '@firebase/eslint-plugin-security-rules';
-
 export default [
   {
-    ignores: ['dist/**/*', 'node_modules/**/*', 'src/**/*', 'server.ts', 'vite.config.ts'],
+    ignores: ['dist/**', 'backend/**', 'node_modules/**', 'graphify-out/**'],
   },
-  firebaseRulesPlugin.configs['flat/recommended'],
 ];

@@ -1,0 +1,34 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: timu-postgres
+    environment:
+      POSTGRES_USER: timu
+      POSTGRES_PASSWORD: timu_dev_pass
+      POSTGRES_DB: timu
+    ports:
+      - "5432:5432"
+    volumes:
+      - timu_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U timu -d timu"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: timu-rust-backend
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  timu_pg_data:

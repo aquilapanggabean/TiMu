@@ -1,18 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle,
+  ArrowCounterClockwise as RefreshCcw,
   ArrowLeft,
-  CheckCircle2,
+  CheckCircle as CheckCircle2,
   Lock,
+  PaperPlaneRight as Send,
   Phone,
-  RefreshCcw,
-  Send,
-  ShieldAlert,
   ShieldCheck,
-  Upload,
-  UserRound,
-} from 'lucide-react';
+  ShieldWarning as ShieldAlert,
+  UploadSimple as Upload,
+  UserCircle as UserRound,
+  Warning as AlertTriangle,
+} from '@phosphor-icons/react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { EscrowBreakdownBox } from '../components/EscrowBreakdownBox';
 import { Modal } from '../components/Modal';
@@ -66,6 +66,8 @@ export const ChatPage: React.FC<ChatPageProps> = ({
     contracts,
     certificates,
     sendMessage,
+    grantContactConsent,
+    fetchSharedContacts,
     joinConversationSocket,
     fundContract,
     submitDeliverable,
@@ -90,7 +92,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
   const [hireTitle, setHireTitle] = useState('Desain menu kafe');
   const [hireScope, setHireScope] = useState('File siap cetak PDF dan versi digital QR table tent.');
   const [hireBudgetMajor, setHireBudgetMajor] = useState(currency === 'IDR' ? '250000' : '40');
-  const [deliverableUrl, setDeliverableUrl] = useState('https://portfolio.example.com/deliverables/final-v1');
+  const [deliverableUrl, setDeliverableUrl] = useState('');
   const [deliverableNote, setDeliverableNote] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -155,11 +157,28 @@ export const ChatPage: React.FC<ChatPageProps> = ({
   const handleShareWhatsApp = async () => {
     if (!activeConv) return;
     setSending(true);
-    await sendMessage(
-      activeConv.id,
-      'Saya membagikan kontak WhatsApp untuk koordinasi proyek.',
-      { shareContactOptIn: true, contactChannel: 'whatsapp' }
-    );
+    const consentRes = await grantContactConsent(activeConv.id, 'whatsapp');
+    if (consentRes.ok && consentRes.consent) {
+      if (consentRes.consent.mutualUnlocked) {
+        const contactsRes = await fetchSharedContacts(activeConv.id);
+        setFeedback({
+          type: 'success',
+          text: contactsRes.ok && contactsRes.contacts
+            ? `Kedua pihak menyetujui berbagi kontak WhatsApp: ${contactsRes.contacts.whatsappDeepLink}`
+            : 'Berbagi kontak WhatsApp aktif (Mutual Opt-In).',
+        });
+      } else {
+        setFeedback({
+          type: 'success',
+          text: 'Persetujuan berbagi WhatsApp Anda dicatat. Menunggu persetujuan pihak lawan.',
+        });
+      }
+    } else {
+      setFeedback({
+        type: 'error',
+        text: consentRes.error || 'Gagal mencatat persetujuan berbagi WhatsApp.',
+      });
+    }
     setSending(false);
   };
 
@@ -258,7 +277,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
     return (
       <div className="mx-auto my-8 max-w-md rounded-[20px] border border-line bg-surface px-8 py-12 text-center space-y-4">
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-subtle text-brand">
-          <Lock className="h-7 w-7" strokeWidth={1.85} aria-hidden="true" />
+          <Lock className="h-7 w-7" weight="duotone" aria-hidden="true" />
         </div>
         <h1 className="type-h2 text-ink">Pesan belum terbuka</h1>
         <p className="text-sm leading-relaxed text-muted">
@@ -417,6 +436,12 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        to={`/workspace/${activeContract.id}`}
+                        className="inline-flex min-h-[40px] items-center rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-ink hover:bg-subtle"
+                      >
+                        Buka Ruang Kerja
+                      </Link>
                       {/* Talent quick action: Kirim Hasil Kerja (guarded by Pre-Funded lock) */}
                       {role === 'talent' && canTalentSubmitDeliverable(activeContract.escrowStatus) && (
                         <button
