@@ -9,6 +9,9 @@ on:
 jobs:
   rust-security-gate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
     defaults:
       run:
         working-directory: backend
@@ -27,4 +30,7 @@ jobs:
         uses: rustsec/audit-check@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          cargo-lock-path: backend/Cargo.lock
+          working-directory: backend
+          # rsa 0.9.10 is only in Cargo.lock as an unused optional dependency of sqlx-mysql;
+          # Cargo.toml only enables the postgres feature of sqlx.
+          ignore: RUSTSEC-2023-0071

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useEntrance } from '../lib/motion';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowCounterClockwise,
@@ -37,6 +38,7 @@ const QUICK_FIELD_CHIPS = [
  * - Clicking "Buka Kontak" opens M1 1-Token confirmation modal with 2×24h Auto-Refund guarantee
  */
 export const EmployerDiscoverPage: React.FC = () => {
+  useEntrance('section.grid.items-stretch > *', [], { staggerMs: 60, translateY: 20 });
   const navigate = useNavigate();
   const {
     locale,

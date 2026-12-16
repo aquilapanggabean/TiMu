@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useEntrance, useBarSweep } from '../lib/motion';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowSquareOut,
@@ -44,6 +45,8 @@ import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
  * - Active Contract EscrowVaultCard + First Quest / Profile Boosters + Open Escrow Projects
  */
 export const TalentDashboardPage: React.FC = () => {
+  useEntrance('section[aria-label="Ringkasan Dompet dan Progres Talenta"] > *', [], { staggerMs: 90 });
+  useBarSweep('[role="progressbar"] > *');
   const navigate = useNavigate();
   const {
     locale,

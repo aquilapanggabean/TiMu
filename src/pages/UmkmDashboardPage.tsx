@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useEntrance } from '../lib/motion';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Briefcase,
@@ -31,6 +32,7 @@ function formatReviewHoursLeft(reviewDeadlineAt?: string): string {
  * - Mode Sederhana: +20% typographic scale + 4 large direct action cards (min-height >= 108px)
  */
 export const UmkmDashboardPage: React.FC = () => {
+  useEntrance('[data-testid="umkm-standard-dashboard"] > *, [data-testid="umkm-easy-dashboard"] > *', [], { staggerMs: 80 });
   const navigate = useNavigate();
   const {
     locale,

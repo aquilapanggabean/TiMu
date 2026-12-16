@@ -214,3 +214,55 @@ export function animateHoverElevation(el: HTMLElement | null, active: boolean): 
     ease: active ? 'outQuad' : 'outExpo',
   });
 }
+
+/**
+ * Staggered entrance for elements matched by a document-level selector. Re-runs when `deps` change.
+ */
+export function useEntrance(
+  selector: string,
+  deps: ReadonlyArray<unknown> = [],
+  options: { translateY?: number; staggerMs?: number; duration?: number } = {}
+): void {
+  const { translateY = 16, staggerMs = 70, duration = 560 } = options;
+  useEffect(() => {
+    if (prefersReducedMotion()) return;
+    const nodes = Array.from(document.querySelectorAll<HTMLElement>(selector));
+    if (nodes.length === 0) return;
+    const anim = animate(nodes, {
+      opacity: [0, 1],
+      translateY: [translateY, 0],
+      duration,
+      delay: stagger(staggerMs),
+      ease: 'outExpo',
+      onComplete: () => {
+        for (const el of nodes) {
+          el.style.opacity = '';
+          el.style.transform = '';
+        }
+      },
+    });
+    return () => {
+      anim.revert();
+      for (const el of nodes) {
+        el.style.opacity = '';
+        el.style.transform = '';
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selector, ...deps]);
+}
+
+/** Sweeps a horizontal progress fill from 0 to its width. */
+export function useBarSweep(selector: string, deps: ReadonlyArray<unknown> = []): void {
+  useEffect(() => {
+    if (prefersReducedMotion()) return;
+    const nodes = Array.from(document.querySelectorAll<HTMLElement>(selector));
+    if (nodes.length === 0) return;
+    for (const n of nodes) n.style.transformOrigin = 'left center';
+    const anim = animate(nodes, { scaleX: [0, 1], duration: 900, delay: 250, ease: 'outExpo' });
+    return () => {
+      anim.revert();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selector, ...deps]);
+}

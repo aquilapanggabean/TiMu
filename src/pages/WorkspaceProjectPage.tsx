@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useEntrance } from '../lib/motion';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -44,6 +45,7 @@ function formatCountdown(reviewDeadlineAt?: string): string | null {
  * - M2 Double Confirmation Modal with Gross / 90% Talent / 10% Platform breakdown
  */
 export const WorkspaceProjectPage: React.FC = () => {
+  useEntrance('[class*="lg:grid-cols-12"] > *', [], { staggerMs: 120, translateY: 20 });
   const { id = '' } = useParams();
   const {
     locale,

@@ -7,6 +7,8 @@ import { useWorkspace } from '../context/WorkspaceContext';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { cn } from '../lib/utils';
+import { animate } from 'animejs';
+import { animateHoverElevation, prefersReducedMotion } from '../lib/motion';
 
 export interface BlindTalentCardProps {
   card: BlindTalentCardData;
@@ -80,6 +82,14 @@ export const BlindTalentCard: React.FC<BlindTalentCardProps> = ({
 
   return (
     <article
+      onMouseEnter={(e) => {
+        animateHoverElevation(e.currentTarget, true);
+        const lock = e.currentTarget.querySelector<HTMLElement>('[data-lock-icon]');
+        if (lock && !prefersReducedMotion()) {
+          animate(lock, { rotate: [0, -12, 8, 0], duration: 480, ease: 'outQuad' });
+        }
+      }}
+      onMouseLeave={(e) => animateHoverElevation(e.currentTarget, false)}
       className={cn(
         'flex w-full flex-col justify-between gap-4 rounded-[var(--radius-lg)] border border-line-subtle bg-surface p-5 text-ink shadow-card',
         className
@@ -103,6 +113,7 @@ export const BlindTalentCard: React.FC<BlindTalentCardProps> = ({
             ) : (
               <>
                 <Lock
+                  data-lock-icon
                   className="h-5 w-5 shrink-0 text-brand"
                   weight="bold"
                   aria-hidden="true"

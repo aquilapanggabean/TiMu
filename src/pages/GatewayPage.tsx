@@ -1,62 +1,121 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { animate, stagger } from 'animejs';
 import { Link } from 'react-router-dom';
 import {
+  ArrowRight,
   Briefcase,
-  Check,
+  CheckCircle,
   Coins,
   Compass,
+  Gavel,
+  HandCoins,
+  Handshake,
   List,
+  LockKey,
   Moon,
+  Seal,
   ShieldCheck,
   Sun,
-  X,
+  UserCircle,
+  Ghost,
+  EyeSlash,
+  Receipt,
+  Scales,
+  Clock,
+  Check,
+  XCircle,
+  Lightning,
+  Users,
 } from '@phosphor-icons/react';
+import {
+  animateCounterValue,
+  animateHoverElevation,
+  animateStaggerBatch,
+  prefersReducedMotion,
+  useScrollReveal,
+} from '../lib/motion';
 import { useWorkspace } from '../context/WorkspaceContext';
-import { TimuLogo } from '../components/TimuLogo';
-import { EscrowVaultCard } from '../components/EscrowVaultCard';
-import { BlindTalentCard } from '../components/BlindTalentCard';
 import { IS_DEMO_MODE } from '../lib/env';
+import { TimuLogo } from '../components/TimuLogo';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { Input } from '../components/ui/input';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
-import type { BlindTalentCardData } from '../types/timu';
+import { Progress } from '../components/ui/progress';
+import { Separator } from '../components/ui/separator';
+import { Label } from '../components/ui/label';
+import { ToggleGroup, ToggleGroupItem } from '../components/ui/toggle-group';
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from '../components/ui/accordion';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from '../components/ui/sheet';
 
 function formatIdr(amount: number): string {
   return `Rp${Math.round(amount).toLocaleString('id-ID')}`;
 }
 
-const HERO_SAMPLE_BLIND_CARD: BlindTalentCardData = {
-  talent: {
-    userId: 'hero_sample_tm5190',
-    candidateCode: 'TM-5190',
-    category: 'Mahasiswa Tingkat Akhir',
-    educationDetail: 'S1 Desain Komunikasi Visual · Bandung',
-    experienceSummary: 'Merancang kemasan kopi dan katalog menu untuk UMKM F&B lokal.',
-    hasNoFormalExperience: false,
-    careerField: 'Desain Kemasan & Foto Produk F&B',
-    interests: ['Branding Produk', 'Foto Menu'],
-    topSkills: ['Desain Menu', 'Foto Produk', 'Packaging'],
-    workModes: ['remote', 'onsite'],
-    bootcampHistory: 'Kelas Desain Produk UMKM',
-    portfolioUrl: '',
-    linkedinUrl: '',
-    city: 'Bandung',
-    countryCode: 'ID',
-    lat: -6.9175,
-    lng: 107.6191,
-    timezone: 'UTC+7',
-    expPoints: 140,
-    tierLevel: 1,
-    firstQuestCompleted: true,
-    isVerified: true,
-    isPremium: false,
-    completedGigsCount: 2,
-    avatarPalette: '#3730A3',
+const NAV_LINKS = [
+  { href: '#alur-kerja', label: 'Cara Kerja' },
+  { href: '#dua-peran', label: 'UMKM & Talenta' },
+  { href: '#biaya-token', label: 'Transparansi Biaya' },
+] as const;
+
+const PROJECT_TYPES = ['Desain Grafis', 'Foto Produk', 'Konten Media Sosial', 'Penulisan Copy', 'Admin & Data', 'Web Sederhana', 'Terjemahan', 'Video Pendek', 'Katalog Digital', 'Riset Pasar'] as const;
+
+const SIM_PRESETS = ['250000', '500000', '1500000'] as const;
+
+const FLOW_STEPS = [
+  {
+    icon: Briefcase,
+    title: 'Brief & Setor Dana',
+    body: 'UMKM menulis brief dan menyetor dana lewat QRIS atau Virtual Account. Dana langsung terkunci di rekening bersama.',
   },
-  isUnlocked: false,
-  isRookieSpotlight: true,
-};
+  {
+    icon: UserCircle,
+    title: 'Pengerjaan Anonim',
+    body: 'Talenta bekerja dengan kode TM-XXXX. Identitas baru terbuka setelah UMKM membuka kontak dengan Token.',
+  },
+  {
+    icon: Gavel,
+    title: 'Review 3×24 Jam',
+    body: 'UMKM punya 3×24 jam untuk menyetujui atau meminta revisi. Tidak ada respons berarti dana otomatis cair.',
+  },
+  {
+    icon: Seal,
+    title: 'Cair & Sertifikat',
+    body: 'Talenta menerima 90% dana dan sertifikat publik TIMU-YYYY-XXXXXX yang bisa diverifikasi siapa saja.',
+  },
+] as const;
+
+const FAQ_ITEMS = [
+  {
+    q: 'Kapan dana talenta cair?',
+    a: 'Setelah UMKM menekan Setujui & Cairkan, atau otomatis bila UMKM tidak merespons dalam 3×24 jam sejak hasil kerja dikirim.',
+  },
+  {
+    q: 'Apa yang terjadi bila terjadi sengketa?',
+    a: 'Dana dibekukan dan masuk mediasi dua arah dengan batas waktu 3×24 jam. Dana tidak bisa dicairkan sepihak.',
+  },
+  {
+    q: 'Apakah identitas talenta terlihat sebelum Token dipakai?',
+    a: 'Tidak. Sebelum UMKM membuka kontak dengan 1 Token, UMKM hanya melihat kode kandidat TM-XXXX dan keahlian.',
+  },
+  {
+    q: 'Bagaimana jika kandidat tidak merespons?',
+    a: 'Token otomatis kembali 100% bila kandidat tidak merespons dalam 2×24 jam atau proyek tanpa pelamar selama 7 hari kerja.',
+  },
+] as const;
 
 export const GatewayPage: React.FC = () => {
   const { theme, toggleTheme, accountEmail, activeMode } = useWorkspace();
@@ -68,84 +127,159 @@ export const GatewayPage: React.FC = () => {
     : IS_DEMO_MODE
     ? '/login?mode=demo'
     : '/signup';
-  const employerEntryPath = accountEmail
-    ? '/umkm/dashboard'
-    : '/login?role=employer';
-  const employerTalentPath = accountEmail
-    ? '/umkm/talents'
-    : '/login?role=employer';
-  const talentEntryPath = accountEmail
-    ? '/talent/dashboard'
-    : '/login?role=talent';
+  const employerEntryPath = accountEmail ? '/umkm/dashboard' : '/login?role=employer';
+  const employerTalentPath = accountEmail ? '/umkm/talents' : '/login?role=employer';
+  const talentEntryPath = accountEmail ? '/talent/dashboard' : '/login?role=talent';
 
   const [roleTab, setRoleTab] = useState<'umkm' | 'talent'>('umkm');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [simAmount, setSimAmount] = useState<number>(250000);
 
   const safeSimAmount =
     Number.isFinite(simAmount) && simAmount >= 10000 ? simAmount : 250000;
-  const talentNet = useMemo(() => Math.round(safeSimAmount * 0.9), [safeSimAmount]);
-  const platformFee = useMemo(() => safeSimAmount - talentNet, [safeSimAmount, talentNet]);
+
+  const heroRef = useRef<HTMLElement | null>(null);
+  const flowRef = useRef<HTMLElement | null>(null);
+  const roleRef = useRef<HTMLElement | null>(null);
+  const costRef = useRef<HTMLElement | null>(null);
+  const faqRef = useRef<HTMLElement | null>(null);
+  const problemRef = useRef<HTMLElement | null>(null);
+  const solutionRef = useRef<HTMLElement | null>(null);
+  const fitRef = useRef<HTMLElement | null>(null);
+  const marqueeRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMobileMenuOpen(false);
+    const track = marqueeRef.current?.querySelector<HTMLElement>('[data-marquee-track]');
+    if (!track || prefersReducedMotion()) return;
+    const half = track.scrollWidth / 2;
+    const anim = animate(track, { translateX: [0, -half - 6], duration: 38000, ease: 'linear', loop: true });
+    const pause = () => anim.pause();
+    const resume = () => anim.play();
+    const root = marqueeRef.current!;
+    root.addEventListener('mouseenter', pause);
+    root.addEventListener('mouseleave', resume);
+    return () => {
+      root.removeEventListener('mouseenter', pause);
+      root.removeEventListener('mouseleave', resume);
+      anim.revert();
+    };
+  }, []);
+  const roleFirstRun = useRef(true);
+
+  const [displayAmount, setDisplayAmount] = useState<number>(safeSimAmount);
+  const displayAmountRef = useRef<number>(safeSimAmount);
+  const displayNet = useMemo(() => Math.round(displayAmount * 0.9), [displayAmount]);
+  const displayFee = displayAmount - displayNet;
+
+  useEffect(() => {
+    const root = heroRef.current;
+    if (!root || prefersReducedMotion()) return;
+    const items = Array.from(root.querySelectorAll<HTMLElement>('[data-hero-item]'));
+    const anim = animate(items, {
+      opacity: [0, 1],
+      translateY: [22, 0],
+      duration: 760,
+      delay: stagger(95),
+      ease: 'outExpo',
+      onComplete: () => {
+        for (const el of items) {
+          el.style.opacity = '';
+          el.style.transform = '';
+        }
+      },
+    });
+    return () => {
+      anim.revert();
+      for (const el of items) {
+        el.style.opacity = '';
+        el.style.transform = '';
       }
     };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  useScrollReveal(flowRef, '[data-reveal]', { translateY: 24, staggerMs: 100 });
+  useScrollReveal(roleRef, '[data-reveal]', { translateY: 20, staggerMs: 90 });
+  useScrollReveal(costRef, '[data-reveal]', { translateY: 22, staggerMs: 110 });
+  useScrollReveal(problemRef, '[data-reveal]', { translateY: 22, staggerMs: 80 });
+  useScrollReveal(solutionRef, '[data-reveal]', { translateY: 22, staggerMs: 100 });
+  useScrollReveal(fitRef, '[data-reveal]', { translateY: 22, staggerMs: 100 });
+  useScrollReveal(faqRef, '[data-reveal]', { translateY: 20, staggerMs: 90 });
+
+  useEffect(() => {
+    if (roleFirstRun.current) {
+      roleFirstRun.current = false;
+      return;
+    }
+    const root = roleRef.current;
+    if (!root || prefersReducedMotion()) return;
+    const cancel = animateStaggerBatch(
+      root,
+      '[data-testid="landing-umkm-preview"] a, [data-testid="landing-talent-preview"] li',
+      { translateY: 14, staggerMs: 70 }
+    );
+    return cancel;
+  }, [roleTab]);
+
+  useEffect(() => {
+    const root = flowRef.current;
+    if (!root) return;
+    const cards = Array.from(root.querySelectorAll<HTMLElement>('[data-step-card]'));
+    const cleanups = cards.map((card) => {
+      const enter = () => animateHoverElevation(card, true);
+      const leave = () => animateHoverElevation(card, false);
+      card.addEventListener('mouseenter', enter);
+      card.addEventListener('mouseleave', leave);
+      return () => {
+        card.removeEventListener('mouseenter', enter);
+        card.removeEventListener('mouseleave', leave);
+      };
+    });
+    return () => cleanups.forEach((fn) => fn());
+  }, []);
+
+  useEffect(() => {
+    return animateCounterValue(
+      displayAmountRef.current,
+      safeSimAmount,
+      (v) => {
+        displayAmountRef.current = v;
+        setDisplayAmount(v);
+      },
+      650
+    );
+  }, [safeSimAmount]);
+
+  const navLinkClass =
+    'inline-flex min-h-[44px] items-center px-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground';
+
   return (
-    <div id="top" className="min-h-screen w-full bg-canvas text-ink flex flex-col">
-      {/* Full-Width Sticky Warm Stone Navbar (Figma P1 node 10:9 — no narrow pill) */}
-      <header className="sticky top-0 z-50 w-full border-b border-line-subtle bg-canvas safe-top">
-        <div className="mx-auto flex min-h-[68px] max-w-[1200px] items-center justify-between gap-4 px-5 py-3 sm:px-8 lg:px-6">
-          <a
-            href="#top"
-            aria-label="TiMu Titik Temu kembali ke atas"
-            className="shrink-0 focus-visible:rounded-lg"
-          >
+    <div id="top" className="flex min-h-screen w-full flex-col bg-background text-foreground">
+      <header className="sticky top-0 z-50 w-full border-b border-border bg-background safe-top">
+        <div className="mx-auto flex h-[68px] max-w-[1200px] items-center justify-between gap-4 px-5 sm:px-8 lg:px-6">
+          <a href="#top" aria-label="TiMu Titik Temu kembali ke atas" className="shrink-0">
             <TimuLogo showTagline />
           </a>
 
-          <nav
-            aria-label="Navigasi Halaman Utama"
-            className="hidden md:flex items-center gap-7"
-          >
-            <a
-              href="#alur-kerja"
-              className="inline-flex min-h-[44px] items-center px-2 type-label-ui text-muted hover:text-ink transition-colors whitespace-nowrap"
-            >
-              Cara Kerja
-            </a>
-            <a
-              href="#dua-peran"
-              className="inline-flex min-h-[44px] items-center px-2 type-label-ui text-muted hover:text-ink transition-colors whitespace-nowrap"
-            >
-              UMKM &amp; Talenta
-            </a>
-            <a
-              href="#biaya-token"
-              className="inline-flex min-h-[44px] items-center px-2 type-label-ui text-muted hover:text-ink transition-colors whitespace-nowrap"
-            >
-              Transparansi Biaya
-            </a>
+          <nav aria-label="Navigasi Halaman Utama" className="hidden items-center gap-2 md:flex">
+            {NAV_LINKS.map((l) => (
+              <a key={l.href} href={l.href} className={navLinkClass}>
+                {l.label}
+              </a>
+            ))}
           </nav>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2">
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="icon"
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
             >
               {theme === 'dark' ? (
-                <Sun className="h-4 w-4" weight="bold" aria-hidden="true" />
+                <Sun className="h-[18px] w-[18px]" aria-hidden="true" />
               ) : (
-                <Moon className="h-4 w-4" weight="bold" aria-hidden="true" />
+                <Moon className="h-[18px] w-[18px]" aria-hidden="true" />
               )}
             </Button>
 
@@ -155,7 +289,7 @@ export const GatewayPage: React.FC = () => {
               </Button>
             ) : (
               <>
-                <Button asChild variant="outline" className="hidden sm:inline-flex">
+                <Button asChild variant="ghost" className="hidden sm:inline-flex">
                   <Link to="/login">Masuk</Link>
                 </Button>
                 <Button asChild variant="brand">
@@ -167,182 +301,355 @@ export const GatewayPage: React.FC = () => {
               </>
             )}
 
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-expanded={mobileMenuOpen}
-              aria-controls="landing-mobile-menu"
-              aria-label={mobileMenuOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
-              className="md:hidden"
-            >
-              {mobileMenuOpen ? (
-                <X className="h-4 w-4" weight="bold" aria-hidden="true" />
-              ) : (
-                <List className="h-4 w-4" weight="bold" aria-hidden="true" />
-              )}
-            </Button>
+            <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+              <SheetTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="md:hidden"
+                  aria-label="Buka menu navigasi"
+                >
+                  <List className="h-[18px] w-[18px]" aria-hidden="true" />
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="right" className="w-[300px] bg-background">
+                <SheetHeader>
+                  <SheetTitle>Menu</SheetTitle>
+                  <SheetDescription>Navigasi halaman utama TiMu</SheetDescription>
+                </SheetHeader>
+                <nav aria-label="Navigasi Mobile" className="flex flex-col gap-1 px-4">
+                  {NAV_LINKS.map((l) => (
+                    <a
+                      key={l.href}
+                      href={l.href}
+                      onClick={() => setMenuOpen(false)}
+                      className="flex min-h-[44px] items-center rounded-md px-3 text-sm font-medium hover:bg-secondary"
+                    >
+                      {l.label}
+                    </a>
+                  ))}
+                  {!accountEmail && (
+                    <Button asChild variant="outline" className="mt-3 w-full">
+                      <Link to="/login" onClick={() => setMenuOpen(false)}>
+                        Masuk
+                      </Link>
+                    </Button>
+                  )}
+                </nav>
+              </SheetContent>
+            </Sheet>
           </div>
         </div>
-
-        {mobileMenuOpen && (
-          <nav
-            id="landing-mobile-menu"
-            aria-label="Navigasi Mobile"
-            className="md:hidden border-t border-line-subtle bg-canvas px-5 py-3 space-y-1"
-          >
-            <a
-              href="#alur-kerja"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex min-h-[44px] items-center rounded-[var(--radius-sm)] px-3 type-label-ui text-ink hover:bg-subtle"
-            >
-              Cara Kerja
-            </a>
-            <a
-              href="#dua-peran"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex min-h-[44px] items-center rounded-[var(--radius-sm)] px-3 type-label-ui text-ink hover:bg-subtle"
-            >
-              UMKM &amp; Talenta
-            </a>
-            <a
-              href="#biaya-token"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex min-h-[44px] items-center rounded-[var(--radius-sm)] px-3 type-label-ui text-ink hover:bg-subtle"
-            >
-              Transparansi Biaya
-            </a>
-            {!accountEmail && (
-              <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-line-subtle">
-                <Button asChild variant="outline" className="w-full">
-                  <Link to="/login" onClick={() => setMobileMenuOpen(false)}>
-                    Masuk
-                  </Link>
-                </Button>
-                <Button asChild variant="brand" className="w-full">
-                  <Link to={startAuthPath} onClick={() => setMobileMenuOpen(false)}>
-                    Mulai Gratis
-                  </Link>
-                </Button>
-              </div>
-            )}
-          </nav>
-        )}
       </header>
 
       <main className="flex-1">
-        {/* Section 1: Hero 5/7 Editorial & Domain Escrow Showcase (Figma P1 node 10:33) */}
-        <section className="mx-auto max-w-[1200px] px-5 pt-9 pb-14 sm:px-8 md:pt-14 md:pb-20 lg:px-6 lg:pt-[72px] lg:pb-[88px]">
-          <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-14">
-            {/* Left Column (5/12): Eyebrow, Display/Hero H1, 2-Line Subcopy, 2 CTAs, Unboxed Metric Strip */}
-            <div className="lg:col-span-5 space-y-7">
-              <div className="space-y-4">
-                <p className="type-label-ui text-brand">
+        {/* Hero */}
+        <section
+          ref={heroRef}
+          className="relative mx-3 mt-3 overflow-hidden rounded-[28px] bg-gradient-to-br from-brand-soft via-card to-brand-soft px-5 pb-14 pt-12 sm:px-10 lg:mx-auto lg:max-w-[1280px] lg:px-14 lg:pb-20 lg:pt-20"
+        >
+          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-16">
+            <div className="space-y-8 lg:col-span-6">
+              <div className="space-y-5">
+                <Badge data-hero-item variant="outline" className="gap-2 rounded-sm px-3 py-1.5 tracking-wide">
+                  <ShieldCheck className="h-3.5 w-3.5" weight="fill" aria-hidden="true" />
                   #UMKMNaikTalentaBangkit
-                </p>
-
-                <h1 className="type-display text-ink">
-                  Rekening Bersama untuk UMKM &amp; Talenta Muda.
+                </Badge>
+                <h1
+                  data-hero-item
+                  className="font-display text-[40px] font-extrabold leading-[1.08] tracking-[-0.025em] sm:text-[60px] sm:leading-[64px]"
+                >
+                  <span className="text-brand">Rekening Bersama</span> untuk UMKM &amp; Talenta Muda.
                 </h1>
-
-                <p className="type-body-lg text-muted max-w-[50ch]">
-                  Dana proyek dikunci aman pra-tayang sebelum kerja dimulai. Seleksi talenta
-                  berbasis keahlian tanpa bias, dengan garansi review{' '}
-                  <span className="font-mono-num font-semibold text-ink">3×24 jam</span>.
+                <p data-hero-item className="max-w-[52ch] text-[17px] leading-[27px] text-muted-foreground">
+                  Dana proyek dikunci aman sebelum kerja dimulai. Seleksi talenta berbasis keahlian
+                  tanpa bias, dengan garansi review{' '}
+                  <span className="font-mono-num font-semibold text-foreground">3×24 jam</span>.
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <Button asChild variant="brand" className="w-full sm:w-auto">
+              <div data-hero-item className="flex flex-wrap gap-3">
+                <Button asChild variant="brand" size="lg" className="w-full sm:w-auto">
                   <Link to={accountEmail ? workspaceHomePath : '/login'}>
                     {accountEmail ? 'Buka Ruang Kerja' : 'Coba Ruang Kerja'}
+                    <ArrowRight className="h-4 w-4" weight="bold" aria-hidden="true" />
                   </Link>
                 </Button>
-                <Button asChild variant="outline" className="w-full sm:w-auto">
+                <Button asChild variant="outline" size="lg" className="w-full sm:w-auto">
                   <a href="#alur-kerja">Pelajari Alur Escrow</a>
                 </Button>
               </div>
 
-              {/* Unboxed Editorial Metric Strip with Hairline Vertical Dividers (Figma node 10:44) */}
-              <div className="flex flex-wrap items-center gap-6 sm:gap-7 pt-3">
-                <div className="space-y-1">
-                  <p className="type-mono-metric text-ink">100%</p>
-                  <p className="type-body-sm text-caption">Dana Escrow Pra-Tayang</p>
-                </div>
-
-                <div className="hidden sm:block h-11 w-px bg-line-subtle" aria-hidden="true" />
-
-                <div className="space-y-1">
-                  <p className="type-mono-metric text-ink">3×24 Jam</p>
-                  <p className="type-body-sm text-caption">Batas Review Hasil</p>
-                </div>
-
-                <div className="hidden sm:block h-11 w-px bg-line-subtle" aria-hidden="true" />
-
-                <div className="space-y-1">
-                  <p className="type-mono-metric text-emerald-accent">90%</p>
-                  <p className="type-body-sm text-caption">Hak Bersih Talenta</p>
-                </div>
+              <div data-hero-item>
+                <ul className="mb-6 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium">
+                  {['Dana dikunci pra-tayang', 'Profil talenta anonim', 'Auto-cair 3×24 jam'].map((c) => (
+                    <li key={c} className="flex items-center gap-1.5">
+                      <CheckCircle className="h-[18px] w-[18px] text-emerald-accent" weight="fill" aria-hidden="true" />
+                      {c}
+                    </li>
+                  ))}
+                </ul>
+                <Separator className="mb-6" />
+                <dl className="grid grid-cols-3 gap-4">
+                  <div>
+                    <dt className="text-[13px] text-muted-foreground">Dana pra-tayang</dt>
+                    <dd className="mt-1 font-mono-num text-2xl font-bold">100%</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[13px] text-muted-foreground">Batas review</dt>
+                    <dd className="mt-1 font-mono-num text-2xl font-bold">3×24 Jam</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[13px] text-muted-foreground">Hak talenta</dt>
+                    <dd className="mt-1 font-mono-num text-2xl font-bold text-emerald-accent">90%</dd>
+                  </div>
+                </dl>
               </div>
             </div>
 
-            {/* Right Column (7/12): Domain Escrow Vault Card + Blind Talent Card + Zero Ghosting Guarantee */}
-            <div className="lg:col-span-7 space-y-4">
-              <EscrowVaultCard
-                projectCode="#1042"
-                title="Desain Kemasan & Foto Menu Kopi Nusantara"
-                grossFormatted="Rp1.500.000"
-                netTalentFormatted="Rp1.350.000"
-                reviewStatusText="Sisa review: 71 jam 12 mnt"
-                badgeText="Escrow Terkunci"
-                activeStage={3}
-              />
-
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-12 items-stretch">
-                <div className="md:col-span-7 flex">
-                  <BlindTalentCard
-                    card={HERO_SAMPLE_BLIND_CARD}
-                    previewMode
-                    badgeOverride="Rotasi Pemula"
-                    ctaHref={employerTalentPath}
-                    ctaLabel="Buka Kontak"
-                    className="w-full"
-                  />
-                </div>
-
-                <article className="md:col-span-5 flex flex-col justify-between gap-3.5 rounded-[var(--radius-lg)] border border-line-subtle bg-surface p-5">
-                  <div className="space-y-3.5">
-                    <div className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-md)] bg-emerald-soft text-emerald-accent">
-                      <ShieldCheck className="h-5 w-5" weight="duotone" aria-hidden="true" />
-                    </div>
-                    <h2 className="type-h3 text-ink">Zero Ghosting Guarantee</h2>
-                    <p className="type-body-sm text-muted">
-                      Pencairan otomatis jika UMKM tidak merespons{' '}
-                      <span className="font-mono-num font-semibold text-ink">3×24 jam</span>, dan
-                      auto-refund Token <span className="font-mono-num font-semibold text-ink">100%</span>{' '}
-                      jika talenta tidak merespons.
-                    </p>
-                  </div>
-                </article>
+            <div className="relative lg:col-span-6">
+              <div
+                data-hero-item
+                className="absolute left-8 -top-6 z-10 hidden items-center gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold shadow-card xl:flex"
+              >
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-brand-fg">
+                  <LockKey className="h-4 w-4" weight="bold" aria-hidden="true" />
+                </span>
+                Dana Terkunci
               </div>
+              <div
+                data-hero-item
+                className="absolute -bottom-6 right-8 z-10 hidden items-center gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold shadow-card xl:flex"
+              >
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-soft text-emerald-accent">
+                  <Clock className="h-4 w-4" weight="bold" aria-hidden="true" />
+                </span>
+                Review 3×24 Jam
+              </div>
+              <Card data-hero-item className="shadow-focal">
+                <CardHeader className="gap-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Rekening Bersama · Proyek <span className="font-mono-num">#1042</span>
+                    </p>
+                    <Badge variant="emerald">Escrow Terkunci</Badge>
+                  </div>
+                  <CardTitle className="text-xl">Desain Kemasan &amp; Foto Menu Kopi Nusantara</CardTitle>
+                  <CardDescription className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <span className="font-mono-num text-2xl font-bold text-foreground">Rp1.500.000</span>
+                    <span className="font-mono-num text-sm font-semibold text-emerald-accent">
+                      Hak talenta 90%: Rp1.350.000
+                    </span>
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-5">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-[13px]">
+                      <span className="font-medium">Tahap 3 dari 4 · Review</span>
+                      <span className="text-muted-foreground">Sisa 71 jam 12 mnt</span>
+                    </div>
+                    <Progress value={75} className="h-2 bg-subtle [&>*]:bg-emerald-accent" />
+                  </div>
+
+                  <ol className="grid grid-cols-2 gap-2 text-[13px] sm:grid-cols-4">
+                    {['Setor Dana', 'Pengerjaan', 'Review 3×24j', 'Cair 90%'].map((label, i) => (
+                      <li
+                        key={label}
+                        className={
+                          i < 3
+                            ? 'flex items-center gap-1.5 font-medium'
+                            : 'flex items-center gap-1.5 text-muted-foreground'
+                        }
+                      >
+                        <CheckCircle
+                          className={i < 3 ? 'h-4 w-4 text-emerald-accent' : 'h-4 w-4'}
+                          weight={i < 3 ? 'fill' : 'regular'}
+                          aria-hidden="true"
+                        />
+                        {label}
+                      </li>
+                    ))}
+                  </ol>
+
+                  <Separator />
+
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-soft text-brand">
+                        <LockKey className="h-5 w-5" weight="bold" aria-hidden="true" />
+                      </span>
+                      <div>
+                        <p className="text-sm font-semibold">
+                          Kandidat <span className="font-mono-num">TM-5190</span>
+                        </p>
+                        <p className="text-[13px] text-muted-foreground">Desain Kemasan · Bandung</p>
+                      </div>
+                    </div>
+                    <Badge variant="emerald">Rotasi Pemula</Badge>
+                  </div>
+                </CardContent>
+              </Card>
             </div>
           </div>
         </section>
 
-        {/* Section 2: Dua Peran Terpadu (#dua-peran on bg/subtle #F2F0EC — Figma P1 10:115 & P2 10:377) */}
-        <section id="dua-peran" className="bg-subtle py-16 sm:py-20 lg:py-[88px]">
+        {/* Jenis proyek (marquee) */}
+        <section className="py-12">
+          <p className="mb-6 px-5 text-center text-[13px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Jenis proyek yang dikerjakan di TiMu
+          </p>
+          <div
+            ref={marqueeRef}
+            className="relative mx-auto max-w-[1200px] overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_12%,black_88%,transparent)]"
+          >
+            <div data-marquee-track className="flex w-max gap-3 will-change-transform">
+              {[...PROJECT_TYPES, ...PROJECT_TYPES].map((x, i) => (
+                <Badge
+                  key={`${x}-${i}`}
+                  variant="outline"
+                  aria-hidden={i >= PROJECT_TYPES.length}
+                  className="shrink-0 px-5 py-2.5 text-[14px] font-semibold"
+                >
+                  {x}
+                </Badge>
+              ))}
+            </div>
+          </div>
+        </section>
+        {/* Masalah */}
+        <section ref={problemRef} className="mx-auto max-w-[1200px] space-y-10 px-5 py-12 sm:px-8 lg:px-6 lg:py-20">
+          <div data-reveal className="max-w-[760px] space-y-3">
+            <Badge variant="outline" className="rounded-sm uppercase tracking-wider">Terdengar akrab?</Badge>
+            <h2 className="font-display text-3xl font-extrabold tracking-tight sm:text-[44px] sm:leading-[50px]">
+              Kerja sama freelance seharusnya tidak serumit dan seberisiko ini.
+            </h2>
+            <p className="text-[17px] leading-[27px] text-muted-foreground">
+              UMKM takut membayar di muka, talenta muda takut tidak dibayar. Akhirnya proyek sering
+              berhenti sebelum dimulai.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {[
+              { icon: HandCoins, t: 'Takut bayar di muka.', d: 'Dana sudah ditransfer, hasil kerja tidak sesuai, dan tidak ada tempat mengadu.' },
+              { icon: Ghost, t: 'Talenta menghilang.', d: 'Chat tidak dibalas di tengah proyek, tenggat lewat, dan UMKM kehilangan waktu.' },
+              { icon: EyeSlash, t: 'Seleksi bias.', d: 'Pilihan jatuh ke nama atau kampus yang dikenal, bukan ke keahlian yang tepat.' },
+              { icon: Receipt, t: 'Upah tidak pasti.', d: 'Talenta pemula bekerja dulu, baru tahu dibayar atau tidak setelah selesai.' },
+              { icon: Scales, t: 'Sengketa tanpa aturan.', d: 'Revisi tak berujung dan perselisihan diselesaikan sepihak lewat chat pribadi.' },
+              { icon: Lightning, t: 'Proses terlalu manual.', d: 'Brief, invoice, dan bukti pengerjaan tersebar di banyak aplikasi.' },
+            ].map((p) => {
+              const Icon = p.icon;
+              return (
+                <Card key={p.t} data-reveal className="h-full">
+                  <CardHeader className="gap-4">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-brand-soft text-brand">
+                      <Icon className="h-5 w-5" weight="duotone" aria-hidden="true" />
+                    </span>
+                    <CardTitle className="text-lg">{p.t}</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-[15px] leading-[23px] text-muted-foreground">{p.d}</p>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+          <p data-reveal className="text-lg font-semibold text-brand">Tidak harus begitu.</p>
+        </section>
+
+        {/* Solusi */}
+        <section ref={solutionRef} className="mx-auto max-w-[1200px] px-5 pb-16 sm:px-8 lg:px-6 lg:pb-24">
+          <div className="grid grid-cols-1 gap-10 rounded-[28px] bg-[var(--bg-navy)] px-6 py-12 text-white sm:px-10 lg:grid-cols-12 lg:gap-14 lg:px-14 lg:py-16">
+            <div data-reveal className="space-y-5 lg:col-span-6">
+              <p className="text-[13px] font-semibold uppercase tracking-wider text-emerald-accent">Kenalan dengan TiMu</p>
+              <h2 className="font-display text-3xl font-extrabold tracking-tight sm:text-[40px] sm:leading-[46px]">
+                Jalur yang jelas dari brief sampai uang cair.
+              </h2>
+              <p className="text-[17px] leading-[27px] text-white/70">
+                TiMu mempertemukan UMKM dan talenta muda lewat rekening bersama berizin PJP Bank
+                Indonesia: dana aman, identitas anonim sampai cocok, dan aturan main yang sama untuk
+                kedua pihak.
+              </p>
+              <Button asChild variant="emerald" size="lg">
+                <Link to={startAuthPath}>Mulai dengan TiMu</Link>
+              </Button>
+            </div>
+            <div className="space-y-4 lg:col-span-6">
+              {[
+                { icon: ShieldCheck, t: 'Rekening Bersama', d: 'Dana dikunci sebelum kerja dimulai dan hanya cair sesuai kesepakatan.' },
+                { icon: UserCircle, t: 'Profil Anonim TM-XXXX', d: 'Seleksi berdasarkan keahlian. Identitas terbuka setelah kontak dibuka dengan Token.' },
+                { icon: Seal, t: 'Sertifikat Publik', d: 'Setiap proyek selesai menghasilkan sertifikat TIMU-YYYY-XXXXXX yang dapat diverifikasi.' },
+              ].map((s) => {
+                const Icon = s.icon;
+                return (
+                  <div key={s.t} data-reveal className="flex gap-4 rounded-2xl bg-white/[0.06] p-5">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/10 text-emerald-accent">
+                      <Icon className="h-5 w-5" weight="duotone" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <h3 className="text-base font-semibold">{s.t}</h3>
+                      <p className="mt-1 text-[15px] leading-[23px] text-white/65">{s.d}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* Alur Kerja */}        <section ref={flowRef} id="alur-kerja" className="border-y border-border bg-subtle py-16 lg:py-24">
+          <div className="mx-auto max-w-[1200px] space-y-10 px-5 sm:px-8 lg:px-6">
+            <div data-reveal className="max-w-[720px] space-y-3">
+              <Badge variant="brand">Alur Kerja</Badge>
+              <h2 className="font-display text-3xl font-extrabold tracking-tight sm:text-4xl">
+                Empat tahap aman dari brief hingga sertifikat publik.
+              </h2>
+              <p className="text-[17px] leading-[27px] text-muted-foreground">
+                UMKM hanya membayar hasil sesuai kesepakatan, talenta punya kepastian upah sebelum
+                mulai bekerja.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {FLOW_STEPS.map((step, i) => {
+                const Icon = step.icon;
+                return (
+                  <Card key={step.title} data-reveal data-step-card className="h-full">
+                    <CardHeader className="gap-4">
+                      <div className="flex items-center justify-between">
+                        <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-brand-soft text-brand">
+                          <Icon className="h-5 w-5" weight="duotone" aria-hidden="true" />
+                        </span>
+                        <span className="font-mono-num text-sm font-semibold text-muted-foreground">
+                          {String(i + 1).padStart(2, '0')}
+                        </span>
+                      </div>
+                      <CardTitle className="text-lg">{step.title}</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <p className="text-[15px] leading-[23px] text-muted-foreground">{step.body}</p>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* Dua Peran */}
+        <section ref={roleRef} id="dua-peran" className="py-16 lg:py-24">
           <div className="mx-auto max-w-[1200px] px-5 sm:px-8 lg:px-6">
             <Tabs
               value={roleTab}
               onValueChange={(v) => setRoleTab(v as 'umkm' | 'talent')}
-              className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-14"
+              className="grid grid-cols-1 items-start gap-10 lg:grid-cols-12 lg:gap-14"
             >
-              {/* Left 5 Columns: Switch + Role Copy + 2 Escrow BI Guarantees */}
-              <div className="lg:col-span-5 space-y-5">
-                <div className="space-y-2.5">
-                  <p className="type-label-ui text-brand">Dua Peran Terpadu</p>
-                  <h2 className="type-h1 text-ink">Satu Platform, Dua Cara Kerja.</h2>
+              <div data-reveal className="space-y-6 lg:col-span-5">
+                <div className="space-y-3">
+                  <Badge variant="brand">Dua Peran Terpadu</Badge>
+                  <h2 className="font-display text-3xl font-extrabold tracking-tight sm:text-4xl">
+                    Satu platform, dua cara kerja.
+                  </h2>
                 </div>
 
                 <TabsList aria-label="Pilih pratinjau peran UMKM atau Talenta">
@@ -354,530 +661,349 @@ export const GatewayPage: React.FC = () => {
                   </TabsTrigger>
                 </TabsList>
 
-                {roleTab === 'umkm' ? (
-                  <p className="type-body text-muted">
-                    Mode Sederhana memperbesar tipografi +20% dan merangkum navigasi menjadi empat
-                    aksi langsung untuk pemilik usaha senior, serta mendukung peralihan peran
-                    Dual-Role.
-                  </p>
-                ) : (
-                  <p className="type-body text-muted">
-                    Talenta memulai dari First Quest 5 Langkah (
-                    <span className="font-mono-num font-semibold text-ink">+100 EXP</span>) untuk
-                    membuka Profil Anonim (<span className="font-mono-num font-semibold text-ink">TM-XXXX</span>)
-                    berbasis keahlian serta kuota tampil adil{' '}
-                    <span className="font-mono-num font-semibold text-ink">30%</span> Rookie
-                    Rotation.
-                  </p>
-                )}
+                <p className="text-[15px] leading-[23px] text-muted-foreground">
+                  {roleTab === 'umkm'
+                    ? 'Mode Sederhana memperbesar tipografi +20% dan merangkum navigasi menjadi empat aksi langsung untuk pemilik usaha, serta mendukung peralihan peran Dual-Role.'
+                    : 'Talenta memulai dari First Quest 5 Langkah (+100 EXP) untuk membuka Profil Anonim (TM-XXXX) berbasis keahlian, dengan kuota tampil adil 30% Rookie Rotation.'}
+                </p>
 
-                <ul className="space-y-2.5 pt-2">
-                  <li className="flex items-center gap-2.5 type-label-ui text-ink">
-                    <Check
-                      className="h-5 w-5 shrink-0 text-emerald-accent"
-                      weight="bold"
-                      aria-hidden="true"
-                    />
-                    <span>Rekening Bersama PJP Berizin Bank Indonesia</span>
+                <ul className="space-y-3 text-sm font-medium">
+                  <li className="flex items-center gap-2.5">
+                    <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-accent" weight="fill" aria-hidden="true" />
+                    Rekening Bersama PJP Berizin Bank Indonesia
                   </li>
-                  <li className="flex items-center gap-2.5 type-label-ui text-ink">
-                    <Check
-                      className="h-5 w-5 shrink-0 text-emerald-accent"
-                      weight="bold"
-                      aria-hidden="true"
-                    />
-                    <span>
-                      Sengketa Dua Arah: Dana Beku &amp; Mediasi{' '}
-                      <span className="font-mono-num">3×24 Jam</span>
-                    </span>
+                  <li className="flex items-center gap-2.5">
+                    <Handshake className="h-5 w-5 shrink-0 text-emerald-accent" weight="fill" aria-hidden="true" />
+                    Sengketa dua arah: dana beku &amp; mediasi 3×24 jam
                   </li>
                 </ul>
               </div>
 
-              {/* Right 7 Columns: Mode Sederhana Preview (P1) / First Quest Preview (P2) */}
-              <div className="lg:col-span-7">
+              <div data-reveal className="lg:col-span-7">
                 <TabsContent value="umkm">
-                  <div
-                    data-testid="landing-umkm-preview"
-                    className="overflow-hidden rounded-[var(--radius-xl)] border border-line-subtle bg-surface shadow-card"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-6 py-4">
-                      <span className="type-label-ui text-ink">
-                        Pratinjau Dasbor UMKM · Mode Sederhana
-                      </span>
+                  <Card data-testid="landing-umkm-preview" className="overflow-hidden py-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-subtle px-6 py-4">
+                      <span className="text-sm font-semibold">Pratinjau Dasbor UMKM · Mode Sederhana</span>
                       <Badge variant="brand">Mode Sederhana: AKTIF</Badge>
                     </div>
-
-                    <div className="divide-y divide-line-subtle">
-                      <Link
-                        to={employerTalentPath}
-                        className="flex min-h-[76px] items-center justify-between gap-4 px-6 py-4 hover:bg-canvas transition-colors"
-                      >
-                        <div className="flex items-center gap-3.5 min-w-0">
-                          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-brand-soft text-brand">
-                            <Compass className="h-5 w-5" weight="duotone" aria-hidden="true" />
-                          </span>
-                          <div className="min-w-0">
-                            <p className="type-h3 text-ink">Cari Pekerja</p>
-                            <p className="type-body-sm text-caption">
-                              Tinjau keahlian kandidat anonim sebelum membuka kontak (
-                              <span className="font-mono-num font-semibold text-ink">1 Token</span>)
-                            </p>
-                          </div>
-                        </div>
-                        <span className="type-label-ui text-brand shrink-0">Buka</span>
-                      </Link>
-
-                      <Link
-                        to={employerEntryPath}
-                        className="flex min-h-[76px] items-center justify-between gap-4 px-6 py-4 hover:bg-canvas transition-colors"
-                      >
-                        <div className="flex items-center gap-3.5 min-w-0">
-                          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-emerald-soft text-emerald-accent">
-                            <Check className="h-5 w-5" weight="bold" aria-hidden="true" />
-                          </span>
-                          <div className="min-w-0">
-                            <p className="type-h3 text-ink">Buat Pekerjaan Baru</p>
-                            <p className="type-body-sm text-caption">
-                              Panduan 3 langkah dengan template brief 1-klik &amp; setoran QRIS/VA
-                            </p>
-                          </div>
-                        </div>
-                        <span className="type-label-ui text-brand shrink-0">Mulai</span>
-                      </Link>
-
-                      <Link
-                        to={employerEntryPath}
-                        className="flex min-h-[76px] items-center justify-between gap-4 px-6 py-4 hover:bg-canvas transition-colors"
-                      >
-                        <div className="flex items-center gap-3.5 min-w-0">
-                          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-brand-soft text-brand">
-                            <Briefcase className="h-5 w-5" weight="duotone" aria-hidden="true" />
-                          </span>
-                          <div className="min-w-0">
-                            <p className="type-h3 text-ink">Pekerjaan Berjalan</p>
-                            <p className="type-body-sm text-caption">
-                              Periksa hasil kerja talenta dalam jendela waktu{' '}
-                              <span className="font-mono-num font-semibold text-ink">3×24 jam</span>
-                            </p>
-                          </div>
-                        </div>
-                        <span className="type-label-ui text-brand shrink-0">Pantau</span>
-                      </Link>
-
-                      <Link
-                        to={employerEntryPath}
-                        className="flex min-h-[76px] items-center justify-between gap-4 px-6 py-4 hover:bg-canvas transition-colors"
-                      >
-                        <div className="flex items-center gap-3.5 min-w-0">
-                          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-gold-soft text-gold">
-                            <Coins className="h-5 w-5" weight="duotone" aria-hidden="true" />
-                          </span>
-                          <div className="min-w-0">
-                            <p className="type-h3 text-ink">Isi Token Usaha</p>
-                            <p className="type-body-sm text-caption">
-                              Top up instan via Midtrans QRIS atau Virtual Account (Sisa{' '}
-                              <span className="font-mono-num font-semibold text-ink">3 Token</span>)
-                            </p>
-                          </div>
-                        </div>
-                        <span className="type-label-ui text-brand shrink-0">Top Up</span>
-                      </Link>
+                    <div className="divide-y divide-border">
+                      {[
+                        {
+                          to: employerTalentPath,
+                          icon: Compass,
+                          title: 'Cari Pekerja',
+                          desc: 'Tinjau keahlian kandidat anonim sebelum membuka kontak (1 Token)',
+                          cta: 'Buka',
+                        },
+                        {
+                          to: employerEntryPath,
+                          icon: HandCoins,
+                          title: 'Buat Pekerjaan Baru',
+                          desc: 'Panduan 3 langkah dengan template brief 1-klik & setoran QRIS/VA',
+                          cta: 'Mulai',
+                        },
+                        {
+                          to: employerEntryPath,
+                          icon: Briefcase,
+                          title: 'Pekerjaan Berjalan',
+                          desc: 'Periksa hasil kerja talenta dalam jendela waktu 3×24 jam',
+                          cta: 'Pantau',
+                        },
+                        {
+                          to: employerEntryPath,
+                          icon: Coins,
+                          title: 'Isi Token Usaha',
+                          desc: 'Mulai Rp10.000 per Token, paket 15 Token hemat 7%',
+                          cta: 'Isi',
+                        },
+                      ].map((row) => {
+                        const Icon = row.icon;
+                        return (
+                          <Link
+                            key={row.title}
+                            to={row.to}
+                            className="flex min-h-[76px] items-center justify-between gap-4 px-6 py-4 transition-colors hover:bg-subtle"
+                          >
+                            <div className="flex min-w-0 items-center gap-3.5">
+                              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+                                <Icon className="h-5 w-5" weight="duotone" aria-hidden="true" />
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-base font-semibold">{row.title}</p>
+                                <p className="text-[13px] text-muted-foreground">{row.desc}</p>
+                              </div>
+                            </div>
+                            <span className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-brand">
+                              {row.cta}
+                              <ArrowRight className="h-4 w-4" weight="bold" aria-hidden="true" />
+                            </span>
+                          </Link>
+                        );
+                      })}
                     </div>
-                  </div>
+                  </Card>
                 </TabsContent>
 
                 <TabsContent value="talent">
-                  <div
-                    data-testid="landing-talent-preview"
-                    className="overflow-hidden rounded-[var(--radius-xl)] border border-line-subtle bg-surface shadow-card"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-6 py-4">
-                      <span className="type-label-ui text-ink">
-                        Pratinjau Ruang Kerja Talenta · First Quest &amp; Escrow
-                      </span>
-                      <Badge variant="emerald" className="font-mono-num">
-                        +100 EXP
+                  <Card data-testid="landing-talent-preview" className="overflow-hidden py-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-subtle px-6 py-4">
+                      <span className="text-sm font-semibold">First Quest · 5 Langkah</span>
+                      <Badge variant="emerald">
+                        <span className="font-mono-num">+100 EXP</span>
                       </Badge>
                     </div>
-
-                    <div className="divide-y divide-line-subtle">
-                      <div className="px-6 py-5 space-y-3.5">
-                        <div className="flex items-center justify-between gap-3">
-                          <h3 className="type-h3 text-ink">First Quest 5 Langkah</h3>
-                          <span className="type-mono-num text-emerald-ink">4 / 5 Selesai</span>
+                    <div className="space-y-5 p-6">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between text-[13px]">
+                          <span className="font-medium">Progres profil</span>
+                          <span className="font-mono-num font-semibold">4/5</span>
                         </div>
-                        <div className="h-2.5 w-full overflow-hidden rounded-[var(--radius-sm)] bg-subtle">
-                          <div className="h-full w-4/5 rounded-[var(--radius-sm)] bg-emerald-accent" />
-                        </div>
+                        <Progress value={80} className="h-2 bg-subtle [&>*]:bg-emerald-accent" />
                       </div>
-
-                      <div className="px-6 py-5 space-y-4">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <h3 className="type-h3 text-ink">
-                              Desain Kemasan &amp; Feed IG Produk Kopi
-                            </h3>
-                            <p className="mt-0.5 type-body-sm text-caption">
-                              Kedai Kopi Senja · Remote / Bandung
-                            </p>
-                          </div>
-                          <Badge variant="brand">Dana Terkunci</Badge>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-8 rounded-[var(--radius-md)] bg-canvas px-4 py-3.5">
-                          <div>
-                            <span className="type-body-sm text-caption">Nilai Kontrak</span>
-                            <p className="type-mono-num mt-0.5 text-ink">Rp300.000</p>
-                          </div>
-                          <div>
-                            <span className="type-body-sm text-caption">
-                              Hak Bersih Talenta (90%)
-                            </span>
-                            <p className="type-mono-num mt-0.5 text-emerald-ink">Rp270.000</p>
-                          </div>
-                        </div>
-
-                        <Button asChild variant="brand" className="w-full">
-                          <Link to={talentEntryPath}>Masuk Sebagai Talenta</Link>
-                        </Button>
-                      </div>
+                      <ul className="space-y-3">
+                        {[
+                          'Lengkapi profil & bidang keahlian',
+                          'Unggah portofolio atau ceritakan proyek kuliah',
+                          'Pilih mode kerja remote / onsite',
+                          'Selesaikan kuis keahlian dasar',
+                          'Aktifkan Profil Anonim TM-XXXX',
+                        ].map((s, i) => (
+                          <li key={s} className="flex items-center gap-3 text-sm">
+                            <CheckCircle
+                              className={i < 4 ? 'h-5 w-5 text-emerald-accent' : 'h-5 w-5 text-muted-foreground'}
+                              weight={i < 4 ? 'fill' : 'regular'}
+                              aria-hidden="true"
+                            />
+                            <span className={i < 4 ? '' : 'text-muted-foreground'}>{s}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <Button asChild variant="brand" className="w-full sm:w-auto">
+                        <Link to={talentEntryPath}>Mulai First Quest</Link>
+                      </Button>
                     </div>
-                  </div>
+                  </Card>
                 </TabsContent>
               </div>
             </Tabs>
           </div>
         </section>
 
-        {/* Section 3: Alur Kerja Rekening Bersama (#alur-kerja on bg/canvas #FAF9F6 — Figma 10:185) */}
-        <section id="alur-kerja" className="bg-canvas py-16 sm:py-20 lg:py-[88px]">
-          <div className="mx-auto max-w-[1200px] px-5 sm:px-8 lg:px-6 space-y-10">
-            {/* Left-Top Aligned Editorial Section Header */}
-            <div className="space-y-2.5 max-w-[760px]">
-              <p className="type-label-ui text-brand">Alur Kerja Rekening Bersama</p>
-              <h2 className="type-h1 text-ink">
-                Empat tahap aman dari brief hingga sertifikat publik.
-              </h2>
-              <p className="type-body-lg text-muted max-w-[680px]">
-                Struktur seimbang memastikan UMKM hanya membayar hasil kerja sesuai kesepakatan,
-                sementara talenta memiliki kepastian upah sebelum mulai bekerja.
-              </p>
-            </div>
-
-            {/* 4 Uniform Equal-Height Cards (01-04, no #BEF264 lime card, no staggered drop) */}
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4 items-stretch">
-              {/* Tahap 01 */}
-              <article className="flex h-full flex-col justify-between gap-4 rounded-[var(--radius-lg)] border border-line-subtle bg-surface p-5">
-                <div className="space-y-4">
-                  <div className="flex h-[84px] flex-col justify-center gap-1.5 rounded-[var(--radius-md)] bg-brand-soft px-4 py-3.5">
-                    <p className="type-label-micro uppercase text-caption">TAHAP 01</p>
-                    <p className="type-mono-num text-ink">Rp1.500.000 Terkunci</p>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="type-mono-num text-brand">01</span>
-                    <span className="type-label-micro text-caption">
-                      <span className="font-mono-num">100%</span> Pra-Tayang
-                    </span>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <h3 className="type-h3 text-ink">Setor Dana Pra-Tayang</h3>
-                    <p className="type-body-sm text-muted">
-                      Dana proyek dikunci lewat QRIS atau Virtual Account sebelum brief tayang ke
-                      talenta.
-                    </p>
-                  </div>
-                </div>
-              </article>
-
-              {/* Tahap 02 */}
-              <article className="flex h-full flex-col justify-between gap-4 rounded-[var(--radius-lg)] border border-line-subtle bg-surface p-5">
-                <div className="space-y-4">
-                  <div className="flex h-[84px] flex-col justify-center gap-1.5 rounded-[var(--radius-md)] bg-gold-soft px-4 py-3.5">
-                    <p className="type-label-micro uppercase text-caption">TAHAP 02</p>
-                    <p className="type-mono-num text-ink">Auto-Refund 48 Jam</p>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="type-mono-num text-brand">02</span>
-                    <span className="font-mono-num text-[11px] font-semibold text-caption">
-                      1T · 5T · 10T
-                    </span>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <h3 className="type-h3 text-ink">Sistem Token Anti-Spam</h3>
-                    <p className="type-body-sm text-muted">
-                      <span className="font-mono-num font-semibold text-ink">1 Token</span> buka
-                      kontak atau <span className="font-mono-num font-semibold text-ink">5/10 Token</span>{' '}
-                      terbit proyek. Auto-refund <span className="font-mono-num font-semibold text-ink">100%</span>{' '}
-                      jika tanpa respons.
-                    </p>
-                  </div>
-                </div>
-              </article>
-
-              {/* Tahap 03 */}
-              <article className="flex h-full flex-col justify-between gap-4 rounded-[var(--radius-lg)] border border-emerald-accent ring-1 ring-inset ring-emerald-accent/35 bg-surface p-5 shadow-card">
-                <div className="space-y-4">
-                  <div className="flex h-[84px] flex-col justify-center gap-1.5 rounded-[var(--radius-md)] bg-emerald-soft px-4 py-3.5">
-                    <p className="type-label-micro uppercase text-caption">TAHAP 03</p>
-                    <p className="type-mono-num text-emerald-ink">Review 72 Jam Aktif</p>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="type-mono-num text-brand">03</span>
-                    <span className="type-label-micro text-caption">
-                      Maks. <span className="font-mono-num">2×</span> Revisi
-                    </span>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <h3 className="type-h3 text-ink">
-                      Verifikasi <span className="font-mono-num">3×24 Jam</span>
-                    </h3>
-                    <p className="type-body-sm text-muted">
-                      UMKM memeriksa deliverable hingga{' '}
-                      <span className="font-mono-num font-semibold text-ink">2×</span> revisi
-                      sebelum pencairan otomatis dijalankan.
-                    </p>
-                  </div>
-                </div>
-              </article>
-
-              {/* Tahap 04 */}
-              <article className="flex h-full flex-col justify-between gap-4 rounded-[var(--radius-lg)] border border-line-subtle bg-surface p-5">
-                <div className="space-y-4">
-                  <div className="flex h-[84px] flex-col justify-center gap-1.5 rounded-[var(--radius-md)] bg-subtle px-4 py-3.5">
-                    <p className="type-label-micro uppercase text-caption">TAHAP 04</p>
-                    <p className="type-mono-num text-ink">90% Cair · QR Valid</p>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="type-mono-num text-brand">04</span>
-                    <span className="font-mono-num text-[11px] font-semibold text-caption">
-                      TIMU-2026-X892J1
-                    </span>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <h3 className="type-h3 text-ink">Cair 90% &amp; Sertifikat QR</h3>
-                    <p className="type-body-sm text-muted">
-                      Hak bersih <span className="font-mono-num font-semibold text-ink">90%</span>{' '}
-                      masuk dompet talenta beserta sertifikat penyelesaian yang terverifikasi publik.
-                    </p>
-                  </div>
-                </div>
-              </article>
-            </div>
-          </div>
-        </section>
-
-        {/* Section 4: Biaya & Token (#biaya-token on bg/subtle #F2F0EC — Figma 10:227) */}
-        <section id="biaya-token" className="bg-subtle py-16 sm:py-20 lg:py-[88px]">
-          <div className="mx-auto max-w-[1200px] px-5 sm:px-8 lg:px-6 space-y-9">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <div className="space-y-2">
-                <p className="type-label-ui text-brand">Transparansi Tarif</p>
-                <h2 className="type-h1 text-ink">Transparansi Biaya &amp; Ekonomi Token.</h2>
+        {/* Biaya & Token */}
+        <section ref={costRef} id="biaya-token" className="border-y border-border bg-subtle py-16 lg:py-24">
+          <div className="mx-auto max-w-[1200px] space-y-10 px-5 sm:px-8 lg:px-6">
+            <div data-reveal className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+              <div className="space-y-3">
+                <Badge variant="brand">Transparansi Tarif</Badge>
+                <h2 className="font-display text-3xl font-extrabold tracking-tight sm:text-4xl">
+                  Biaya &amp; ekonomi Token yang jelas.
+                </h2>
               </div>
               <Badge variant="gold" className="self-start sm:self-auto">
                 Bonus 3 Token Gratis UMKM Baru
               </Badge>
             </div>
 
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 items-stretch">
-              {/* Left Card: 90% / 10% Escrow Calculator (#059669 + #3730A3 proportion bar) */}
-              <div className="flex flex-col justify-between gap-5 rounded-[var(--radius-xl)] border border-line-subtle bg-surface p-6 sm:p-7">
-                <div className="space-y-5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="type-h3 text-ink">Skema Rekening Bersama 90% / 10%</h3>
-                    <span className="type-mono-num text-brand">{formatIdr(safeSimAmount)}</span>
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <Card data-reveal>
+                <CardHeader>
+                  <CardTitle className="text-lg">Skema Rekening Bersama 90% / 10%</CardTitle>
+                  <CardDescription>Simulasikan nilai kontrak proyek.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                  <div className="space-y-3">
+                    <Label htmlFor="landing-escrow-sim">Nilai kontrak (Rp)</Label>
+                    <ToggleGroup
+                      type="single"
+                      variant="outline"
+                      value={String(safeSimAmount)}
+                      onValueChange={(v) => v && setSimAmount(Number(v))}
+                      className="flex-wrap justify-start"
+                    >
+                      {SIM_PRESETS.map((p) => (
+                        <ToggleGroupItem
+                          key={p}
+                          value={p}
+                          className="min-h-[44px] font-mono-num px-4 data-[state=on]:bg-brand data-[state=on]:text-brand-fg"
+                        >
+                          {formatIdr(Number(p))}
+                        </ToggleGroupItem>
+                      ))}
+                    </ToggleGroup>
+                    <Input
+                      id="landing-escrow-sim"
+                      type="number"
+                      min={10000}
+                      step={10000}
+                      value={simAmount}
+                      onChange={(e) => setSimAmount(Number(e.target.value) || 0)}
+                      className="font-mono-num font-bold"
+                    />
                   </div>
 
                   <div className="space-y-2">
-                    <label
-                      htmlFor="landing-escrow-sim"
-                      className="block type-body-sm font-medium text-muted"
-                    >
-                      Simulasikan nilai kontrak proyek (Rp):
-                    </label>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {[250000, 500000, 1500000].map((preset) => (
-                        <Button
-                          key={preset}
-                          type="button"
-                          size="sm"
-                          variant={safeSimAmount === preset ? 'brand' : 'outline'}
-                          onClick={() => setSimAmount(preset)}
-                          className="font-mono-num"
-                        >
-                          {formatIdr(preset)}
-                        </Button>
-                      ))}
-                      <Input
-                        id="landing-escrow-sim"
-                        type="number"
-                        min={10000}
-                        step={10000}
-                        value={simAmount}
-                        onChange={(e) => setSimAmount(Number(e.target.value) || 0)}
-                        className="w-40 min-h-[44px] py-2 font-mono-num font-bold"
-                      />
+                    <Progress value={90} className="h-3 bg-brand/30 [&>*]:bg-emerald-accent" />
+                    <div className="flex justify-between text-[13px] text-muted-foreground">
+                      <span>90% Hak Talenta</span>
+                      <span>10% Biaya Platform</span>
                     </div>
                   </div>
 
-                  {/* Emerald (#059669) 90% + Indigo (#3730A3) 10% Proportion Bar */}
-                  <div className="flex h-10 w-full overflow-hidden rounded-[var(--radius-md)]">
-                    <div
-                      style={{ width: '88%' }}
-                      className="flex items-center justify-center bg-[#059669] px-3 type-mono-num text-white"
-                    >
-                      90% Hak Talenta
+                  <dl className="space-y-3 text-sm">
+                    <div className="flex items-center justify-between">
+                      <dt className="text-muted-foreground">Nilai kontrak</dt>
+                      <dd className="font-mono-num font-semibold">{formatIdr(displayAmount)}</dd>
                     </div>
-                    <div
-                      style={{ width: '12%' }}
-                      className="flex items-center justify-center bg-[#3730A3] px-2 type-mono-num text-white"
-                    >
-                      10%
+                    <Separator />
+                    <div className="flex items-center justify-between">
+                      <dt className="text-muted-foreground">Diterima talenta (90%)</dt>
+                      <dd className="font-mono-num font-bold text-emerald-accent">{formatIdr(displayNet)}</dd>
                     </div>
+                    <div className="flex items-center justify-between">
+                      <dt className="text-muted-foreground">Biaya platform (10%)</dt>
+                      <dd className="font-mono-num font-semibold">{formatIdr(displayFee)}</dd>
+                    </div>
+                  </dl>
+                </CardContent>
+              </Card>
+
+              <Card data-reveal>
+                <CardHeader>
+                  <CardTitle className="text-lg">Tarif Token UMKM</CardTitle>
+                  <CardDescription>Token dipakai untuk membuka kontak kandidat anonim.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-5">
+                  <div className="flex items-center justify-between rounded-lg bg-subtle p-4">
+                    <span className="text-sm font-medium">Buka kontak 1 kandidat</span>
+                    <Badge variant="brand" className="font-mono-num">
+                      1 Token
+                    </Badge>
                   </div>
 
-                  {/* Clean Hairline Ledger Rows (no box-in-box) */}
-                  <div className="divide-y divide-line-subtle border-y border-line-subtle">
-                    <div className="flex items-center justify-between gap-3 py-3">
-                      <span className="type-body text-muted">Hak Bersih Talenta (90%)</span>
-                      <span className="type-mono-num text-emerald-ink">
-                        {formatIdr(talentNet)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3 py-3">
-                      <span className="type-body text-muted">
-                        Biaya Platform &amp; Mediasi (10%)
-                      </span>
-                      <span className="type-mono-num text-ink">
-                        {formatIdr(platformFee)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <p className="rounded-[var(--radius-md)] bg-subtle px-4 py-3 type-body-sm text-muted">
-                  Garansi pengembalian dana <span className="font-mono-num font-semibold text-ink">100%</span>{' '}
-                  (maks. <span className="font-mono-num font-semibold text-ink">1×24 jam</span> kerja) bila
-                  proyek dibatalkan sebelum talenta memulai kontrak.
-                </p>
-              </div>
-
-              {/* Right Card: Token Tariff (1T, 5T, 10T) & Packages (incl. 15 Token -7%) */}
-              <div className="flex flex-col justify-between gap-5 rounded-[var(--radius-xl)] border border-line-subtle bg-surface p-6 sm:p-7">
-                <div className="space-y-5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="type-h3 text-ink">Sistem Token Anti-Spam</h3>
-                    <span className="type-body-sm text-caption">QRIS &amp; Virtual Account</span>
-                  </div>
-
-                  <div className="divide-y divide-line-subtle border-b border-line-subtle">
-                    <div className="flex items-center justify-between gap-3 py-2.5">
-                      <span className="type-body text-ink">Buka Kontak Kandidat</span>
-                      <Badge variant="gold" className="font-mono-num">
-                        1 Token
-                      </Badge>
-                    </div>
-                    <div className="flex items-center justify-between gap-3 py-2.5">
-                      <span className="type-body text-ink">Terbitkan Proyek Individu</span>
-                      <Badge variant="brand" className="font-mono-num">
-                        5 Token
-                      </Badge>
-                    </div>
-                    <div className="flex items-center justify-between gap-3 py-2.5">
-                      <span className="type-body text-ink">Terbitkan Proyek Tim</span>
-                      <Badge variant="brand" className="font-mono-num">
-                        10 Token
-                      </Badge>
-                    </div>
-                  </div>
-
-                  {/* Surface-contrasted Token Bundles (1T, 5T, 15 Token -7%) */}
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                    <Link
-                      to={employerEntryPath}
-                      className="flex min-h-[72px] flex-col justify-between rounded-[var(--radius-md)] bg-canvas p-3.5 hover:bg-subtle transition-colors"
-                    >
-                      <span className="type-body-sm text-caption">
-                        Satuan · <span className="font-mono-num font-semibold text-ink">1T</span>
-                      </span>
-                      <span className="type-mono-num mt-1 text-ink">Rp10.000</span>
-                    </Link>
-
-                    <Link
-                      to={employerEntryPath}
-                      className="flex min-h-[72px] flex-col justify-between rounded-[var(--radius-md)] bg-canvas p-3.5 hover:bg-subtle transition-colors"
-                    >
-                      <span className="type-body-sm text-caption">
-                        Standar · <span className="font-mono-num font-semibold text-ink">5T</span>
-                      </span>
-                      <span className="type-mono-num mt-1 text-ink">Rp50.000</span>
-                    </Link>
-
-                    <Link
-                      to={employerEntryPath}
-                      className="flex min-h-[72px] flex-col justify-between rounded-[var(--radius-md)] bg-brand-soft p-3.5 hover:opacity-92 transition-opacity"
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="type-label-ui text-brand">
-                          <span className="font-mono-num">15 Token</span>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    {[
+                      { label: '1T', price: 'Rp10.000', note: 'Satuan' },
+                      { label: '5T', price: 'Rp50.000', note: 'Standar' },
+                      { label: '15T', price: 'Rp140.000', note: 'Hemat 7%', featured: true },
+                    ].map((b) => (
+                      <Link
+                        key={b.label}
+                        to={employerEntryPath}
+                        className={
+                          b.featured
+                            ? 'flex min-h-[84px] flex-col justify-between rounded-lg border border-brand bg-brand-soft p-3.5 transition-opacity hover:opacity-90'
+                            : 'flex min-h-[84px] flex-col justify-between rounded-lg border border-border p-3.5 transition-colors hover:bg-subtle'
+                        }
+                      >
+                        <span className="text-[13px] text-muted-foreground">
+                          {b.note} · <span className="font-mono-num font-semibold text-foreground">{b.label}</span>
                         </span>
-                        <span className="font-mono-num text-[11px] font-bold text-brand">-7%</span>
-                      </div>
-                      <span className="type-mono-num mt-1 text-ink">Rp140.000</span>
-                    </Link>
+                        <span className="font-mono-num text-base font-bold">{b.price}</span>
+                      </Link>
+                    ))}
                   </div>
-                </div>
 
-                <p className="rounded-[var(--radius-md)] bg-gold-soft px-4 py-3 type-body-sm text-gold-ink">
-                  Auto-Refund Token <span className="font-mono-num font-semibold">100%</span> kembali
-                  otomatis bila kandidat tidak merespons dalam{' '}
-                  <span className="font-mono-num font-semibold">2×24 jam</span> atau proyek tanpa
-                  pelamar <span className="font-mono-num font-semibold">7</span> hari kerja.
-                </p>
-              </div>
+                  <p className="rounded-lg bg-gold-soft px-4 py-3 text-[13px] leading-[19px] text-gold-ink">
+                    Auto-refund Token <span className="font-mono-num font-semibold">100%</span> bila
+                    kandidat tidak merespons dalam{' '}
+                    <span className="font-mono-num font-semibold">2×24 jam</span> atau proyek tanpa
+                    pelamar <span className="font-mono-num font-semibold">7</span> hari kerja.
+                  </p>
+                </CardContent>
+              </Card>
+            </div>
+          </div>
+        </section>
+
+        {/* Cocok / Belum cocok */}
+        <section ref={fitRef} className="mx-auto max-w-[1200px] space-y-10 px-5 py-16 sm:px-8 lg:px-6 lg:py-24">
+          <div data-reveal className="max-w-[720px] space-y-3">
+            <Badge variant="outline" className="rounded-sm uppercase tracking-wider">Kecocokan</Badge>
+            <h2 className="font-display text-3xl font-extrabold tracking-tight sm:text-[40px] sm:leading-[46px]">
+              Cocok untuk yang siap bekerja dengan aturan yang adil.
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            <Card data-reveal>
+              <CardHeader><CardTitle className="text-lg">TiMu cocok untuk Anda jika…</CardTitle></CardHeader>
+              <CardContent>
+                <ul className="space-y-3 text-[15px]">
+                  {['Pemilik UMKM yang butuh bantuan kreatif atau digital dengan anggaran terukur', 'Mahasiswa atau lulusan baru yang ingin membangun portofolio berbayar', 'Anda ingin dana dan hasil kerja dilindungi aturan yang jelas', 'Anda terbuka bekerja lewat profil anonim berbasis keahlian'].map((x) => (
+                    <li key={x} className="flex gap-2.5"><Check className="mt-0.5 h-5 w-5 shrink-0 text-emerald-accent" weight="bold" aria-hidden="true" />{x}</li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+            <Card data-reveal>
+              <CardHeader><CardTitle className="text-lg">TiMu belum cocok jika…</CardTitle></CardHeader>
+              <CardContent>
+                <ul className="space-y-3 text-[15px] text-muted-foreground">
+                  {['Anda mencari kontrak karyawan tetap jangka panjang', 'Anda ingin bertransaksi di luar rekening bersama', 'Proyek membutuhkan tim besar dengan manajemen khusus', 'Anda tidak ingin ada batas waktu review dan mediasi'].map((x) => (
+                    <li key={x} className="flex gap-2.5"><XCircle className="mt-0.5 h-5 w-5 shrink-0" weight="bold" aria-hidden="true" />{x}</li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          </div>
+        </section>
+
+        {/* FAQ */}        <section ref={faqRef} className="py-16 lg:py-24">
+          <div className="mx-auto grid max-w-[1200px] grid-cols-1 gap-10 px-5 sm:px-8 lg:grid-cols-12 lg:gap-14 lg:px-6">
+            <div data-reveal className="space-y-3 lg:col-span-4">
+              <Badge variant="brand">Pertanyaan Umum</Badge>
+              <h2 className="font-display text-3xl font-extrabold tracking-tight">
+                Hal yang sering ditanyakan.
+              </h2>
+              <p className="text-[15px] leading-[23px] text-muted-foreground">
+                Aturan dana, sengketa, dan privasi dijelaskan lengkap di halaman kebijakan.
+              </p>
+              <Button asChild variant="outline">
+                <Link to="/legal/escrow-policy">Baca Aturan Escrow</Link>
+              </Button>
+            </div>
+            <div data-reveal className="lg:col-span-8">
+              <Accordion type="single" collapsible defaultValue="item-0">
+                {FAQ_ITEMS.map((f, i) => (
+                  <AccordionItem key={f.q} value={`item-${i}`}>
+                    <AccordionTrigger className="min-h-[56px] text-left text-base font-semibold">
+                      {f.q}
+                    </AccordionTrigger>
+                    <AccordionContent className="text-[15px] leading-[23px] text-muted-foreground">
+                      {f.a}
+                    </AccordionContent>
+                  </AccordionItem>
+                ))}
+              </Accordion>
+            </div>
+          </div>
+        </section>
+        <section className="mx-auto max-w-[1200px] px-5 pb-16 sm:px-8 lg:px-6 lg:pb-24">
+          <div className="flex flex-col items-start justify-between gap-6 rounded-[28px] bg-brand px-6 py-12 text-brand-fg sm:px-10 lg:flex-row lg:items-center lg:px-14 lg:py-16">
+            <h2 className="max-w-[640px] font-display text-3xl font-extrabold tracking-tight sm:text-[40px] sm:leading-[46px]">
+              Ubah niat baik jadi kerja sama yang aman untuk kedua pihak.
+            </h2>
+            <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+              <Button asChild variant="secondary" size="lg">
+                <Link to={startAuthPath}>Mulai Gratis</Link>
+              </Button>
+              <Button asChild variant="outline" size="lg" className="border-white/40 bg-transparent text-white hover:bg-white/10">
+                <Link to={employerTalentPath}>Lihat Talenta Anonim</Link>
+              </Button>
             </div>
           </div>
         </section>
       </main>
-
-      {/* Single-Row Editorial Footer (Figma node 10:266) */}
-      <footer className="border-t border-line-subtle bg-surface">
-        <div className="mx-auto flex max-w-[1200px] flex-col sm:flex-row sm:items-center sm:justify-between gap-4 px-5 py-6 sm:px-8 lg:px-6">
-          <p className="type-body-sm text-caption">
-            TiMu (Titik Temu) · © 2026 TiMu Indonesia
-          </p>
-
-          <p className="type-label-ui text-ink">#UMKMNaikTalentaBangkit</p>
-
-          <nav
-            aria-label="Tautan Legal"
-            className="flex flex-wrap items-center gap-4 type-body-sm text-muted"
-          >
-            <Link
-              to="/legal/escrow-policy"
-              className="inline-flex min-h-[44px] items-center hover:text-ink transition-colors"
-            >
+      <footer className="border-t border-border bg-card">
+        <div className="mx-auto flex max-w-[1200px] flex-col gap-4 px-5 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-8 lg:px-6">
+          <p className="text-[13px] text-muted-foreground">TiMu (Titik Temu) · © 2026 TiMu Indonesia</p>
+          <nav aria-label="Tautan Legal" className="flex flex-wrap items-center gap-4 text-[13px] text-muted-foreground">
+            <Link to="/legal/escrow-policy" className="inline-flex min-h-[44px] items-center hover:text-foreground">
               Aturan Escrow
             </Link>
-            <Link
-              to="/legal/privacy"
-              className="inline-flex min-h-[44px] items-center hover:text-ink transition-colors"
-            >
+            <Link to="/legal/privacy" className="inline-flex min-h-[44px] items-center hover:text-foreground">
               Kebijakan Privasi
             </Link>
-            <Link
-              to="/legal/terms"
-              className="inline-flex min-h-[44px] items-center hover:text-ink transition-colors"
-            >
+            <Link to="/legal/terms" className="inline-flex min-h-[44px] items-center hover:text-foreground">
               Syarat &amp; Ketentuan
             </Link>
           </nav>
@@ -886,3 +1012,4 @@ export const GatewayPage: React.FC = () => {
     </div>
   );
 };
+

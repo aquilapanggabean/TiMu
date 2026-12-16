@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useEntrance } from '../lib/motion';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -30,6 +31,7 @@ function isSafeInternalNext(nextRaw: string | null): nextRaw is string {
  * - Right (#FAF9F6 Canvas): centered card (440px) with Brand/Logo, UI/Input Field, and UMKM / Talenta entry buttons.
  */
 export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
+  useEntrance('aside > *, main > *', [mode], { staggerMs: 90 });
   const {
     locale,
     setLocale,
