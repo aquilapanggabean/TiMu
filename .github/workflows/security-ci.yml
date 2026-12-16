@@ -31,6 +31,6 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           working-directory: backend
-          # rsa 0.9.10 is only in Cargo.lock as an unused optional dependency of sqlx-mysql;
-          # Cargo.toml only enables the postgres feature of sqlx.
-          ignore: RUSTSEC-2023-0071
+          # Both crates are only in Cargo.lock as unused optional sqlx driver dependencies
+          # (sqlx-mysql -> rsa, sqlx-sqlite -> libsqlite3-sys); Cargo.toml only enables postgres.
+          ignore: RUSTSEC-2023-0071,RUSTSEC-2026-0459
