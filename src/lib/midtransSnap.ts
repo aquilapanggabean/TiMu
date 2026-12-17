@@ -152,21 +152,73 @@ export async function runMidtransCheckout(params: {
   if (snapToken && clientKey) {
     try {
       const snap = await loadMidtransSnapScript(clientKey, isSandbox);
-      const snapOutcome = await new Promise<'success' | 'pending' | 'error' | 'closed'>((resolve) => {
+      // Ensure any recently-closed Radix Dialog has not left body pointer-events locked
+      if (document.body?.style?.pointerEvents === 'none') {
+        document.body.style.pointerEvents = '';
+      }
+
+      const snapOutcome = await new Promise<'success' | 'pending' | 'error' | 'closed' | 'fallback'>((resolve) => {
         let settled = false;
-        const finish = (outcome: 'success' | 'pending' | 'error' | 'closed') => {
+        let mountWatchdogId: number | undefined;
+        let domPollId: number | undefined;
+
+        const finish = (outcome: 'success' | 'pending' | 'error' | 'closed' | 'fallback') => {
           if (settled) return;
           settled = true;
+          if (mountWatchdogId !== undefined) window.clearTimeout(mountWatchdogId);
+          if (domPollId !== undefined) window.clearInterval(domPollId);
           resolve(outcome);
         };
 
-        snap.pay(snapToken, {
-          onSuccess: () => finish('success'),
-          onPending: () => finish('pending'),
-          onError: () => finish('error'),
-          onClose: () => finish('closed'),
-        });
+        const hasSnapDom = () =>
+          Boolean(document.querySelector('iframe[src*="midtrans"], #snap-midtrans'));
+
+        domPollId = window.setInterval(() => {
+          if (hasSnapDom()) {
+            if (mountWatchdogId !== undefined) {
+              window.clearTimeout(mountWatchdogId);
+              mountWatchdogId = undefined;
+            }
+            if (domPollId !== undefined) {
+              window.clearInterval(domPollId);
+              domPollId = undefined;
+            }
+          }
+        }, 250);
+
+        mountWatchdogId = window.setTimeout(() => {
+          if (!hasSnapDom()) {
+            finish('fallback');
+          }
+        }, 6000);
+
+        try {
+          snap.pay(snapToken, {
+            onSuccess: () => finish('success'),
+            onPending: () => finish('pending'),
+            onError: () => finish('error'),
+            onClose: () => finish('closed'),
+          });
+        } catch {
+          finish('error');
+        }
       });
+
+      if (snapOutcome === 'fallback') {
+        if (redirectUrl && isAllowedMidtransRedirect(redirectUrl)) {
+          window.open(redirectUrl, '_blank', 'noopener,noreferrer');
+          return {
+            settled: false,
+            pending: true,
+            error: 'Jendela popup pembayaran tidak merespons dan dialihkan ke tab baru Midtrans.',
+          };
+        }
+        return {
+          settled: false,
+          pending: false,
+          error: 'Popup Midtrans Snap tidak merespons dalam 6 detik. Pastikan pop-up dan skrip tidak diblokir.',
+        };
+      }
 
       if (snapOutcome === 'error') {
         return {
@@ -181,7 +233,17 @@ export async function runMidtransCheckout(params: {
       }
 
       if (snapOutcome === 'pending') {
-        return pollPaymentSettlement(orderId, pollStatus, 2, 1000);
+        const pendingRes = await pollPaymentSettlement(orderId, pollStatus, 2, 1000);
+        if (pendingRes.settled || pendingRes.error) {
+          return pendingRes;
+        }
+        return {
+          settled: false,
+          pending: true,
+          error: isSandbox
+            ? 'Pembayaran Midtrans masih menunggu penyelesaian (selesaikan melalui Midtrans Sandbox Simulator lalu muat ulang).'
+            : 'Pembayaran Midtrans masih menunggu konfirmasi.',
+        };
       }
 
       // User closed Snap popup — check once in case payment already went through

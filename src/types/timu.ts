@@ -395,6 +395,7 @@ export interface AdminWithdrawalItem {
 
 export interface AdminUserItem {
   id: string;
+  email?: string;
   fullName: string;
   platformRole: PlatformRole;
   activeMode: WorkspaceMode;

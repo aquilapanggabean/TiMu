@@ -54,6 +54,7 @@ interface PaymentProvidersSummary {
   internationalProvider: string;
   regionalProvider: string;
   midtransClientKey?: string;
+  asyncSnap?: boolean;
 }
 
 interface WorkspaceContextValue {
@@ -921,6 +922,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const finalizeSignedInProfile = useCallback(
     async (token: string, nextProfile: UserProfile, preferredMode?: WorkspaceMode) => {
+      setError(null);
       storeAccessToken(token);
       setAccountEmail(nextProfile.email);
       try {
@@ -1549,7 +1551,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
         applyConfirm(res.data);
         if (
-          res.data.opportunity?.escrowStatus !== 'LOCKED' &&
+          res.data.opportunity?.status === 'pending_payment' &&
           (res.data.snapToken || res.data.redirectUrl)
         ) {
           const payRes = await completeAsyncMidtransCheckout({

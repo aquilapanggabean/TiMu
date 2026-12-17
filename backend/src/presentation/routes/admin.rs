@@ -150,6 +150,7 @@ pub struct ProcessWithdrawalResponse {
 #[serde(rename_all = "camelCase")]
 pub struct AdminUserItem {
     pub id: String,
+    pub email: String,
     pub full_name: String,
     pub platform_role: String,
     pub active_mode: String,
@@ -1076,6 +1077,7 @@ pub async fn list_admin_users(
     #[derive(FromRow)]
     struct Row {
         id: String,
+        email_enc: Vec<u8>,
         full_name: String,
         platform_role: String,
         active_mode: String,
@@ -1088,7 +1090,7 @@ pub async fn list_admin_users(
 
     let rows: Vec<Row> = sqlx::query_as(
         r#"
-        SELECT u.id, u.full_name, u.platform_role, u.active_mode,
+        SELECT u.id, u.email_enc, u.full_name, u.platform_role, u.active_mode,
                u.has_talent_profile, u.has_employer_profile, u.city,
                COALESCE(ep.token_balance, 0) AS token_balance,
                u.created_at
@@ -1105,16 +1107,23 @@ pub async fn list_admin_users(
     Ok(Json(AdminUsersListResponse {
         users: rows
             .into_iter()
-            .map(|r| AdminUserItem {
-                id: r.id,
-                full_name: r.full_name,
-                platform_role: r.platform_role,
-                active_mode: r.active_mode,
-                has_talent_profile: r.has_talent_profile,
-                has_employer_profile: r.has_employer_profile,
-                city: r.city,
-                token_balance: r.token_balance,
-                created_at: r.created_at.to_rfc3339(),
+            .map(|r| {
+                let email = state
+                    .pii_cipher
+                    .decrypt(&r.id, &r.email_enc)
+                    .unwrap_or_default();
+                AdminUserItem {
+                    id: r.id,
+                    email,
+                    full_name: r.full_name,
+                    platform_role: r.platform_role,
+                    active_mode: r.active_mode,
+                    has_talent_profile: r.has_talent_profile,
+                    has_employer_profile: r.has_employer_profile,
+                    city: r.city,
+                    token_balance: r.token_balance,
+                    created_at: r.created_at.to_rfc3339(),
+                }
             })
             .collect(),
     }))

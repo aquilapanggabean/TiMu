@@ -193,7 +193,7 @@ export const TalentProfilePage: React.FC = () => {
               </div>
               <div>
                 <h2 className="font-display text-xl font-extrabold text-ink">
-                  {profile?.fullName || 'Aldi Pratama'}
+                  {profile?.fullName || 'Talenta TiMu'}
                 </h2>
                 <p className="text-xs text-muted">
                   {talentProfile?.educationDetail} · {profile?.city}

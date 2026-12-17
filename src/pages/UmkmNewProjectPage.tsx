@@ -110,7 +110,8 @@ export const UmkmNewProjectPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [insufficientTokens, setInsufficientTokens] = useState(false);
 
-  const useMidtransSnap = Boolean(paymentProviders?.midtransClientKey) && !isDemoWorkspace;
+  const useMidtransSnap =
+    Boolean(paymentProviders?.midtransClientKey && paymentProviders?.asyncSnap) && !isDemoWorkspace;
 
   const effectiveQuota =
     opportunityType !== 'escrow_gig' || projectTier === 'solo' ? 1 : Math.max(2, quotaTotal);
@@ -199,8 +200,11 @@ export const UmkmNewProjectPage: React.FC = () => {
     if (useMidtransSnap) {
       void (async () => {
         setSubmittingPayment(true);
-        await handleConfirmDummyPayment();
-        setSubmittingPayment(false);
+        try {
+          await handleConfirmDummyPayment();
+        } finally {
+          setSubmittingPayment(false);
+        }
       })();
       return;
     }

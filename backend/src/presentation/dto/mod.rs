@@ -10,6 +10,8 @@ pub struct PaymentProvidersSummary {
     pub regional_provider: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub midtrans_client_key: Option<String>,
+    #[serde(default)]
+    pub async_snap: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

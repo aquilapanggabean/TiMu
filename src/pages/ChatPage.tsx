@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import {
   ArrowCounterClockwise as RefreshCcw,
   ArrowLeft,
@@ -190,27 +191,33 @@ export const ChatPage: React.FC<ChatPageProps> = ({
     const grossMinor = parseMajorToMinor(hireBudgetMajor, currency);
     if (!hireTitle.trim() || grossMinor <= 0) return;
 
+    // Close the Radix Dialog first so body pointer-events lock & focus trap cannot block Midtrans Snap
+    setHireModalOpen(false);
     setActionBusy(true);
-    const res = await fundContract({
-      conversationId: activeConv.id,
-      talentId: activeConv.talentId,
-      title: hireTitle.trim(),
-      scopeSummary: hireScope.trim(),
-      grossAmountMinor: grossMinor,
-      currency,
-    });
-    setActionBusy(false);
-    if (res.ok) {
-      setHireModalOpen(false);
-      setHireConfirmChecked(false);
-      setFeedback({
-        type: 'success',
-        text: easyMode
-          ? 'Dana berhasil dikunci di Rekening Bersama Aman. Pekerjaan kini berstatus Aktif.'
-          : 'Dana proyek berhasil dikunci di Escrow. Proyek kini berstatus Aktif.',
+    try {
+      const res = await fundContract({
+        conversationId: activeConv.id,
+        talentId: activeConv.talentId,
+        title: hireTitle.trim(),
+        scopeSummary: hireScope.trim(),
+        grossAmountMinor: grossMinor,
+        currency,
+        clickwrapAccepted: true,
       });
-    } else {
-      setFeedback({ type: 'error', text: res.error || 'Gagal membuka Escrow.' });
+      if (res.ok) {
+        setHireConfirmChecked(false);
+        const msg = easyMode
+          ? 'Dana berhasil dikunci di Rekening Bersama Aman. Pekerjaan kini berstatus Aktif.'
+          : 'Dana proyek berhasil dikunci di Escrow. Proyek kini berstatus Aktif.';
+        setFeedback({ type: 'success', text: msg });
+        toast.success(msg);
+      } else {
+        const msg = res.error || 'Gagal membuka Escrow.';
+        setFeedback({ type: 'error', text: msg });
+        toast.error(msg);
+      }
+    } finally {
+      setActionBusy(false);
     }
   };
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useEntrance } from '../lib/motion';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -49,6 +49,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -79,6 +80,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
   };
 
   const submitForRole = async (targetRole: WorkspaceMode) => {
+    if (submittingRef.current) return;
     setStatusMessage(null);
     handleSelectRole(targetRole);
 
@@ -89,13 +91,18 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
 
     // In Demo Mode on /login, if credentials are left blank, allow instant 1-click role entry matching Figma P3 prototype
     if (mode === 'login' && IS_DEMO_MODE && !email.trim() && !password.trim()) {
+      submittingRef.current = true;
       setSubmitting(true);
-      const res = await signInWithDemoPreset('dual_mode', targetRole);
-      setSubmitting(false);
-      if (res.ok) {
-        navigateAfterAuth(targetRole, true);
-      } else {
-        setStatusMessage(res.error || 'Gagal masuk ke ruang kerja demo.');
+      try {
+        const res = await signInWithDemoPreset('dual_mode', targetRole);
+        if (res.ok) {
+          navigateAfterAuth(targetRole, true);
+        } else {
+          setStatusMessage(res.error || 'Gagal masuk ke ruang kerja demo.');
+        }
+      } finally {
+        submittingRef.current = false;
+        setSubmitting(false);
       }
       return;
     }
@@ -107,23 +114,28 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
-    const res = await signInWithAccount({
-      fullName: fullName.trim() || undefined,
-      businessName: businessName.trim() || undefined,
-      email: email.trim(),
-      password,
-      role: targetRole,
-      isSignup: mode === 'signup',
-    });
-    setSubmitting(false);
+    try {
+      const res = await signInWithAccount({
+        fullName: fullName.trim() || undefined,
+        businessName: businessName.trim() || undefined,
+        email: email.trim(),
+        password,
+        role: targetRole,
+        isSignup: mode === 'signup',
+      });
 
-    if (res.ok) {
-      navigateAfterAuth(res.activeMode, res.isDualMode);
-    } else {
-      setStatusMessage(
-        res.error || 'Gagal memproses akun. Periksa kembali email dan kata sandi Anda.'
-      );
+      if (res.ok) {
+        navigateAfterAuth(res.activeMode, res.isDualMode);
+      } else {
+        setStatusMessage(
+          res.error || 'Gagal memproses akun. Periksa kembali email dan kata sandi Anda.'
+        );
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 

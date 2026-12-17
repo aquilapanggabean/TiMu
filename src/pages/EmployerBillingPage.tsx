@@ -102,7 +102,10 @@ export const EmployerBillingPage: React.FC = () => {
     run: () => Promise<{ ok: boolean; error?: string }>;
   } | null>(null);
 
-  const useMidtransSnap = Boolean(paymentProviders?.midtransClientKey) && !isDemoWorkspace && currency === 'IDR';
+  const useMidtransSnap =
+    Boolean(paymentProviders?.midtransClientKey && paymentProviders?.asyncSnap) &&
+    !isDemoWorkspace &&
+    currency === 'IDR';
 
   const handleBuyPack = (packId: 'pack_1' | 'pack_5' | 'pack_15') => {
     const pack = TOKEN_PACKS.find((p) => p.id === packId) || TOKEN_PACKS[0];
@@ -111,15 +114,18 @@ export const EmployerBillingPage: React.FC = () => {
 
     const runBuy = async () => {
       setBusy(true);
-      const res = await buyTokenPack(packId, currency);
-      setBusy(false);
-      if (res.ok) {
-        setFeedback({ type: 'success', text: 'Token berhasil ditambahkan ke saldo UMKM.' });
-        toast.success(`${pack.tokens} Token berhasil ditambahkan ke saldo UMKM.`);
-      } else {
-        setFeedback({ type: 'error', text: res.error || 'Gagal menambah saldo Token.' });
+      try {
+        const res = await buyTokenPack(packId, currency);
+        if (res.ok) {
+          setFeedback({ type: 'success', text: 'Token berhasil ditambahkan ke saldo UMKM.' });
+          toast.success(`${pack.tokens} Token berhasil ditambahkan ke saldo UMKM.`);
+        } else {
+          setFeedback({ type: 'error', text: res.error || 'Gagal menambah saldo Token.' });
+        }
+        return res;
+      } finally {
+        setBusy(false);
       }
-      return res;
     };
 
     if (useMidtransSnap) {
@@ -141,15 +147,18 @@ export const EmployerBillingPage: React.FC = () => {
 
     const runPlan = async () => {
       setBusy(true);
-      const res = await activateSubscription(planType, currency, 'employer');
-      setBusy(false);
-      if (res.ok) {
-        setFeedback({ type: 'success', text: 'Paket berhasil diaktifkan.' });
-        toast.success('Paket berhasil diaktifkan.');
-      } else {
-        setFeedback({ type: 'error', text: res.error || 'Gagal mengaktifkan paket.' });
+      try {
+        const res = await activateSubscription(planType, currency, 'employer');
+        if (res.ok) {
+          setFeedback({ type: 'success', text: 'Paket berhasil diaktifkan.' });
+          toast.success('Paket berhasil diaktifkan.');
+        } else {
+          setFeedback({ type: 'error', text: res.error || 'Gagal mengaktifkan paket.' });
+        }
+        return res;
+      } finally {
+        setBusy(false);
       }
-      return res;
     };
 
     if (useMidtransSnap) {
@@ -241,7 +250,7 @@ export const EmployerBillingPage: React.FC = () => {
             </div>
             <div>
               <h2 className="font-display text-xl font-extrabold text-ink">
-                {employerProfile?.businessName || 'Kopi Senja'}
+                {employerProfile?.businessName || profile?.fullName || 'Usaha UMKM'}
               </h2>
               <p className="text-xs text-muted">
                 {employerProfile?.industry} · {employerProfile?.city}

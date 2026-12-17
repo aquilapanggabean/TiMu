@@ -197,7 +197,10 @@ export const EmployerProjectsPage: React.FC = () => {
   const [modalTokenError, setModalTokenError] = useState<string | null>(null);
   const [quickTopUpBusy, setQuickTopUpBusy] = useState(false);
 
-  const useMidtransSnap = Boolean(paymentProviders?.midtransClientKey) && !isDemoWorkspace && currency === 'IDR';
+  const useMidtransSnap =
+    Boolean(paymentProviders?.midtransClientKey && paymentProviders?.asyncSnap) &&
+    !isDemoWorkspace &&
+    currency === 'IDR';
 
   const handleConfirmPrePublishEscrow = () => {
     if (!pendingEscrowOpp || !prePublishChecked) return;
@@ -209,24 +212,27 @@ export const EmployerProjectsPage: React.FC = () => {
 
     const runConfirm = async () => {
       setBusy(true);
-      const res = await confirmOpportunityEscrow(targetOpp.id);
-      setBusy(false);
-      if (!res.ok) {
-        const msg = res.insufficientTokens
-          ? res.error || `Saldo Token tidak mencukupi (butuh ${requiredTokens} Token).`
-          : res.error || 'Gagal mengonfirmasi pembayaran Escrow.';
-        setFeedback({ type: 'error', text: msg });
-        return { ok: false, error: msg };
+      try {
+        const res = await confirmOpportunityEscrow(targetOpp.id);
+        if (!res.ok) {
+          const msg = res.insufficientTokens
+            ? res.error || `Saldo Token tidak mencukupi (butuh ${requiredTokens} Token).`
+            : res.error || 'Gagal mengonfirmasi pembayaran Escrow.';
+          setFeedback({ type: 'error', text: msg });
+          return { ok: false, error: msg };
+        }
+        setPrePublishChecked(false);
+        setModalTokenError(null);
+        setFeedback({
+          type: 'success',
+          text: easyMode
+            ? `Dana sudah aman di Rekening Bersama dan ${requiredTokens} Token tayang terpotong! Pekerjaan Anda sekarang tayang dan bisa dilamar pekerja.`
+            : `Pembayaran Escrow & pemotongan ${requiredTokens} Token berhasil! Status berubah menjadi Terbuka dan semua pelamar langsung terlihat.`,
+        });
+        return { ok: true };
+      } finally {
+        setBusy(false);
       }
-      setPrePublishChecked(false);
-      setModalTokenError(null);
-      setFeedback({
-        type: 'success',
-        text: easyMode
-          ? `Dana sudah aman di Rekening Bersama dan ${requiredTokens} Token tayang terpotong! Pekerjaan Anda sekarang tayang dan bisa dilamar pekerja.`
-          : `Pembayaran Escrow & pemotongan ${requiredTokens} Token berhasil! Status berubah menjadi Terbuka dan semua pelamar langsung terlihat.`,
-      });
-      return { ok: true };
     };
 
     if (useMidtransSnap) {
@@ -347,37 +353,40 @@ export const EmployerProjectsPage: React.FC = () => {
 
     const runHire = async () => {
       setBusy(true);
-      const existingConv = conversations.find(
-        (c) => c.employerId === profile?.id && c.talentId === app.talentId
-      );
-      await updateApplicationStatus(app.id, 'hired');
-      const fundRes = await fundContract({
-        conversationId: existingConv?.id,
-        opportunityId: opp.id,
-        talentId: app.talentId,
-        title: opp.title,
-        scopeSummary: opp.deliverableScope,
-        grossAmountMinor: opp.budgetMinor,
-        currency: opp.currency,
-        clickwrapAccepted: true,
-      });
-      setBusy(false);
+      try {
+        const existingConv = conversations.find(
+          (c) => c.employerId === profile?.id && c.talentId === app.talentId
+        );
+        await updateApplicationStatus(app.id, 'hired');
+        const fundRes = await fundContract({
+          conversationId: existingConv?.id,
+          opportunityId: opp.id,
+          talentId: app.talentId,
+          title: opp.title,
+          scopeSummary: opp.deliverableScope,
+          grossAmountMinor: opp.budgetMinor,
+          currency: opp.currency,
+          clickwrapAccepted: true,
+        });
 
-      if (!fundRes.ok) {
-        const msg = fundRes.error || 'Gagal mengunci dana Escrow.';
-        setFeedback({ type: 'error', text: msg });
-        return { ok: false, error: msg };
+        if (!fundRes.ok) {
+          const msg = fundRes.error || 'Gagal mengunci dana Escrow.';
+          setFeedback({ type: 'error', text: msg });
+          return { ok: false, error: msg };
+        }
+
+        setHireEscrowChecked(false);
+        setSelectedOppId(null);
+        setFeedback({
+          type: 'success',
+          text: easyMode
+            ? `${getApplicantName(app)} resmi dipilih dan dana ditahan di Rekening Bersama Aman. Pekerjaan kini berstatus Aktif.`
+            : `${getApplicantName(app)} resmi di-hire dan dana ditahan di Escrow (tanpa potongan token tambahan). Status proyek kini Aktif.`,
+        });
+        return { ok: true };
+      } finally {
+        setBusy(false);
       }
-
-      setHireEscrowChecked(false);
-      setSelectedOppId(null);
-      setFeedback({
-        type: 'success',
-        text: easyMode
-          ? `${getApplicantName(app)} resmi dipilih dan dana ditahan di Rekening Bersama Aman. Pekerjaan kini berstatus Aktif.`
-          : `${getApplicantName(app)} resmi di-hire dan dana ditahan di Escrow (tanpa potongan token tambahan). Status proyek kini Aktif.`,
-      });
-      return { ok: true };
     };
 
     if (useMidtransSnap) {

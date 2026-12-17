@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -57,19 +57,17 @@ export const TalentFirstQuestPage: React.FC = () => {
   }, [talentProfile?.interests]);
 
   const [draft, setDraft] = useState<FirstQuestDraft>(() => ({
-    fullName: profile?.fullName || 'Aldi Pratama',
-    phonePrivate: '+6281210248899',
-    city: talentProfile?.city || 'Bandung',
-    countryCode: talentProfile?.countryCode || 'ID',
-    timezone: talentProfile?.timezone || 'UTC+7',
+    fullName: profile?.fullName || '',
+    phonePrivate: '',
+    city: talentProfile?.city || profile?.city || 'Bandung',
+    countryCode: talentProfile?.countryCode || profile?.countryCode || 'ID',
+    timezone: talentProfile?.timezone || profile?.timezone || 'UTC+7',
     workModes: talentProfile?.workModes?.length ? talentProfile.workModes : ['remote', 'hybrid'],
     category: talentProfile?.category || 'Mahasiswa Tingkat Akhir',
-    educationDetail: talentProfile?.educationDetail || 'S1 Desain Komunikasi Visual, Bandung',
+    educationDetail: talentProfile?.educationDetail || '',
     hasNoFormalExperience: talentProfile?.hasNoFormalExperience ?? false,
-    experienceSummary:
-      talentProfile?.experienceSummary ||
-      'Merancang katalog media sosial dan buku menu cetak untuk 2 kedai kopi lokal di Bandung.',
-    bootcampHistory: talentProfile?.bootcampHistory || 'Kelas Desain Produk UMKM (2025)',
+    experienceSummary: talentProfile?.experienceSummary || '',
+    bootcampHistory: talentProfile?.bootcampHistory || '',
     interests: initialInterests,
     careerField: talentProfile?.careerField || 'Desain Grafis & Feed Medsos',
     topSkills: talentProfile?.topSkills?.length
@@ -77,6 +75,32 @@ export const TalentFirstQuestPage: React.FC = () => {
       : ['Desain Feed IG/Canva', 'Desain Kemasan & Menu'],
     portfolioUrl: talentProfile?.portfolioUrl || '',
   }));
+
+  const hydratedRef = useRef(false);
+  useEffect(() => {
+    if (hydratedRef.current || (!profile && !talentProfile)) return;
+    hydratedRef.current = true;
+    setDraft((prev) => ({
+      ...prev,
+      fullName: prev.fullName || profile?.fullName || '',
+      city: talentProfile?.city || profile?.city || prev.city,
+      countryCode: talentProfile?.countryCode || profile?.countryCode || prev.countryCode,
+      timezone: talentProfile?.timezone || profile?.timezone || prev.timezone,
+      workModes: talentProfile?.workModes?.length ? talentProfile.workModes : prev.workModes,
+      category: talentProfile?.category || prev.category,
+      educationDetail: prev.educationDetail || talentProfile?.educationDetail || '',
+      hasNoFormalExperience:
+        talentProfile?.hasNoFormalExperience ?? prev.hasNoFormalExperience,
+      experienceSummary: prev.experienceSummary || talentProfile?.experienceSummary || '',
+      bootcampHistory: prev.bootcampHistory || talentProfile?.bootcampHistory || '',
+      interests: initialInterests.length ? initialInterests : prev.interests,
+      careerField: talentProfile?.careerField || prev.careerField,
+      topSkills: talentProfile?.topSkills?.length
+        ? talentProfile.topSkills.slice(0, 10)
+        : prev.topSkills,
+      portfolioUrl: prev.portfolioUrl || talentProfile?.portfolioUrl || '',
+    }));
+  }, [profile, talentProfile, initialInterests]);
 
   const [openStep, setOpenStep] = useState<string>('step-5');
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
@@ -285,6 +309,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                             type="text"
                             value={draft.fullName}
                             onChange={(e) => setDraft({ ...draft, fullName: e.target.value })}
+                            placeholder="Nama lengkap sesuai identitas"
                             className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
                           />
                         </div>
@@ -297,6 +322,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                             type="tel"
                             value={draft.phonePrivate}
                             onChange={(e) => setDraft({ ...draft, phonePrivate: e.target.value })}
+                            placeholder="Contoh: +6281234567890"
                             className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
                           />
                         </div>
@@ -418,6 +444,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                               onChange={(e) =>
                                 setDraft({ ...draft, experienceSummary: e.target.value })
                               }
+                              placeholder="Ceritakan proyek kampus, organisasi, magang, atau karya freelance Anda"
                               className="w-full rounded-xl border border-line-strong bg-canvas p-3 text-sm text-ink"
                             />
                           </div>

@@ -111,6 +111,7 @@ impl PaymentRegistry {
             },
             regional_provider: regional,
             midtrans_client_key: self.midtrans_client_key.clone(),
+            async_snap: self.midtrans.is_some() && self.flow_mode == MidtransFlowMode::AsyncSnap,
         }
     }
 }

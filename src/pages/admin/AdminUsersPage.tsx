@@ -42,6 +42,13 @@ export const AdminUsersPage: React.FC = () => {
         ),
       },
       {
+        accessorKey: 'email',
+        header: 'Email',
+        cell: ({ row }) => (
+          <span className="text-xs text-muted">{row.original.email || '-'}</span>
+        ),
+      },
+      {
         accessorKey: 'platformRole',
         header: 'Izin Sistem',
         cell: ({ row }) => (
@@ -97,7 +104,7 @@ export const AdminUsersPage: React.FC = () => {
         <DataTable
           columns={columns}
           data={users}
-          searchPlaceholder="Cari nama pengguna atau kota..."
+          searchPlaceholder="Cari nama, email, ID, atau kota..."
           emptyTitle="Belum ada pengguna terdaftar"
           emptyDescription="Pengguna baru yang mendaftar lewat /signup akan muncul di sini."
         />
