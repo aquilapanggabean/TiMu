@@ -9,7 +9,6 @@ use serde_json::json;
 use sqlx::FromRow;
 use utoipa::ToSchema;
 
-use crate::config::MidtransFlowMode;
 use crate::domain::money::{
     get_subscription_price_minor, get_token_pack, get_token_pack_price_minor, CurrencyCode,
     PlanType, TokenPackId,
@@ -95,7 +94,7 @@ pub async fn buy_tokens(
     );
     let (customer_name, customer_email) =
         fetch_user_checkout_identity(&state.db, &state.pii_cipher, &auth.user_id).await?;
-    let provider = state.payments.resolve(currency);
+    let provider = state.payments.resolve(currency)?;
     let checkout = provider
         .create_checkout(CheckoutRequest {
             order_id: order_id.clone(),
@@ -129,11 +128,7 @@ pub async fn buy_tokens(
     .execute(&mut *tx)
     .await?;
 
-    if state.payments.flow_mode == MidtransFlowMode::SyncCompatibleSandbox
-        || state.payments.midtrans.is_none()
-        || provider.is_sandbox()
-        || currency != CurrencyCode::IDR
-    {
+    if checkout.status != "pending" {
         settle_payment_intent_tx(
             &mut tx,
             &order_id,
@@ -205,7 +200,7 @@ pub async fn activate_subscription(
     );
     let (customer_name, customer_email) =
         fetch_user_checkout_identity(&state.db, &state.pii_cipher, &auth.user_id).await?;
-    let provider = state.payments.resolve(currency);
+    let provider = state.payments.resolve(currency)?;
     let checkout = provider
         .create_checkout(CheckoutRequest {
             order_id: order_id.clone(),
@@ -239,11 +234,7 @@ pub async fn activate_subscription(
     .execute(&mut *tx)
     .await?;
 
-    if state.payments.flow_mode == MidtransFlowMode::SyncCompatibleSandbox
-        || state.payments.midtrans.is_none()
-        || provider.is_sandbox()
-        || currency != CurrencyCode::IDR
-    {
+    if checkout.status != "pending" {
         settle_payment_intent_tx(
             &mut tx,
             &order_id,
@@ -369,7 +360,9 @@ pub async fn get_payment_status(
                 let is_settled = remote.transaction_status == "settlement"
                     || (remote.transaction_status == "capture"
                         && remote.fraud_status.as_deref().unwrap_or("accept") == "accept");
-                if is_settled {
+                let amount_matches = remote.order_id == intent.id
+                    && remote.gross_amount_minor == Some(intent.amount_minor);
+                if is_settled && amount_matches {
                     let mut tx = state.db.begin().await?;
                     settle_payment_intent_tx(
                         &mut tx,

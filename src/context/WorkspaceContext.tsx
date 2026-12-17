@@ -150,6 +150,9 @@ interface WorkspaceContextValue {
   unlockTalent: (
     talentId: string
   ) => Promise<{ ok: boolean; card?: BlindTalentCardData; conversationId?: string; error?: string }>;
+  refundUnlockNoDeal: (
+    conversationId: string
+  ) => Promise<{ ok: boolean; refundedTokens?: number; error?: string }>;
   publishOpportunity: (payload: {
     opportunityType: OpportunityType;
     title: string;
@@ -163,6 +166,7 @@ interface WorkspaceContextValue {
     currency: CurrencyCode;
     deadline: string;
     quotaTotal?: number;
+    isPriority?: boolean;
   }) => Promise<{ ok: boolean; opportunity?: Opportunity; error?: string }>;
   confirmOpportunityEscrow: (
     opportunityId: string
@@ -170,6 +174,13 @@ interface WorkspaceContextValue {
   cancelOpportunityWithRefund: (
     opportunityId: string
   ) => Promise<{ ok: boolean; refundedMinor?: number; error?: string }>;
+  toggleOpportunityPriority: (
+    opportunityId: string,
+    isPriority: boolean
+  ) => Promise<{ ok: boolean; opportunity?: Opportunity; error?: string }>;
+  deleteOpportunity: (
+    opportunityId: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   applyToOpportunity: (
     opportunityId: string,
     pitch: string,
@@ -190,6 +201,7 @@ interface WorkspaceContextValue {
     scopeSummary: string;
     grossAmountMinor: number;
     currency: CurrencyCode;
+    clickwrapAccepted?: boolean;
   }) => Promise<{ ok: boolean; contract?: EscrowContract; error?: string }>;
   submitDeliverable: (
     contractId: string,
@@ -1361,6 +1373,65 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [activeSessionKey, apiCall, applyUnlockResult]
   );
 
+  const refundUnlockNoDeal = useCallback(
+    async (
+      conversationId: string
+    ): Promise<{ ok: boolean; refundedTokens?: number; error?: string }> => {
+      try {
+        const res = await apiCall(
+          `/api/conversations/${encodeURIComponent(conversationId)}/refund-unlock-no-deal`,
+          {
+            method: 'POST',
+            idempotent: true,
+          }
+        );
+        if (!res.isJson) {
+          return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        }
+        if (!res.ok) {
+          return {
+            ok: false,
+            error: res.data?.error || 'Auto-Refund Token tidak dapat diproses untuk percakapan ini.',
+          };
+        }
+        if (res.data?.employerProfile) setEmployerProfile(res.data.employerProfile);
+        if (Array.isArray(res.data?.tokenLedger)) setTokenLedger(res.data.tokenLedger);
+        if (res.data?.conversation) {
+          const updatedConv = res.data.conversation as Conversation;
+          setConversations((prev) =>
+            prev.map((c) => (c.id === updatedConv.id ? updatedConv : c))
+          );
+        }
+        if (res.data?.message) {
+          const msg = res.data.message as ChatMessage;
+          setMessagesByConversation((prev) => {
+            const existing = prev[msg.conversationId] || [];
+            if (existing.some((m) => m.id === msg.id)) return prev;
+            return { ...prev, [msg.conversationId]: [...existing, msg] };
+          });
+        }
+        if (typeof res.data?.talentId === 'string') {
+          const refundedTalentId = res.data.talentId as string;
+          setBlindTalents((prev) =>
+            prev.map((card) =>
+              card.talent.userId === refundedTalentId
+                ? { ...card, isUnlocked: false, revealedIdentity: undefined }
+                : card
+            )
+          );
+        }
+        return {
+          ok: true,
+          refundedTokens:
+            typeof res.data?.refundedTokens === 'number' ? res.data.refundedTokens : 1,
+        };
+      } catch {
+        return { ok: false, error: 'Gagal memproses Auto-Refund Token.' };
+      }
+    },
+    [apiCall]
+  );
+
   const publishOpportunity = useCallback(
     async (payload: {
       opportunityType: OpportunityType;
@@ -1375,6 +1446,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       currency: CurrencyCode;
       deadline: string;
       quotaTotal?: number;
+      isPriority?: boolean;
     }) => {
       if (IS_DEMO_MODE && backendModeRef.current === 'local') {
         const localEngine = await loadLocalEngine();
@@ -1555,6 +1627,107 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [activeSessionKey, apiCall]
   );
 
+  const toggleOpportunityPriority = useCallback(
+    async (opportunityId: string, isPriority: boolean) => {
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.toggleOpportunityPriority(
+          activeSessionKey,
+          opportunityId,
+          isPriority
+        );
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        setOpportunities((prev) =>
+          prev.map((o) => (o.id === opportunityId ? localRes.opportunity : o))
+        );
+        return { ok: true, opportunity: localRes.opportunity };
+      }
+      try {
+        const res = await apiCall(`/api/employer/opportunities/${opportunityId}/priority`, {
+          method: 'PATCH',
+          body: { isPriority },
+        });
+        if (!res.isJson) {
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.toggleOpportunityPriority(
+            activeSessionKey,
+            opportunityId,
+            isPriority
+          );
+          if (!localRes.ok) return { ok: false, error: localRes.error };
+          setOpportunities((prev) =>
+            prev.map((o) => (o.id === opportunityId ? localRes.opportunity : o))
+          );
+          return { ok: true, opportunity: localRes.opportunity };
+        }
+        if (!res.ok) {
+          return { ok: false, error: res.data?.error || 'Gagal memperbarui status prioritas.' };
+        }
+        setOpportunities((prev) =>
+          prev.map((o) => (o.id === opportunityId ? res.data.opportunity : o))
+        );
+        return { ok: true, opportunity: res.data.opportunity };
+      } catch {
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.toggleOpportunityPriority(
+          activeSessionKey,
+          opportunityId,
+          isPriority
+        );
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        setOpportunities((prev) =>
+          prev.map((o) => (o.id === opportunityId ? localRes.opportunity : o))
+        );
+        return { ok: true, opportunity: localRes.opportunity };
+      }
+    },
+    [activeSessionKey, apiCall]
+  );
+
+  const deleteOpportunity = useCallback(
+    async (opportunityId: string) => {
+      const applyDelete = () => {
+        setOpportunities((prev) => prev.filter((o) => o.id !== opportunityId));
+        setApplications((prev) => prev.filter((a) => a.opportunityId !== opportunityId));
+      };
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.deleteOpportunity(activeSessionKey, opportunityId);
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        applyDelete();
+        return { ok: true };
+      }
+      try {
+        const res = await apiCall(`/api/employer/opportunities/${opportunityId}`, {
+          method: 'DELETE',
+        });
+        if (!res.isJson) {
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.deleteOpportunity(activeSessionKey, opportunityId);
+          if (!localRes.ok) return { ok: false, error: localRes.error };
+          applyDelete();
+          return { ok: true };
+        }
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal menghapus proyek.' };
+        applyDelete();
+        return { ok: true };
+      } catch {
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.deleteOpportunity(activeSessionKey, opportunityId);
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        applyDelete();
+        return { ok: true };
+      }
+    },
+    [activeSessionKey, apiCall]
+  );
+
   const applyToOpportunity = useCallback(
     async (opportunityId: string, pitch: string, portfolioLink: string) => {
       if (IS_DEMO_MODE && backendModeRef.current === 'local') {
@@ -1703,7 +1876,12 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       scopeSummary: string;
       grossAmountMinor: number;
       currency: CurrencyCode;
+      clickwrapAccepted?: boolean;
     }) => {
+      const apiPayload = {
+        ...payload,
+        clickwrapAccepted: payload.clickwrapAccepted ?? true,
+      };
       const applyFunded = (data: any) => {
         const contract: EscrowContract = data.contract;
         setContracts((prev) => [contract, ...prev]);
@@ -1729,7 +1907,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       try {
         const res = await apiCall('/api/contracts/fund', {
           method: 'POST',
-          body: payload,
+          body: apiPayload,
           idempotent: true,
         });
         if (!res.isJson) {
@@ -2438,9 +2616,12 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     saveTalentProfile,
     saveEmployerProfile,
     unlockTalent,
+    refundUnlockNoDeal,
     publishOpportunity,
     confirmOpportunityEscrow,
     cancelOpportunityWithRefund,
+    toggleOpportunityPriority,
+    deleteOpportunity,
     applyToOpportunity,
     openApplicantChat,
     updateApplicationStatus,

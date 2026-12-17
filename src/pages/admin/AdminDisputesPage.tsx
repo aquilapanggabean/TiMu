@@ -8,6 +8,7 @@ import {
   resolveAdminDispute,
 } from '../../lib/adminApi';
 import type { AdminDisputeItem } from '../../types/timu';
+import { isSafeExternalUrl } from '../../lib/domain';
 import { DataTable, type AdminColumnDef } from '../../components/ui/data-table';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
@@ -75,6 +76,10 @@ export const AdminDisputesPage: React.FC = () => {
       try {
         const url = await fetchPresignedEvidenceUrl(item.evidenceS3Key);
         if (url) {
+          if (!isSafeExternalUrl(url)) {
+            toast.error('URL bukti S3 tidak valid atau tidak aman.');
+            return;
+          }
           window.open(url, '_blank', 'noopener,noreferrer');
           return;
         }
@@ -84,6 +89,10 @@ export const AdminDisputesPage: React.FC = () => {
       }
     }
     if (item.evidenceUrl) {
+      if (!isSafeExternalUrl(item.evidenceUrl)) {
+        toast.error('URL bukti eksternal tidak valid atau tidak aman.');
+        return;
+      }
       window.open(item.evidenceUrl, '_blank', 'noopener,noreferrer');
     }
   };

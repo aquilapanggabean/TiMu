@@ -148,8 +148,16 @@ export const AdminFinancePage: React.FC = () => {
   return (
     <AdminShell
       title="Keuangan & Pencairan Dana Talenta"
-      description="Verifikasi tujuan bank/e-wallet talenta sebelum menyetujui pencairan saldo dompet."
+      description="Mode Direct Payout PJP berizin (PBI 10/2025) aktif untuk pencairan otomatis tanpa saldo mengendap."
     >
+      <div className="mb-4 rounded-2xl border border-brand/30 bg-brand-soft/60 p-4 text-xs sm:text-sm text-ink">
+        <p className="font-bold text-brand">Kepatuhan PBI 10/2025 &amp; PADG 32/2025 (Direct Payout)</p>
+        <p className="mt-1 text-muted">
+          Persetujuan pencairan manual oleh Admin dinonaktifkan di produksi. Setiap kontrak selesai
+          otomatis disalurkan melalui adapter Direct Payout PJP berizin langsung ke rekening Talenta
+          (90%) dan biaya layanan ke PT TiMu (10%). Antrean di bawah hanya untuk catatan historis/penolakan.
+        </p>
+      </div>
       {loading ? (
         <div className="h-64 rounded-2xl border border-line skeleton-block" />
       ) : error ? (

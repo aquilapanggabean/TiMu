@@ -1,7 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDownLeft, ArrowUpRight, Certificate, ShieldCheck, Wallet } from '@phosphor-icons/react';
+import { ArrowDownLeft, ArrowUpRight, Certificate, DownloadSimple, ShieldCheck, Wallet } from '@phosphor-icons/react';
+import { toast } from 'sonner';
 import { useWorkspace } from '../context/WorkspaceContext';
+import {
+  exportMyPersonalData,
+  fetchComplianceProfile,
+  fetchPayoutLedgers,
+  saveComplianceProfile,
+} from '../lib/complianceApi';
+import type { ComplianceProfile, LegalEntityType, PayoutLedgerItem } from '../types/timu';
 import { formatMoney, getTierFromExp, parseMajorToMinor } from '../lib/domain';
 import { EmptyState, PageErrorState, PageSkeleton } from '../components/StateBlocks';
 
@@ -25,6 +33,79 @@ export const TalentWalletPage: React.FC = () => {
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+  const [compliance, setCompliance] = useState<ComplianceProfile | null>(null);
+  const [payoutLedgers, setPayoutLedgers] = useState<PayoutLedgerItem[]>([]);
+  const [legalEntityType, setLegalEntityType] = useState<LegalEntityType>('individual');
+  const [nikNpwp16, setNikNpwp16] = useState('');
+  const [bankCode, setBankCode] = useState('BCA');
+  const [bankAccountNumber, setBankAccountNumber] = useState('');
+  const [bankHolderName, setBankHolderName] = useState('');
+  const [pmk37Declared, setPmk37Declared] = useState(false);
+  const [savingCompliance, setSavingCompliance] = useState(false);
+  const [exportingData, setExportingData] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      fetchComplianceProfile().catch(() => null),
+      fetchPayoutLedgers().catch(() => []),
+    ]).then(([cp, pls]) => {
+      if (!active) return;
+      if (cp) {
+        setCompliance(cp);
+        setLegalEntityType(cp.legalEntityType);
+        setBankCode(cp.payoutBankCode || 'BCA');
+        setBankHolderName(cp.payoutAccountHolderName || '');
+        setPmk37Declared(cp.pmk37Under500mDeclared);
+      }
+      setPayoutLedgers(pls);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSaveCompliance = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingCompliance(true);
+    try {
+      const updated = await saveComplianceProfile({
+        legalEntityType,
+        nikNpwp16: nikNpwp16.trim() || undefined,
+        payoutBankCode: bankCode.trim() || undefined,
+        payoutAccountNumber: bankAccountNumber.trim() || undefined,
+        payoutAccountHolderName: bankHolderName.trim() || undefined,
+        pmk37Under500mDeclared: pmk37Declared,
+      });
+      setCompliance(updated);
+      setNikNpwp16('');
+      setBankAccountNumber('');
+      toast.success('Profil rekening Direct Payout & metadata pajak berhasil dienkripsi dan disimpan.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan profil kepatuhan.');
+    } finally {
+      setSavingCompliance(false);
+    }
+  };
+
+  const handleExportPersonalData = async () => {
+    setExportingData(true);
+    try {
+      const data = await exportMyPersonalData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `timu-data-pribadi-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success('Salinan data pribadi UU PDP berhasil diunduh.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal mengekspor data pribadi.');
+    } finally {
+      setExportingData(false);
+    }
+  };
 
   const availableMinor = useMemo(() => {
     return walletTransactions.reduce((sum, tx) => {
@@ -42,18 +123,21 @@ export const TalentWalletPage: React.FC = () => {
     const minor = parseMajorToMinor(amountMajor, currency);
 
     if (currency === 'IDR' && minor < 50000) {
-      setFeedback({ type: 'error', text: 'Minimal penarikan dana adalah Rp50.000.' });
+      const msg = 'Minimal penarikan dana adalah Rp50.000.';
+      setFeedback({ type: 'error', text: msg });
+      toast.error(msg);
       return;
     }
     if (minor <= 0 || minor > availableMinor) {
-      setFeedback({ type: 'error', text: 'Nominal penarikan melebihi saldo tersedia.' });
+      const msg = 'Nominal penarikan melebihi saldo tersedia.';
+      setFeedback({ type: 'error', text: msg });
+      toast.error(msg);
       return;
     }
     if (destination.trim().length < 5) {
-      setFeedback({
-        type: 'error',
-        text: 'Masukkan tujuan rekening bank atau dompet digital Anda.',
-      });
+      const msg = 'Masukkan tujuan rekening bank atau dompet digital Anda.';
+      setFeedback({ type: 'error', text: msg });
+      toast.error(msg);
       return;
     }
 
@@ -62,13 +146,14 @@ export const TalentWalletPage: React.FC = () => {
     setSubmitting(false);
 
     if (res.ok) {
-      setFeedback({
-        type: 'success',
-        text: 'Permintaan tarik dana berhasil dicatat dan diproses ke rekening tujuan.',
-      });
+      const msg = 'Permintaan tarik dana berhasil dicatat dan diproses ke rekening tujuan.';
+      setFeedback({ type: 'success', text: msg });
+      toast.success(msg);
       setDestination('');
     } else {
-      setFeedback({ type: 'error', text: res.error || 'Gagal memproses penarikan dana.' });
+      const msg = res.error || 'Gagal memproses penarikan dana.';
+      setFeedback({ type: 'error', text: msg });
+      toast.error(msg);
     }
   };
 
@@ -158,7 +243,165 @@ export const TalentWalletPage: React.FC = () => {
               disabled={submitting || availableMinor <= 0}
               className="w-full min-h-[48px] rounded-xl bg-brand px-4 text-sm font-bold text-brand-fg hover:bg-brand-hover"
             >
-              {submitting ? 'Memproses Penarikan...' : 'Ajukan Tarik Dana'}
+              {submitting ? 'Memproses Penarikan...' : 'Ajukan Direct Payout (Saldo Lama)'}
+            </button>
+          </form>
+
+          {/* Direct Payout Bank & Tax KYC Form (PBI 10/2025, PMK 37/2025, UU PDP Crypto-Shredding) */}
+          <form
+            onSubmit={handleSaveCompliance}
+            className="rounded-2xl border border-line bg-surface p-5 space-y-3.5 shadow-xs"
+          >
+            <div>
+              <h2 className="type-h2 text-ink">Rekening Direct Payout &amp; Pajak</h2>
+              <p className="mt-0.5 text-xs text-muted">
+                Bagian 90% proyek langsung dikirim via PJP berizin (PBI 10/2025). Data dienkripsi
+                DEK per pengguna (UU PDP / PP 33/2026).
+              </p>
+            </div>
+
+            {compliance && (
+              <div className="rounded-xl bg-canvas border border-line-subtle p-3 text-xs space-y-1">
+                <p className="text-muted">
+                  Status Rekening:{' '}
+                  <strong className="text-ink font-mono-num">
+                    {compliance.payoutBankCode && compliance.payoutAccountMasked
+                      ? `${compliance.payoutBankCode} ${compliance.payoutAccountMasked}`
+                      : 'Belum diisi'}
+                  </strong>
+                </p>
+                <p className="text-muted">
+                  NIK/NPWP 16 Digit:{' '}
+                  <strong className="text-ink font-mono-num">
+                    {compliance.nikNpwpMasked || 'Belum diisi'}
+                  </strong>
+                </p>
+                <p className="text-muted">
+                  Akumulasi Bruto Tahun Ini:{' '}
+                  <strong className="text-ink font-mono-num">
+                    {formatMoney(compliance.annualGrossMinor, 'IDR', locale)}
+                  </strong>
+                </p>
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="tal-entity" className="block text-xs font-bold text-ink mb-1">
+                Subjek Hukum Pajak
+              </label>
+              <select
+                id="tal-entity"
+                value={legalEntityType}
+                onChange={(e) => setLegalEntityType(e.target.value as LegalEntityType)}
+                className="w-full min-h-[42px] rounded-xl border border-line-strong bg-canvas px-3 text-sm text-ink"
+              >
+                <option value="individual">Orang Pribadi (Freelancer)</option>
+                <option value="company_cv">Badan Usaha (CV)</option>
+                <option value="company_pt">Badan Usaha (PT)</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="tal-nik" className="block text-xs font-bold text-ink mb-1">
+                NIK / NPWP 16 Digit (opsional jika sudah terisi)
+              </label>
+              <input
+                id="tal-nik"
+                type="text"
+                inputMode="numeric"
+                maxLength={16}
+                value={nikNpwp16}
+                onChange={(e) => setNikNpwp16(e.target.value)}
+                placeholder="16 digit angka (contoh: 3273010101010001)"
+                className="w-full min-h-[42px] rounded-xl border border-line-strong bg-canvas px-3 font-mono-num text-sm text-ink"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label htmlFor="tal-bank" className="block text-xs font-bold text-ink mb-1">
+                  Kode Bank / E-Wallet
+                </label>
+                <select
+                  id="tal-bank"
+                  value={bankCode}
+                  onChange={(e) => setBankCode(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl border border-line-strong bg-canvas px-3 text-sm text-ink"
+                >
+                  <option value="BCA">BCA</option>
+                  <option value="MANDIRI">MANDIRI</option>
+                  <option value="BRI">BRI</option>
+                  <option value="BNI">BNI</option>
+                  <option value="BSI">BSI</option>
+                  <option value="PERMATA">PERMATA</option>
+                  <option value="GOPAY">GOPAY</option>
+                  <option value="OVO">OVO</option>
+                  <option value="DANA">DANA</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="tal-acct" className="block text-xs font-bold text-ink mb-1">
+                  No. Rekening / HP
+                </label>
+                <input
+                  id="tal-acct"
+                  type="text"
+                  inputMode="numeric"
+                  value={bankAccountNumber}
+                  onChange={(e) => setBankAccountNumber(e.target.value)}
+                  placeholder="6-24 digit angka"
+                  className="w-full min-h-[42px] rounded-xl border border-line-strong bg-canvas px-3 font-mono-num text-sm text-ink"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="tal-holder" className="block text-xs font-bold text-ink mb-1">
+                Nama Pemilik Rekening
+              </label>
+              <input
+                id="tal-holder"
+                type="text"
+                value={bankHolderName}
+                onChange={(e) => setBankHolderName(e.target.value)}
+                placeholder="Sesuai buku tabungan / e-wallet"
+                className="w-full min-h-[42px] rounded-xl border border-line-strong bg-canvas px-3 text-sm text-ink"
+              />
+            </div>
+
+            {legalEntityType === 'individual' && (
+              <label className="flex items-start gap-2.5 rounded-xl border border-line bg-canvas p-3 text-xs text-ink cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={pmk37Declared}
+                  onChange={(e) => setPmk37Declared(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-brand"
+                />
+                <span>
+                  Surat Pernyataan PMK 37/2025: Peredaran bruto usaha tahun berjalan saya belum melebihi
+                  Rp500.000.000.
+                </span>
+              </label>
+            )}
+
+            <button
+              type="submit"
+              disabled={savingCompliance}
+              className="w-full min-h-[44px] rounded-xl bg-brand px-4 text-sm font-bold text-brand-fg hover:bg-brand-hover"
+            >
+              {savingCompliance ? 'Menyimpan...' : 'Simpan Profil Rekening & Pajak'}
+            </button>
+
+            <button
+              type="button"
+              disabled={exportingData}
+              onClick={() => void handleExportPersonalData()}
+              className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-canvas px-4 text-xs font-bold text-ink hover:bg-subtle"
+            >
+              <DownloadSimple className="h-4 w-4" aria-hidden="true" />
+              {exportingData
+                ? 'Menyiapkan Arsip Data...'
+                : 'Unduh Salinan Data Pribadi (UU PDP / PP 33/2026)'}
             </button>
           </form>
         </div>
@@ -223,6 +466,42 @@ export const TalentWalletPage: React.FC = () => {
                       <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                       Lihat QR
                     </Link>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Direct Payout Ledgers (PBI 10/2025) */}
+          {payoutLedgers.length > 0 && (
+            <div className="rounded-2xl border border-line bg-surface p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="type-h2 text-ink">Riwayat Direct Payout PJP (90%)</h2>
+                <span className="rounded-full bg-emerald-soft px-2.5 py-0.5 text-[11px] font-bold text-emerald-ink">
+                  PBI 10/2025
+                </span>
+              </div>
+              <div className="space-y-2">
+                {payoutLedgers.map((pl) => (
+                  <div
+                    key={pl.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-line-subtle bg-canvas p-3.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-ink">
+                        Kontrak #{pl.contractId} · {pl.provider}
+                      </p>
+                      <p className="text-xs text-muted">
+                        {pl.destinationMasked ? `${pl.destinationMasked} · ` : ''}
+                        Status: {pl.status}
+                        {pl.pph22WithheldMinor > 0
+                          ? ` · PPh 22: ${formatMoney(pl.pph22WithheldMinor, pl.currency, locale)}`
+                          : ''}
+                      </p>
+                    </div>
+                    <span className="font-mono-num shrink-0 text-sm font-bold text-emerald-accent">
+                      + {formatMoney(pl.netTalentMinor, pl.currency, locale)}
+                    </span>
                   </div>
                 ))}
               </div>

@@ -1,11 +1,20 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEntrance } from '../lib/motion';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowCounterClockwise,
+  ArrowSquareOut,
+  Briefcase,
+  Cards,
+  ChatCircleText,
   CheckCircle,
   Crown,
+  GraduationCap,
+  Lock,
+  LockOpen,
+  MapPin,
   ShieldCheck,
+  SquaresFour,
   X,
 } from '@phosphor-icons/react';
 import { useWorkspace } from '../context/WorkspaceContext';
@@ -25,9 +34,12 @@ import { Switch } from '../components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '../components/ui/toggle-group';
 import {
   CAREER_FIELD_OPTIONS,
+  formatDistance,
   formatMoney,
+  formatWorkModeAvailability,
   getCareerGroupForField,
   getSubscriptionPriceMinor,
+  isSafeExternalUrl,
   rankTalentsWithRookieRotation,
 } from '../lib/domain';
 import type { BlindTalentCardData } from '../types/timu';
@@ -38,6 +50,18 @@ const QUICK_FIELD_CHIPS = [
   { id: 'marketing', label: 'Marketing & Medsos', matchField: 'Marketing & Media Sosial' },
   { id: 'tech', label: 'IT & Toko Online', matchField: 'IT, Web & Digital' },
 ] as const;
+
+type DistanceFilter = 'all' | 'nearest' | '5' | '15' | '30' | '50';
+type DiscoverViewMode = 'swipe' | 'grid';
+
+const DISTANCE_FILTER_OPTIONS: { value: DistanceFilter; label: string }[] = [
+  { value: 'all', label: 'Semua / Remote' },
+  { value: 'nearest', label: 'Terdekat (urut km)' },
+  { value: '5', label: 'Radius ≤ 5 km' },
+  { value: '15', label: 'Radius ≤ 15 km' },
+  { value: '30', label: 'Radius ≤ 30 km' },
+  { value: '50', label: 'Radius ≤ 50 km' },
+];
 
 /**
  * P6 · Cari Talenta Anonim (/umkm/talents) + M1 · Modal Buka Kontak (1 Token)
@@ -66,9 +90,15 @@ export const EmployerDiscoverPage: React.FC = () => {
   } = useWorkspace();
 
   const isId = locale === 'id';
+  const [viewMode, setViewMode] = useState<DiscoverViewMode>('swipe');
   const [selectedField, setSelectedField] = useState<string>('all');
-  const [nearbyOnly, setNearbyOnly] = useState(false);
+  const [distanceFilter, setDistanceFilter] = useState<DistanceFilter>('all');
   const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [skippedIds, setSkippedIds] = useState<string[]>([]);
+  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+  const [swipeExitDir, setSwipeExitDir] = useState<'left' | 'right' | null>(null);
+  const dragStartRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
   const [promoDismissed, setPromoDismissed] = useState(false);
 
   const [confirmUnlockId, setConfirmUnlockId] = useState<string | null>(null);
@@ -93,6 +123,9 @@ export const EmployerDiscoverPage: React.FC = () => {
   const availableFields = useMemo(() => Array.from(CAREER_FIELD_OPTIONS), []);
 
   const visibleDeck = useMemo(() => {
+    const maxKm =
+      distanceFilter === 'all' || distanceFilter === 'nearest' ? null : Number(distanceFilter);
+
     const filtered = blindTalents
       .filter((item) => {
         if (selectedField === 'all') return true;
@@ -102,15 +135,140 @@ export const EmployerDiscoverPage: React.FC = () => {
         );
       })
       .filter((item) => {
-        if (!nearbyOnly) return true;
-        return typeof item.distanceKm === 'number' && item.distanceKm <= 15;
+        if (maxKm === null) return true;
+        return typeof item.distanceKm === 'number' && item.distanceKm <= maxKm;
       })
       .filter((item) => (verifiedOnly ? item.talent.isVerified : true));
 
-    return rankTalentsWithRookieRotation(filtered, {
+    const ranked = rankTalentsWithRookieRotation(filtered, {
       preferredField: selectedField === 'all' ? undefined : selectedField,
     });
-  }, [blindTalents, selectedField, nearbyOnly, verifiedOnly]);
+
+    if (distanceFilter !== 'all') {
+      return [...ranked].sort((a, b) => {
+        const da = typeof a.distanceKm === 'number' ? a.distanceKm : Number.POSITIVE_INFINITY;
+        const db = typeof b.distanceKm === 'number' ? b.distanceKm : Number.POSITIVE_INFINITY;
+        return da - db;
+      });
+    }
+
+    return ranked;
+  }, [blindTalents, selectedField, distanceFilter, verifiedOnly]);
+
+  const swipeQueue = useMemo(() => {
+    if (skippedIds.length === 0) return visibleDeck;
+    const skipSet = new Set(skippedIds);
+    return visibleDeck.filter((c) => !skipSet.has(c.talent.userId));
+  }, [visibleDeck, skippedIds]);
+
+  const activeSwipeCard = swipeQueue[0] ?? null;
+  const nextSwipeCard = swipeQueue[1] ?? null;
+
+  const openChatRoute = useCallback(
+    (conversationId?: string) => {
+      if (conversationId) {
+        navigate(`/employer/chat?conv=${encodeURIComponent(conversationId)}`);
+      } else {
+        navigate('/employer/chat');
+      }
+    },
+    [navigate]
+  );
+
+  const handleSkipCurrent = useCallback(() => {
+    if (!activeSwipeCard || swipeExitDir) return;
+    const targetId = activeSwipeCard.talent.userId;
+    setSwipeExitDir('left');
+    window.setTimeout(() => {
+      setSkippedIds((prev) => (prev.includes(targetId) ? prev : [...prev, targetId]));
+      setDragOffset({ x: 0, y: 0 });
+      setSwipeExitDir(null);
+    }, 180);
+  }, [activeSwipeCard, swipeExitDir]);
+
+  const handleSelectCurrent = useCallback(() => {
+    if (!activeSwipeCard) return;
+    if (activeSwipeCard.isUnlocked) {
+      setInviteModalCard(activeSwipeCard);
+    } else {
+      setConfirmUnlockId(activeSwipeCard.talent.userId);
+    }
+  }, [activeSwipeCard]);
+
+  useEffect(() => {
+    if (viewMode !== 'swipe') return;
+    const anyModalOpen = Boolean(
+      confirmUnlockId || postUnlockCard || inviteModalCard || premiumModalOpen
+    );
+    if (anyModalOpen) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleSkipCurrent();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleSelectCurrent();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    viewMode,
+    confirmUnlockId,
+    postUnlockCard,
+    inviteModalCard,
+    premiumModalOpen,
+    handleSkipCurrent,
+    handleSelectCurrent,
+  ]);
+
+  const handleCardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select')) return;
+    dragStartRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+    setIsDragging(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleCardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragStartRef.current || dragStartRef.current.pointerId !== e.pointerId) return;
+    const dx = e.clientX - dragStartRef.current.x;
+    const dy = (e.clientY - dragStartRef.current.y) * 0.2;
+    setDragOffset({ x: dx, y: dy });
+  };
+
+  const finishCardDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragStartRef.current || dragStartRef.current.pointerId !== e.pointerId) return;
+    const dx = e.clientX - dragStartRef.current.x;
+    dragStartRef.current = null;
+    setIsDragging(false);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // pointer capture may already be released
+    }
+
+    if (dx <= -95) {
+      handleSkipCurrent();
+    } else if (dx >= 95) {
+      setDragOffset({ x: 0, y: 0 });
+      handleSelectCurrent();
+    } else {
+      setDragOffset({ x: 0, y: 0 });
+    }
+  };
 
   const cardToUnlock = blindTalents.find((c) => c.talent.userId === confirmUnlockId);
   const tokenBalance = employerProfile?.tokenBalance ?? 0;
@@ -154,7 +312,7 @@ export const EmployerDiscoverPage: React.FC = () => {
     setInviteBusyOppId(null);
     setInviteModalCard(null);
     setPostUnlockCard(null);
-    navigate('/employer/chat');
+    openChatRoute(card.conversationId);
   };
 
   const handleUpgradePremium = async () => {
@@ -192,9 +350,37 @@ export const EmployerDiscoverPage: React.FC = () => {
           </h1>
         </div>
 
-        <Badge variant="emerald" className="self-start sm:self-auto">
-          <span className="font-mono-num">30%</span> Kuota Rotasi Pemula Aktif
-        </Badge>
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <Badge variant="emerald">
+            <span className="font-mono-num">30%</span> Kuota Rotasi Pemula Aktif
+          </Badge>
+
+          <ToggleGroup
+            type="single"
+            value={viewMode}
+            onValueChange={(v) => {
+              if (v === 'swipe' || v === 'grid') setViewMode(v);
+            }}
+            variant="outline"
+            spacing={1}
+            aria-label="Mode tampilan kandidat"
+          >
+            <ToggleGroupItem
+              value="swipe"
+              className="min-h-[38px] gap-1.5 px-3 text-xs font-semibold data-[state=on]:bg-brand-soft data-[state=on]:text-brand data-[state=on]:border-brand/40"
+            >
+              <Cards className="h-4 w-4" weight="duotone" aria-hidden="true" />
+              <span>Kartu Geser</span>
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="grid"
+              className="min-h-[38px] gap-1.5 px-3 text-xs font-semibold data-[state=on]:bg-brand-soft data-[state=on]:text-brand data-[state=on]:border-brand/40"
+            >
+              <SquaresFour className="h-4 w-4" weight="duotone" aria-hidden="true" />
+              <span>Grid</span>
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </div>
       </div>
 
       {feedback && (
@@ -232,13 +418,29 @@ export const EmployerDiscoverPage: React.FC = () => {
             ))}
           </ToggleGroup>
 
-          <div className="flex flex-wrap items-center gap-4 border-l border-line-subtle pl-3">
-            <label className="inline-flex min-h-[40px] items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
-              <Switch checked={nearbyOnly} onCheckedChange={setNearbyOnly} />
-              <span>
-                Jarak &lt; <span className="font-mono-num">15 km</span>
-              </span>
-            </label>
+          <div className="flex flex-wrap items-center gap-3 border-l border-line-subtle pl-3">
+            <div className="flex items-center gap-1.5">
+              <MapPin className="h-4 w-4 text-brand shrink-0" weight="duotone" aria-hidden="true" />
+              <Select
+                value={distanceFilter}
+                onValueChange={(v) => setDistanceFilter(v as DistanceFilter)}
+              >
+                <SelectTrigger
+                  id="discover-distance-filter"
+                  aria-label="Saring jarak terdekat dalam kilometer"
+                  className="w-[175px] h-[40px] bg-canvas text-xs font-semibold"
+                >
+                  <SelectValue placeholder="Jarak (km)" />
+                </SelectTrigger>
+                <SelectContent>
+                  {DISTANCE_FILTER_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
             <label className="inline-flex min-h-[40px] items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
               <Switch checked={verifiedOnly} onCheckedChange={setVerifiedOnly} />
@@ -267,7 +469,7 @@ export const EmployerDiscoverPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Blind Talent Cards Grid (Figma P6 node 13:388 — clean cards without dark headers) */}
+      {/* Blind Talent Discovery: Swipeable Card Deck OR Clean Grid */}
       {visibleDeck.length === 0 ? (
         <div className="rounded-[var(--radius-lg)] border border-line-subtle bg-surface px-6 py-12 text-center space-y-3">
           <h2 className="type-h2 text-ink">
@@ -277,22 +479,298 @@ export const EmployerDiscoverPage: React.FC = () => {
           </h2>
           <p className="mx-auto max-w-md type-body-sm text-muted">
             {isId
-              ? 'Atur ulang filter bidang atau lokasi untuk menampilkan kembali seluruh kandidat anonim.'
-              : 'Reset your field or distance filters to view all anonymous candidates.'}
+              ? 'Atur ulang filter bidang atau radius jarak (km) untuk menampilkan kembali seluruh kandidat anonim.'
+              : 'Reset your field or distance (km) filters to view all anonymous candidates.'}
           </p>
           <Button
             type="button"
             variant="brand"
             onClick={() => {
               setSelectedField('all');
-              setNearbyOnly(false);
+              setDistanceFilter('all');
               setVerifiedOnly(false);
+              setSkippedIds([]);
             }}
           >
             <ArrowCounterClockwise className="h-4 w-4" weight="bold" aria-hidden="true" />
             <span>{isId ? 'Atur Ulang Filter' : 'Reset Filters'}</span>
           </Button>
         </div>
+      ) : viewMode === 'swipe' ? (
+        <section
+          aria-label={isId ? 'Kartu Geser Talenta Anonim' : 'Anonymous Talent Swipe Deck'}
+          className="mx-auto max-w-[600px] space-y-4"
+        >
+          {!activeSwipeCard ? (
+            <div className="rounded-[var(--radius-lg)] border border-line-subtle bg-surface px-6 py-12 text-center shadow-card space-y-3">
+              <h2 className="type-h2 text-ink">
+                Semua kandidat pada filter ini telah ditinjau
+              </h2>
+              <p className="mx-auto max-w-md type-body-sm text-muted">
+                Anda telah meninjau seluruh {visibleDeck.length} kandidat yang cocok. Tampilkan ulang
+                kandidat yang dilewati atau beralih ke tampilan Grid.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                <Button
+                  type="button"
+                  variant="brand"
+                  onClick={() => setSkippedIds([])}
+                >
+                  <ArrowCounterClockwise className="h-4 w-4" weight="bold" aria-hidden="true" />
+                  <span>Tampilkan Ulang Kandidat</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setViewMode('grid')}
+                >
+                  <SquaresFour className="h-4 w-4" weight="duotone" aria-hidden="true" />
+                  <span>Lihat Semua (Grid)</span>
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-muted">
+                <div className="flex flex-wrap items-center gap-2">
+                  {(activeSwipeCard.isRookieSpotlight ||
+                    activeSwipeCard.talent.completedGigsCount === 0) && (
+                    <Badge variant="gold">Rookie Spotlight · Kesempatan Adil</Badge>
+                  )}
+                  {typeof activeSwipeCard.matchScore === 'number' && (
+                    <span className="font-mono-num text-ink">
+                      Kecocokan {Math.round(activeSwipeCard.matchScore)}%
+                    </span>
+                  )}
+                </div>
+                <span className="inline-flex items-center gap-1 rounded-full bg-subtle px-2.5 py-1 font-mono-num text-ink">
+                  <MapPin className="h-3.5 w-3.5 text-brand" weight="fill" aria-hidden="true" />
+                  {typeof activeSwipeCard.distanceKm === 'number'
+                    ? formatDistance(activeSwipeCard.distanceKm, 'km')
+                    : `Remote · ${activeSwipeCard.talent.timezone}`}
+                </span>
+              </div>
+
+              <div className="relative pt-1 pb-2">
+                {nextSwipeCard && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-3 top-3 bottom-0 rounded-[var(--radius-lg)] border border-line-subtle bg-subtle/70 opacity-75"
+                  />
+                )}
+
+                <div
+                  key={activeSwipeCard.talent.userId}
+                  onPointerDown={handleCardPointerDown}
+                  onPointerMove={handleCardPointerMove}
+                  onPointerUp={finishCardDrag}
+                  onPointerCancel={finishCardDrag}
+                  style={{
+                    transform:
+                      swipeExitDir === 'left'
+                        ? 'translateX(-120%) rotate(-10deg)'
+                        : swipeExitDir === 'right'
+                        ? 'translateX(120%) rotate(10deg)'
+                        : `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) rotate(${dragOffset.x * 0.035}deg)`,
+                    opacity: swipeExitDir ? 0 : 1,
+                    transition: isDragging ? 'none' : 'transform 180ms ease-out, opacity 180ms ease-out',
+                    touchAction: 'pan-y',
+                  }}
+                  className="relative select-none cursor-grab active:cursor-grabbing rounded-[var(--radius-lg)] border border-line-subtle bg-surface shadow-focal overflow-hidden"
+                >
+                  {/* Visual drag stamp overlays */}
+                  {dragOffset.x <= -45 && (
+                    <div className="pointer-events-none absolute right-5 top-5 z-20 rounded-lg border-2 border-rose-500 bg-rose-50/95 px-3 py-1 text-xs font-extrabold tracking-wider text-rose-700">
+                      LEWATI
+                    </div>
+                  )}
+                  {dragOffset.x >= 45 && (
+                    <div className="pointer-events-none absolute left-5 top-5 z-20 rounded-lg border-2 border-emerald-600 bg-emerald-soft/95 px-3 py-1 text-xs font-extrabold tracking-wider text-emerald-ink">
+                      {activeSwipeCard.isUnlocked ? 'BUKA CHAT' : 'BUKA KONTAK · 1 TOKEN'}
+                    </div>
+                  )}
+
+                  {/* Top Identity Band */}
+                  <div className="border-b border-line-subtle bg-subtle/60 px-5 py-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+                            activeSwipeCard.isUnlocked
+                              ? 'bg-emerald-soft text-emerald-ink'
+                              : 'bg-brand-soft text-brand'
+                          }`}
+                        >
+                          {activeSwipeCard.isUnlocked ? (
+                            <LockOpen className="h-5 w-5" weight="bold" aria-hidden="true" />
+                          ) : (
+                            <Lock className="h-5 w-5" weight="bold" aria-hidden="true" />
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-caption">
+                            {activeSwipeCard.isUnlocked
+                              ? 'Identitas Terbuka'
+                              : 'Identitas tersembunyi sampai dibuka'}
+                          </p>
+                          <h2 className="truncate font-display text-lg font-extrabold text-ink">
+                            {activeSwipeCard.isUnlocked && activeSwipeCard.revealedIdentity
+                              ? activeSwipeCard.revealedIdentity.fullName
+                              : `Talenta Anonim · ${activeSwipeCard.talent.candidateCode}`}
+                          </h2>
+                        </div>
+                      </div>
+
+                      <Badge variant="emerald">
+                        Lv. <span className="font-mono-num">{activeSwipeCard.talent.tierLevel}</span>
+                        {activeSwipeCard.talent.isVerified ? ' · Terverifikasi' : ''}
+                      </Badge>
+                    </div>
+
+                    <p className="mt-2.5 text-xs font-medium text-muted">
+                      {activeSwipeCard.talent.city} ·{' '}
+                      {formatWorkModeAvailability(activeSwipeCard.talent.workModes, isId)}
+                      {activeSwipeCard.talent.educationDetail
+                        ? ` · ${activeSwipeCard.talent.educationDetail}`
+                        : ''}
+                    </p>
+                  </div>
+
+                  {/* Card Body */}
+                  <div className="p-5 space-y-4">
+                    <div className="space-y-1">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-caption">
+                        Bidang &amp; Spesialisasi
+                      </p>
+                      <h3 className="type-h3 text-ink">
+                        {activeSwipeCard.talent.careerField || activeSwipeCard.talent.category}
+                      </h3>
+                    </div>
+
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-caption">
+                        3 Keahlian Utama
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {activeSwipeCard.talent.topSkills.slice(0, 3).map((skill) => (
+                          <span
+                            key={skill}
+                            className="inline-flex items-center rounded-[var(--radius-sm)] bg-brand-soft px-3 py-1.5 text-xs font-bold text-brand"
+                          >
+                            {skill}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="rounded-[var(--radius-md)] bg-canvas p-3.5 border border-line-subtle">
+                        <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-caption">
+                          <Briefcase className="h-3.5 w-3.5 text-brand" weight="duotone" aria-hidden="true" />
+                          Proyek Selesai
+                        </p>
+                        <p className="mt-1 text-sm font-bold text-ink">
+                          <span className="font-mono-num">
+                            {activeSwipeCard.talent.completedGigsCount}
+                          </span>{' '}
+                          proyek terverifikasi
+                        </p>
+                      </div>
+                      <div className="rounded-[var(--radius-md)] bg-canvas p-3.5 border border-line-subtle">
+                        <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-caption">
+                          <GraduationCap className="h-3.5 w-3.5 text-emerald-accent" weight="duotone" aria-hidden="true" />
+                          Pelatihan &amp; Sertifikasi
+                        </p>
+                        <p className="mt-1 text-xs font-semibold text-ink line-clamp-2">
+                          {activeSwipeCard.talent.bootcampHistory || 'Siap proyek & evaluasi portofolio'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {activeSwipeCard.talent.experienceSummary && (
+                      <p className="type-body-sm text-muted leading-relaxed">
+                        {activeSwipeCard.talent.experienceSummary}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle pt-3 text-xs text-caption">
+                      <span className="font-mono-num">
+                        {activeSwipeCard.talent.candidateCode} ·{' '}
+                        {activeSwipeCard.talent.workModes.join(' / ')}
+                      </span>
+                      {activeSwipeCard.talent.portfolioUrl &&
+                        isSafeExternalUrl(activeSwipeCard.talent.portfolioUrl) && (
+                          <a
+                            href={activeSwipeCard.talent.portfolioUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-semibold text-brand hover:underline"
+                          >
+                            <span>Pratinjau Portofolio</span>
+                            <ArrowSquareOut className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
+                          </a>
+                        )}
+                    </div>
+
+                    {/* Primary Swipe / Jemput Bola Actions */}
+                    <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-12">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="lg"
+                        onClick={handleSkipCurrent}
+                        className="sm:col-span-4"
+                      >
+                        <X className="h-4 w-4" weight="bold" aria-hidden="true" />
+                        <span>Lewati</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="brand"
+                        size="lg"
+                        data-testid="talent-select-btn"
+                        onClick={handleSelectCurrent}
+                        className="sm:col-span-8"
+                      >
+                        {activeSwipeCard.isUnlocked ? (
+                          <>
+                            <ChatCircleText className="h-4 w-4" weight="bold" aria-hidden="true" />
+                            <span>Buka Chat &amp; Undang ke Proyek</span>
+                          </>
+                        ) : (
+                          <>
+                            <LockOpen className="h-4 w-4" weight="bold" aria-hidden="true" />
+                            <span>
+                              Buka Kontak &amp; Undang (<span className="font-mono-num">1 Token</span>)
+                            </span>
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-caption">
+                <span>
+                  Tekan tombol di atas, geser kartu, atau panah ← / → ·{' '}
+                  <strong className="font-mono-num text-ink">{swipeQueue.length}</strong> kandidat
+                  tersisa
+                </span>
+                {skippedIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSkippedIds([])}
+                    className="inline-flex items-center gap-1 font-semibold text-brand hover:underline"
+                  >
+                    <ArrowCounterClockwise className="h-3.5 w-3.5" aria-hidden="true" />
+                    Ulangi {skippedIds.length} dilewati
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </section>
       ) : (
         <section
           aria-label={isId ? 'Daftar Kandidat Anonim' : 'Anonymous Talent Grid'}
@@ -365,7 +843,7 @@ export const EmployerDiscoverPage: React.FC = () => {
             ? `Buka Identitas & Kontak Kandidat ${cardToUnlock.talent.candidateCode}?`
             : 'Buka Identitas & Kontak Kandidat?'
         }
-        description={`Saldo Anda saat ini ${tokenBalance} Token. Jika kandidat tidak merespons dalam 2×24 jam, 1 Token otomatis dikembalikan 100%.`}
+        description={`Saldo Anda saat ini ${tokenBalance} Token. Identitas lengkap terbuka & ruang Chat langsung dibuat. Jika kandidat tidak merespons dalam 2×24 jam atau tidak terjadi kesepakatan kerja (sebelum Escrow dibuat), 1 Token dikembalikan 100% (Auto-Refund Token).`}
       >
         {cardToUnlock && (
           <div className="space-y-4">
@@ -499,11 +977,12 @@ export const EmployerDiscoverPage: React.FC = () => {
                 type="button"
                 variant="brand"
                 onClick={() => {
+                  const targetConvId = postUnlockCard.conversationId;
                   setPostUnlockCard(null);
-                  navigate('/employer/chat');
+                  openChatRoute(targetConvId);
                 }}
               >
-                Buka Diskusi Sekarang
+                Buka Chat Sekarang
               </Button>
             </div>
           </div>
@@ -575,8 +1054,9 @@ export const EmployerDiscoverPage: React.FC = () => {
                 type="button"
                 variant="brand"
                 onClick={() => {
+                  const targetConvId = inviteModalCard.conversationId;
                   setInviteModalCard(null);
-                  navigate('/employer/chat');
+                  openChatRoute(targetConvId);
                 }}
               >
                 Buka Chat Langsung

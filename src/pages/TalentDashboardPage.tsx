@@ -7,6 +7,7 @@ import {
   ChatCircleText,
   Check,
   Circle,
+  Crown,
   DownloadSimple,
   MapPin,
   Receipt,
@@ -14,6 +15,7 @@ import {
   UploadSimple,
   Users,
 } from '@phosphor-icons/react';
+import { toast } from 'sonner';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type { Opportunity } from '../types/timu';
 import {
@@ -94,6 +96,7 @@ export const TalentDashboardPage: React.FC = () => {
   const [ledgerOpen, setLedgerOpen] = useState(false);
   const [withdrawMajor, setWithdrawMajor] = useState('');
   const [payoutDest, setPayoutDest] = useState('');
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
@@ -181,6 +184,7 @@ export const TalentDashboardPage: React.FC = () => {
         if (fieldFilter === 'remote') return o.workMode === 'remote';
         return true;
       })
+      .sort((a, b) => Number(b.isPriority) - Number(a.isPriority))
       .slice(0, 4);
   }, [opportunities, fieldFilter, myCareerField]);
 
@@ -245,8 +249,26 @@ export const TalentDashboardPage: React.FC = () => {
 
   const handleWithdraw = async (e: React.FormEvent) => {
     e.preventDefault();
+    setWithdrawError(null);
     const amountMinor = parseMajorToMinor(withdrawMajor, 'IDR');
-    if (amountMinor <= 0 || !payoutDest.trim()) return;
+    if (amountMinor < 50000) {
+      const msg = 'Minimal penarikan dana adalah Rp50.000.';
+      setWithdrawError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (amountMinor > availableWalletMinor) {
+      const msg = 'Nominal penarikan melebihi saldo dompet siap tarik.';
+      setWithdrawError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (payoutDest.trim().length < 4) {
+      const msg = 'Masukkan nama bank / e-wallet & nomor rekening tujuan.';
+      setWithdrawError(msg);
+      toast.error(msg);
+      return;
+    }
     setActionBusy(true);
     const res = await withdrawWallet(amountMinor, 'IDR', payoutDest.trim());
     setActionBusy(false);
@@ -254,12 +276,13 @@ export const TalentDashboardPage: React.FC = () => {
       setWithdrawOpen(false);
       setWithdrawMajor('');
       setPayoutDest('');
-      setFeedback({
-        type: 'success',
-        text: `Penarikan ${formatMoney(amountMinor, 'IDR', locale)} berhasil diajukan.`,
-      });
+      setWithdrawError(null);
+      toast.success(`Penarikan ${formatMoney(amountMinor, 'IDR', locale)} berhasil diajukan.`);
+      navigate('/talent/wallet');
     } else {
-      setFeedback({ type: 'error', text: res.error || 'Gagal memproses penarikan.' });
+      const msg = res.error || 'Gagal memproses penarikan.';
+      setWithdrawError(msg);
+      toast.error(msg);
     }
   };
 
@@ -313,7 +336,10 @@ export const TalentDashboardPage: React.FC = () => {
             <Button
               type="button"
               variant="emerald"
-              onClick={() => setWithdrawOpen(true)}
+              onClick={() => {
+                setWithdrawError(null);
+                setWithdrawOpen(true);
+              }}
             >
               <DownloadSimple className="h-4 w-4" weight="bold" aria-hidden="true" />
               <span>Tarik Dana</span>
@@ -566,11 +592,21 @@ export const TalentDashboardPage: React.FC = () => {
                   return (
                     <article
                       key={opp.id}
-                      className="flex flex-col justify-between gap-4 rounded-[var(--radius-lg)] border border-line-subtle bg-surface p-5 hover:border-brand transition-colors"
+                      className={`flex flex-col justify-between gap-4 rounded-[var(--radius-lg)] border bg-surface p-5 hover:border-brand transition-colors ${
+                        opp.isPriority ? 'border-brand/40 ring-1 ring-brand/10' : 'border-line-subtle'
+                      }`}
                     >
                       <div className="space-y-3">
                         <div className="flex items-center justify-between gap-2">
-                          <WorkTypeBadge type={opp.opportunityType} easyMode={easyMode} />
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <WorkTypeBadge type={opp.opportunityType} easyMode={easyMode} />
+                            {opp.isPriority && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                                <Crown className="h-3 w-3" weight="fill" aria-hidden="true" />
+                                Prioritas
+                              </span>
+                            )}
+                          </div>
                           <span className="type-mono-num text-ink">
                             {formatMoney(opp.budgetMinor, opp.currency, locale)}
                           </span>
@@ -843,7 +879,10 @@ export const TalentDashboardPage: React.FC = () => {
       {/* Withdraw Funds Modal */}
       <Modal
         open={withdrawOpen}
-        onClose={() => setWithdrawOpen(false)}
+        onClose={() => {
+          setWithdrawError(null);
+          setWithdrawOpen(false);
+        }}
         badge={<Badge variant="emerald">Penarikan Hak Bersih 90%</Badge>}
         title="Tarik Dana Dompet"
         description={`Saldo siap tarik: ${formatMoney(
@@ -853,6 +892,14 @@ export const TalentDashboardPage: React.FC = () => {
         )}`}
       >
         <form onSubmit={handleWithdraw} className="space-y-4">
+          {withdrawError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-status-error-text/30 bg-status-error-bg px-3.5 py-2.5 text-xs font-semibold text-status-error-text"
+            >
+              {withdrawError}
+            </div>
+          )}
           <InputField
             id="wd-amount"
             label="Nominal Penarikan (IDR, min. Rp50.000)"
@@ -861,7 +908,10 @@ export const TalentDashboardPage: React.FC = () => {
             max={Math.max(50000, availableWalletMinor)}
             required
             value={withdrawMajor}
-            onChange={(e) => setWithdrawMajor(e.target.value)}
+            onChange={(e) => {
+              setWithdrawError(null);
+              setWithdrawMajor(e.target.value);
+            }}
             placeholder="50000"
             className="font-mono-num"
           />
@@ -871,7 +921,10 @@ export const TalentDashboardPage: React.FC = () => {
             type="text"
             required
             value={payoutDest}
-            onChange={(e) => setPayoutDest(e.target.value)}
+            onChange={(e) => {
+              setWithdrawError(null);
+              setPayoutDest(e.target.value);
+            }}
             placeholder="Nama Bank / E-Wallet & Nomor Rekening"
           />
           <Button

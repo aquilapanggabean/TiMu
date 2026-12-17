@@ -7,9 +7,21 @@ use iam_auth::{
     generate_rds_iam_token, parse_rds_iam_target, should_use_rds_iam_auth, RdsIamTarget,
 };
 use sqlx::{
-    postgres::{PgConnectOptions, PgPoolOptions},
+    postgres::{PgConnectOptions, PgPoolOptions, PgSslMode},
     Executor, PgPool, Postgres, Transaction,
 };
+
+fn enforce_iam_min_ssl(url: &str, opts: PgConnectOptions) -> PgConnectOptions {
+    let lower = url.to_ascii_lowercase();
+    if lower.contains("sslmode=verify-full")
+        || lower.contains("sslmode=verify-ca")
+        || lower.contains("sslmode=require")
+    {
+        opts
+    } else {
+        opts.ssl_mode(PgSslMode::Require)
+    }
+}
 use std::{str::FromStr, time::Duration};
 
 const IAM_TOKEN_REFRESH_SECS: u64 = 600;
@@ -35,6 +47,7 @@ async fn build_connect_options(
     }
 
     if should_use_rds_iam_auth(database_url) {
+        opts = enforce_iam_min_ssl(database_url, opts);
         let target = parse_rds_iam_target(database_url, aws_region)
             .map_err(|e| sqlx::Error::Configuration(e.into()))?;
         let token = generate_rds_iam_token(&target)
@@ -95,6 +108,7 @@ pub async fn create_pool(database_url: &str) -> Result<PgPool, sqlx::Error> {
                         if target.base_url.contains("-pooler") {
                             fresh_opts = fresh_opts.statement_cache_capacity(0);
                         }
+                        fresh_opts = enforce_iam_min_ssl(&target.base_url, fresh_opts);
                         match generate_rds_iam_token(&target).await {
                             Ok(token) => {
                                 fresh_opts = fresh_opts.password(&token);

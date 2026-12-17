@@ -8,14 +8,17 @@ import {
   CheckCircle as CheckCircle2,
   Clock,
   CreditCard,
+  Crown,
   MapPin,
   Plus,
   SealCheck as BadgeCheck,
   ShieldCheck,
   ShieldWarning as ShieldAlert,
+  Trash,
   Users,
   Warning as AlertTriangle,
 } from '@phosphor-icons/react';
+import { toast } from 'sonner';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type {
   Application,
@@ -33,6 +36,7 @@ import {
   getOpportunityPostTierLabel,
   getOpportunityPostTokenCost,
   getTokenPackPriceMinor,
+  isSafeExternalUrl,
   TOKEN_PACKS,
 } from '../lib/domain';
 import { EscrowDummyModal } from '../components/EscrowDummyModal';
@@ -88,6 +92,8 @@ export const EmployerProjectsPage: React.FC = () => {
     retryLoad,
     profile,
     employerProfile,
+    paymentProviders,
+    isDemoWorkspace,
     opportunities,
     applications,
     contracts,
@@ -96,6 +102,8 @@ export const EmployerProjectsPage: React.FC = () => {
     messagesByConversation,
     confirmOpportunityEscrow,
     cancelOpportunityWithRefund,
+    toggleOpportunityPriority,
+    deleteOpportunity,
     openApplicantChat,
     updateApplicationStatus,
     fundContract,
@@ -117,6 +125,7 @@ export const EmployerProjectsPage: React.FC = () => {
   const [prePublishChecked, setPrePublishChecked] = useState(false);
 
   const [cancelRefundOpp, setCancelRefundOpp] = useState<Opportunity | null>(null);
+  const [deleteOppTarget, setDeleteOppTarget] = useState<Opportunity | null>(null);
 
   const [cancelShortlistApp, setCancelShortlistApp] = useState<Application | null>(null);
 
@@ -188,6 +197,8 @@ export const EmployerProjectsPage: React.FC = () => {
   const [modalTokenError, setModalTokenError] = useState<string | null>(null);
   const [quickTopUpBusy, setQuickTopUpBusy] = useState(false);
 
+  const useMidtransSnap = Boolean(paymentProviders?.midtransClientKey) && !isDemoWorkspace && currency === 'IDR';
+
   const handleConfirmPrePublishEscrow = () => {
     if (!pendingEscrowOpp || !prePublishChecked) return;
     const targetOpp = pendingEscrowOpp;
@@ -195,31 +206,39 @@ export const EmployerProjectsPage: React.FC = () => {
     setFeedback(null);
     setModalTokenError(null);
     setPendingEscrowOpp(null);
+
+    const runConfirm = async () => {
+      setBusy(true);
+      const res = await confirmOpportunityEscrow(targetOpp.id);
+      setBusy(false);
+      if (!res.ok) {
+        const msg = res.insufficientTokens
+          ? res.error || `Saldo Token tidak mencukupi (butuh ${requiredTokens} Token).`
+          : res.error || 'Gagal mengonfirmasi pembayaran Escrow.';
+        setFeedback({ type: 'error', text: msg });
+        return { ok: false, error: msg };
+      }
+      setPrePublishChecked(false);
+      setModalTokenError(null);
+      setFeedback({
+        type: 'success',
+        text: easyMode
+          ? `Dana sudah aman di Rekening Bersama dan ${requiredTokens} Token tayang terpotong! Pekerjaan Anda sekarang tayang dan bisa dilamar pekerja.`
+          : `Pembayaran Escrow & pemotongan ${requiredTokens} Token berhasil! Status berubah menjadi Terbuka dan semua pelamar langsung terlihat.`,
+      });
+      return { ok: true };
+    };
+
+    if (useMidtransSnap) {
+      void runConfirm();
+      return;
+    }
+
     setDummyEscrowAction({
       title: `Setoran Escrow · ${targetOpp.title}`,
       subtitle: `Potong ${requiredTokens} Token & kunci dana di Rekening Bersama TiMu`,
       amountMinor: targetOpp.budgetMinor,
-      run: async () => {
-        setBusy(true);
-        const res = await confirmOpportunityEscrow(targetOpp.id);
-        setBusy(false);
-        if (!res.ok) {
-          const msg = res.insufficientTokens
-            ? res.error || `Saldo Token tidak mencukupi (butuh ${requiredTokens} Token).`
-            : res.error || 'Gagal mengonfirmasi pembayaran Escrow.';
-          setFeedback({ type: 'error', text: msg });
-          return { ok: false, error: msg };
-        }
-        setPrePublishChecked(false);
-        setModalTokenError(null);
-        setFeedback({
-          type: 'success',
-          text: easyMode
-            ? `Dana sudah aman di Rekening Bersama dan ${requiredTokens} Token tayang terpotong! Pekerjaan Anda sekarang tayang dan bisa dilamar pekerja.`
-            : `Pembayaran Escrow & pemotongan ${requiredTokens} Token berhasil! Status berubah menjadi Terbuka dan semua pelamar langsung terlihat.`,
-        });
-        return { ok: true };
-      },
+      run: runConfirm,
     });
   };
 
@@ -255,6 +274,38 @@ export const EmployerProjectsPage: React.FC = () => {
           ? `Proyek dibatalkan & dana Escrow ${formatMoney(refunded, refundedCurrency, locale)} dikembalikan ke akun Anda.`
           : 'Draf proyek berhasil dibatalkan.',
     });
+  };
+
+  const handleTogglePriority = async (opp: Opportunity) => {
+    setBusy(true);
+    const nextPriority = !opp.isPriority;
+    const res = await toggleOpportunityPriority(opp.id, nextPriority);
+    setBusy(false);
+    if (!res.ok) {
+      toast.error(res.error || 'Gagal memperbarui status prioritas.');
+      return;
+    }
+    toast.success(
+      nextPriority
+        ? `"${opp.title}" ditandai sebagai Proyek Prioritas di menu Talenta.`
+        : `Label Prioritas pada "${opp.title}" dinonaktifkan.`
+    );
+  };
+
+  const handleConfirmDeleteOpportunity = async () => {
+    if (!deleteOppTarget) return;
+    setBusy(true);
+    const res = await deleteOpportunity(deleteOppTarget.id);
+    setBusy(false);
+    if (!res.ok) {
+      toast.error(res.error || 'Gagal menghapus proyek.');
+      setDeleteOppTarget(null);
+      return;
+    }
+    const deletedTitle = deleteOppTarget.title;
+    setDeleteOppTarget(null);
+    if (selectedOppId === deleteOppTarget.id) setSelectedOppId(null);
+    toast.success(`"${deletedTitle}" berhasil dihapus.`);
   };
 
   const handleConfirmCancelShortlist = async () => {
@@ -293,43 +344,52 @@ export const EmployerProjectsPage: React.FC = () => {
     const { app, opp } = hireConfirmTarget;
     setFeedback(null);
     setHireConfirmTarget(null);
+
+    const runHire = async () => {
+      setBusy(true);
+      const existingConv = conversations.find(
+        (c) => c.employerId === profile?.id && c.talentId === app.talentId
+      );
+      await updateApplicationStatus(app.id, 'hired');
+      const fundRes = await fundContract({
+        conversationId: existingConv?.id,
+        opportunityId: opp.id,
+        talentId: app.talentId,
+        title: opp.title,
+        scopeSummary: opp.deliverableScope,
+        grossAmountMinor: opp.budgetMinor,
+        currency: opp.currency,
+        clickwrapAccepted: true,
+      });
+      setBusy(false);
+
+      if (!fundRes.ok) {
+        const msg = fundRes.error || 'Gagal mengunci dana Escrow.';
+        setFeedback({ type: 'error', text: msg });
+        return { ok: false, error: msg };
+      }
+
+      setHireEscrowChecked(false);
+      setSelectedOppId(null);
+      setFeedback({
+        type: 'success',
+        text: easyMode
+          ? `${getApplicantName(app)} resmi dipilih dan dana ditahan di Rekening Bersama Aman. Pekerjaan kini berstatus Aktif.`
+          : `${getApplicantName(app)} resmi di-hire dan dana ditahan di Escrow (tanpa potongan token tambahan). Status proyek kini Aktif.`,
+      });
+      return { ok: true };
+    };
+
+    if (useMidtransSnap) {
+      void runHire();
+      return;
+    }
+
     setDummyEscrowAction({
       title: `Kunci Dana Kontrak · ${opp.title}`,
       subtitle: `Menunjuk ${getApplicantName(app)} (${app.candidateCode})`,
       amountMinor: opp.budgetMinor,
-      run: async () => {
-        setBusy(true);
-        const existingConv = conversations.find(
-          (c) => c.employerId === profile?.id && c.talentId === app.talentId
-        );
-        await updateApplicationStatus(app.id, 'hired');
-        const fundRes = await fundContract({
-          conversationId: existingConv?.id,
-          opportunityId: opp.id,
-          talentId: app.talentId,
-          title: opp.title,
-          scopeSummary: opp.deliverableScope,
-          grossAmountMinor: opp.budgetMinor,
-          currency: opp.currency,
-        });
-        setBusy(false);
-
-        if (!fundRes.ok) {
-          const msg = fundRes.error || 'Gagal mengunci dana Escrow.';
-          setFeedback({ type: 'error', text: msg });
-          return { ok: false, error: msg };
-        }
-
-        setHireEscrowChecked(false);
-        setSelectedOppId(null);
-        setFeedback({
-          type: 'success',
-          text: easyMode
-            ? `${getApplicantName(app)} resmi dipilih dan dana ditahan di Rekening Bersama Aman. Pekerjaan kini berstatus Aktif.`
-            : `${getApplicantName(app)} resmi di-hire dan dana ditahan di Escrow (tanpa potongan token tambahan). Status proyek kini Aktif.`,
-        });
-        return { ok: true };
-      },
+      run: runHire,
     });
   };
 
@@ -524,16 +584,25 @@ export const EmployerProjectsPage: React.FC = () => {
                 const oppApps = applications.filter((a) => a.opportunityId === opp.id);
                 const appCount = oppApps.length;
                 const canRefund = canCancelOpportunityWithRefund(opp);
+                const canDelete = (opp.quotaFilled || 0) === 0 || opp.status === 'pending_payment' || opp.status === 'closed';
                 return (
                   <div
                     key={opp.id}
-                    className="flex flex-col justify-between rounded-[20px] border border-line bg-surface p-5 sm:p-6 transition-all hover:border-line-strong hover:shadow-card"
+                    className={`flex flex-col justify-between rounded-[20px] border bg-surface p-5 sm:p-6 transition-all hover:border-line-strong hover:shadow-card ${
+                      opp.isPriority ? 'border-brand/40 ring-1 ring-brand/10' : 'border-line'
+                    }`}
                   >
                     <div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <OpportunityStatusBadge status={opp.status} easyMode={easyMode} />
                           <WorkTypeBadge type={opp.opportunityType} easyMode={easyMode} />
+                          {opp.isPriority && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                              <Crown className="h-3 w-3" weight="fill" aria-hidden="true" />
+                              Prioritas
+                            </span>
+                          )}
                         </div>
                         <span className="font-display text-lg font-extrabold text-brand tabular-nums">
                           {formatMoney(opp.budgetMinor, opp.currency, locale)}
@@ -609,7 +678,7 @@ export const EmployerProjectsPage: React.FC = () => {
                             setPrePublishChecked(false);
                             setPendingEscrowOpp(opp);
                           }}
-                          className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gold px-4 text-xs font-extrabold text-gold-fg hover:bg-gold-hover"
+                          className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-brand px-4 text-xs font-extrabold text-brand-fg hover:bg-brand-hover transition-colors"
                         >
                           <CreditCard className="h-4 w-4" aria-hidden="true" />
                           <span>
@@ -625,17 +694,45 @@ export const EmployerProjectsPage: React.FC = () => {
                           <Users className="h-3.5 w-3.5" aria-hidden="true" />
                           {appCount} pelamar
                         </span>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {opp.status !== 'completed' && opp.status !== 'closed' && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleTogglePriority(opp)}
+                              title={opp.isPriority ? 'Nonaktifkan Prioritas' : 'Jadikan Proyek Prioritas'}
+                              className={`inline-flex min-h-[38px] items-center gap-1 rounded-xl border px-3 text-xs font-bold transition-colors ${
+                                opp.isPriority
+                                  ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                  : 'border-line bg-surface text-muted hover:border-line-strong hover:text-ink'
+                              }`}
+                            >
+                              <Crown className="h-3.5 w-3.5" weight={opp.isPriority ? 'fill' : 'regular'} aria-hidden="true" />
+                              <span>Prioritas</span>
+                            </button>
+                          )}
                           {canRefund && (
                             <button
                               type="button"
                               onClick={() => setCancelRefundOpp(opp)}
-                              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-50 px-3 text-xs font-bold text-rose-800 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-200"
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-muted hover:border-status-error-text/30 hover:bg-status-error-bg hover:text-status-error-text transition-colors"
                             >
                               <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>
                                 {opp.status === 'open' ? 'Batalkan & Refund' : 'Batalkan'}
                               </span>
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setDeleteOppTarget(opp)}
+                              title="Hapus proyek permanen"
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-line bg-surface px-2.5 text-xs font-semibold text-status-error-text hover:border-status-error-text/30 hover:bg-status-error-bg transition-colors"
+                            >
+                              <Trash className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Hapus</span>
                             </button>
                           )}
                           <button
@@ -676,9 +773,9 @@ export const EmployerProjectsPage: React.FC = () => {
                 className="rounded-[22px] border-2 border-indigo-500/40 bg-surface p-5 sm:p-6 space-y-5 shadow-card"
               >
                 {/* Shopee-style Top Status Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-500/35 bg-indigo-50 px-4 py-3 text-xs font-bold text-indigo-950 dark:bg-indigo-950/60 dark:text-indigo-100">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/25 bg-brand-soft px-4 py-3 text-xs font-bold text-brand">
                   <span className="inline-flex items-center gap-2">
-                    <Clock className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
+                    <Clock className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
                     <span>
                       Hasil kerja telah diunggah pada{' '}
                       <strong>{formatDateId(ctr.deliverableSubmittedAt || ctr.updatedAt)}</strong>.
@@ -714,7 +811,7 @@ export const EmployerProjectsPage: React.FC = () => {
                   <p className="text-sm text-ink leading-relaxed">
                     {ctr.deliverableNote || 'Pekerja telah menyerahkan hasil akhir.'}
                   </p>
-                  {ctr.deliverableUrl && (
+                  {ctr.deliverableUrl && isSafeExternalUrl(ctr.deliverableUrl) && (
                     <a
                       href={ctr.deliverableUrl}
                       target="_blank"
@@ -747,7 +844,7 @@ export const EmployerProjectsPage: React.FC = () => {
                     data-testid="report-refund-btn"
                     disabled={busy}
                     onClick={() => setDisputeContract(ctr)}
-                    className="flex min-h-[54px] items-center justify-center gap-2 rounded-xl border-2 border-rose-600 bg-rose-50 px-5 text-sm font-extrabold text-rose-800 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-200 transition-colors"
+                    className="flex min-h-[54px] items-center justify-center gap-2 rounded-xl border border-status-error-text/30 bg-status-error-bg px-5 text-sm font-extrabold text-status-error-text hover:opacity-90 transition-colors"
                   >
                     <ShieldAlert className="h-5 w-5" aria-hidden="true" />
                     <span>
@@ -822,7 +919,7 @@ export const EmployerProjectsPage: React.FC = () => {
                   </div>
 
                   {ctr.escrowStatus === 'disputed' && ctr.dispute && (
-                    <div className="rounded-xl border border-rose-500/40 bg-rose-50 p-3 text-xs font-semibold text-rose-900 dark:bg-rose-950/50 dark:text-rose-200">
+                    <div className="rounded-xl border border-status-error-text/25 bg-status-error-bg p-3 text-xs font-semibold text-status-error-text">
                       <p className="font-extrabold">
                         Laporan Dalam Peninjauan · Dana {escrowLabel} Dibekukan
                       </p>
@@ -862,7 +959,7 @@ export const EmployerProjectsPage: React.FC = () => {
                         type="button"
                         disabled={busy}
                         onClick={() => setDisputeContract(ctr)}
-                        className="min-h-[42px] rounded-xl border border-rose-500/50 bg-rose-50 px-3.5 text-xs font-bold text-rose-800 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-200"
+                        className="min-h-[42px] rounded-xl border border-line bg-surface px-3.5 text-xs font-bold text-status-error-text hover:border-status-error-text/30 hover:bg-status-error-bg"
                       >
                         {easyMode ? 'Laporkan Masalah' : 'Ajukan Pengembalian / Report'}
                       </button>
@@ -1004,7 +1101,7 @@ export const EmployerProjectsPage: React.FC = () => {
                 <div
                   role="alert"
                   data-testid="insufficient-tokens-box"
-                  className="rounded-2xl border border-rose-500/40 bg-rose-50 p-4 space-y-3 text-rose-900 dark:bg-rose-950/60 dark:text-rose-100"
+                  className="rounded-2xl border border-status-error-text/25 bg-status-error-bg p-4 space-y-3 text-status-error-text"
                 >
                   <p className="text-xs font-bold leading-relaxed">
                     {modalTokenError ||
@@ -1073,7 +1170,7 @@ export const EmployerProjectsPage: React.FC = () => {
       >
         {cancelRefundOpp && (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-rose-500/40 bg-rose-50 p-4 text-sm text-rose-900 dark:bg-rose-950/50 dark:text-rose-200 space-y-1.5">
+            <div className="rounded-2xl border border-status-error-text/25 bg-status-error-bg p-4 text-sm text-status-error-text space-y-1.5">
               <p className="font-bold">Yakin ingin membatalkan "{cancelRefundOpp.title}"?</p>
               <p className="text-xs leading-relaxed">
                 {cancelRefundOpp.status === 'open'
@@ -1136,7 +1233,7 @@ export const EmployerProjectsPage: React.FC = () => {
             <p className="text-sm leading-relaxed text-muted">{selectedOpp.description}</p>
 
             {selectedOpp.status === 'pending_payment' && (
-              <div className="rounded-2xl border border-amber-500/50 bg-amber-50 p-4 text-xs text-amber-950 dark:bg-amber-950/60 dark:text-amber-100 space-y-2.5">
+              <div className="rounded-2xl border border-status-warning-text/25 bg-status-warning-bg p-4 text-xs text-status-warning-text space-y-2.5">
                 <p className="font-bold">
                   Proyek masih berstatus Menunggu Pembayaran dan belum terlihat oleh talenta.
                 </p>
@@ -1146,7 +1243,7 @@ export const EmployerProjectsPage: React.FC = () => {
                     setPrePublishChecked(false);
                     setPendingEscrowOpp(selectedOpp);
                   }}
-                  className="min-h-[40px] rounded-xl bg-gold px-4 text-xs font-extrabold text-gold-fg"
+                  className="min-h-[40px] rounded-xl bg-brand px-4 text-xs font-extrabold text-brand-fg hover:bg-brand-hover"
                 >
                   Bayar {escrowLabel} & Tayangkan
                 </button>
@@ -1165,7 +1262,7 @@ export const EmployerProjectsPage: React.FC = () => {
                       <span className="font-bold text-ink">{ctr.talentName}</span>
                       <EscrowStatusBadge status={ctr.escrowStatus} easyMode={easyMode} />
                     </div>
-                    {ctr.deliverableUrl && (
+                    {ctr.deliverableUrl && isSafeExternalUrl(ctr.deliverableUrl) && (
                       <a
                         href={ctr.deliverableUrl}
                         target="_blank"
@@ -1190,7 +1287,7 @@ export const EmployerProjectsPage: React.FC = () => {
                           type="button"
                           disabled={busy}
                           onClick={() => setDisputeContract(ctr)}
-                          className="min-h-[42px] rounded-xl border border-rose-500/50 bg-rose-50 px-3 text-xs font-bold text-rose-800 dark:bg-rose-950/60 dark:text-rose-200"
+                          className="min-h-[42px] rounded-xl border border-line bg-surface px-3 text-xs font-bold text-status-error-text hover:bg-status-error-bg"
                         >
                           Report
                         </button>
@@ -1310,7 +1407,7 @@ export const EmployerProjectsPage: React.FC = () => {
 
                       {/* Direct Portfolio & Free Chat Bar */}
                       <div className="flex flex-wrap items-center gap-2">
-                        {app.portfolioLink && (
+                        {app.portfolioLink && isSafeExternalUrl(app.portfolioLink) && (
                           <a
                             href={app.portfolioLink}
                             target="_blank"
@@ -1351,12 +1448,20 @@ export const EmployerProjectsPage: React.FC = () => {
                             data-testid={`cancel-shortlist-${app.id}`}
                             disabled={busy}
                             onClick={() => setCancelShortlistApp(app)}
-                            className="flex-1 min-h-[42px] rounded-xl border border-rose-500/40 bg-rose-50 px-3 text-xs font-bold text-rose-800 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-200"
+                            className="flex-1 min-h-[42px] rounded-xl border border-line bg-surface px-3 text-xs font-bold text-status-error-text hover:bg-status-error-bg"
                           >
                             {easyMode ? 'Batal Calon Pilihan' : 'Batal Shortlist'}
                           </button>
                         )}
-                        {app.status !== 'hired' ? (
+                        {selectedOpp.opportunityType !== 'escrow_gig' ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenApplicantChat(app)}
+                            className="flex-1 min-h-[42px] rounded-xl border border-brand/40 bg-brand-soft/60 px-3 text-xs font-bold text-brand hover:bg-brand-soft"
+                          >
+                            Lowongan Pasif (Non-Escrow) · Lanjut Rekrut di Luar Platform
+                          </button>
+                        ) : app.status !== 'hired' ? (
                           <button
                             type="button"
                             data-testid={`hire-applicant-${app.id}`}
@@ -1473,9 +1578,10 @@ export const EmployerProjectsPage: React.FC = () => {
                   className="mt-0.5 h-4 w-4 accent-brand"
                 />
                 <span>
-                  {easyMode
-                    ? 'Saya yakin membuka Rekening Bersama Aman untuk pekerjaan ini.'
-                    : 'Saya yakin membuka Escrow untuk proyek ini.'}
+                  <strong>Persetujuan Clickwrap (PP 71/2019 &amp; Pasal 1601b KUHPerdata):</strong>{' '}
+                  Saya menyetujui kontrak pemborongan jasa berbasis deliverables ini (90% Direct
+                  Payout ke Talenta, 10% biaya platform), termasuk pengingat tinjauan 24 jam &amp; 60 jam
+                  sebelum auto-release 72 jam serta mediasi ODR (PP 80/2019).
                 </span>
               </label>
 
@@ -1509,7 +1615,7 @@ export const EmployerProjectsPage: React.FC = () => {
       >
         {releaseConfirmContract && (
           <div className="space-y-4">
-            <div className="flex items-start gap-3 rounded-2xl border border-amber-500/50 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-950/60 dark:text-amber-100">
+            <div className="flex items-start gap-3 rounded-2xl border border-status-warning-text/25 bg-status-warning-bg p-4 text-sm text-status-warning-text">
               <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
               <p className="font-semibold leading-relaxed">
                 Pastikan hasil kerja sudah sesuai. Dana sebesar{' '}
@@ -1637,6 +1743,43 @@ export const EmployerProjectsPage: React.FC = () => {
           return dummyEscrowAction.run();
         }}
       />
+
+      {/* MODAL: DELETE OPPORTUNITY PERMANENTLY */}
+      <Modal
+        open={Boolean(deleteOppTarget)}
+        onClose={() => setDeleteOppTarget(null)}
+        title="Hapus Proyek Secara Permanen"
+      >
+        {deleteOppTarget && (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-status-error-text/25 bg-status-error-bg p-4 text-sm text-status-error-text space-y-1.5">
+              <p className="font-bold">Yakin ingin menghapus &ldquo;{deleteOppTarget.title}&rdquo;?</p>
+              <p className="text-xs leading-relaxed">
+                Proyek dan daftar pelamar terkait akan dihapus dari daftar UMKM maupun feed Talenta.
+              </p>
+            </div>
+            <div className="flex gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDeleteOppTarget(null)}
+                className="flex-1"
+              >
+                Batal
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={busy}
+                onClick={() => void handleConfirmDeleteOpportunity()}
+                className="flex-1"
+              >
+                {busy ? 'Menghapus...' : 'Ya, Hapus Proyek'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };

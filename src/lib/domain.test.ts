@@ -80,8 +80,8 @@ test('Token packs and subscriptions match exact IDR and USD PRD rates', () => {
   assert.equal(getTokenPackPriceMinor(pack1, 'USD'), 100);
   assert.equal(getTokenPackPriceMinor(pack5, 'IDR'), 50000);
   assert.equal(getTokenPackPriceMinor(pack5, 'USD'), 500);
-  assert.equal(getTokenPackPriceMinor(pack15, 'IDR'), 140000);
-  assert.equal(getTokenPackPriceMinor(pack15, 'USD'), 1400);
+  assert.equal(getTokenPackPriceMinor(pack15, 'IDR'), 150000);
+  assert.equal(getTokenPackPriceMinor(pack15, 'USD'), 1500);
 
   assert.equal(getSubscriptionPriceMinor('employer_premium', 'IDR'), 100000);
   assert.equal(getSubscriptionPriceMinor('employer_premium', 'USD'), 699);

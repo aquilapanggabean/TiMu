@@ -417,3 +417,81 @@ export interface AdminAuditLogItem {
   occurredAtWib: string;
   chainKey?: string;
 }
+
+export type LegalEntityType = 'individual' | 'company_pt' | 'company_cv';
+
+export interface ComplianceFlags {
+  directPayoutMode: boolean;
+  enablePmk37Pph22: boolean;
+  isPkpPpnEnabled: boolean;
+  pjpProvider: string;
+  pjpIsSandbox: boolean;
+}
+
+export interface ComplianceProfile {
+  legalEntityType: LegalEntityType;
+  nikNpwpMasked?: string;
+  hasTaxAddress: boolean;
+  payoutBankCode?: string;
+  payoutAccountMasked?: string;
+  payoutAccountHolderName?: string;
+  pmk37Under500mDeclared: boolean;
+  pmk37DeclarationS3Key?: string;
+  pmk37SkbS3Key?: string;
+  annualGrossMinor: number;
+  flags: ComplianceFlags;
+}
+
+export interface PayoutLedgerItem {
+  id: string;
+  contractId: string;
+  provider: string;
+  providerPayoutId?: string;
+  grossAmountMinor: number;
+  platformFeeMinor: number;
+  pph22WithheldMinor: number;
+  ppnOnFeeMinor: number;
+  netTalentMinor: number;
+  currency: CurrencyCode;
+  destinationMasked?: string;
+  status: 'queued' | 'disbursed' | 'failed' | 'requires_bank_details';
+  failureReason?: string;
+  createdAt: string;
+  disbursedAt?: string;
+}
+
+export interface ContractTaxDocuments {
+  contractId: string;
+  contractTitle: string;
+  contractType: string;
+  escrowStatus: string;
+  currency: CurrencyCode;
+  issuedAt: string;
+  clickwrapVersion?: string;
+  clickwrapSummaryHash?: string;
+  talentServiceInvoice: {
+    documentNumber: string;
+    issuerName: string;
+    issuerEntityType: string;
+    issuerTaxIdMasked?: string;
+    recipientName: string;
+    recipientEntityType: string;
+    recipientTaxIdMasked?: string;
+    grossServiceMinor: number;
+    pph22WithheldMinor: number;
+    netAfterTaxMinor: number;
+    taxGuidanceNote: string;
+  };
+  platformFeeReceipt: {
+    documentNumber: string;
+    issuerName: string;
+    recipientName: string;
+    feeBaseMinor: number;
+    dppNilaiLainMinor: number;
+    ppnMinor: number;
+    totalWithPpnMinor: number;
+    isPkpActive: boolean;
+    vatNote: string;
+  };
+  psak115Note: string;
+}

@@ -3,6 +3,7 @@ pub mod auth;
 pub mod billing;
 pub mod certificates;
 pub mod chat;
+pub mod compliance;
 pub mod contracts;
 pub mod employer;
 pub mod health;
@@ -16,7 +17,7 @@ use axum::{
     extract::DefaultBodyLimit,
     http::{HeaderName, HeaderValue, Method},
     middleware,
-    routing::{get, patch, post},
+    routing::{delete, get, patch, post},
     Json, Router,
 };
 use std::time::Duration;
@@ -76,9 +77,12 @@ const LIMIT_WEBHOOK_JSON: usize = 256 * 1024;
         talent::withdraw_wallet,
         employer::update_employer_profile,
         employer::unlock_talent,
+        employer::refund_unlock_no_deal,
         employer::create_opportunity,
         employer::confirm_opportunity_escrow,
         employer::cancel_opportunity_refund,
+        employer::update_opportunity_priority,
+        employer::delete_opportunity,
         employer::open_applicant_chat,
         employer::update_application_status,
         contracts::fund_contract,
@@ -107,7 +111,12 @@ const LIMIT_WEBHOOK_JSON: usize = 256 * 1024;
         admin::list_admin_users,
         admin::list_admin_audit_logs,
         admin::list_admin_certificates,
-        admin::revoke_certificate
+        admin::revoke_certificate,
+        compliance::get_compliance_profile,
+        compliance::update_compliance_profile,
+        compliance::list_payout_ledgers,
+        compliance::export_personal_data,
+        compliance::get_contract_tax_documents
     )
 )]
 pub struct ApiDoc;
@@ -157,6 +166,7 @@ pub fn build_router(state: AppState) -> Router {
     let auth_public_limiter = IpRateLimiter::new(30, 60).with_trust_cdn_headers(trust_cdn);
     let webhook_limiter = IpRateLimiter::new(120, 60).with_trust_cdn_headers(trust_cdn);
     let sensitive_action_limiter = IpRateLimiter::new(40, 60).with_trust_cdn_headers(trust_cdn);
+    let general_api_limiter = IpRateLimiter::new(120, 60).with_trust_cdn_headers(trust_cdn);
     let admin_limiter = IpRateLimiter::new(60, 60).with_trust_cdn_headers(trust_cdn);
 
     let compression = CompressionLayer::new()
@@ -173,11 +183,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/logout-all", post(auth::logout_all))
         .route("/api/account/erasure", post(auth::erase_account_uu_pdp))
-        .layer(RequestBodyLimitLayer::new(LIMIT_COMPACT_JSON))
-        .layer(middleware::from_fn_with_state(
+        .route_layer(middleware::from_fn_with_state(
             auth_public_limiter.clone(),
             rate_limit_middleware,
         ))
+        .layer(RequestBodyLimitLayer::new(LIMIT_COMPACT_JSON))
         .layer(TimeoutLayer::new(Duration::from_secs(15)));
 
     let public_cert_route = Router::new()
@@ -185,18 +195,18 @@ pub fn build_router(state: AppState) -> Router {
             "/api/certificates/:code",
             get(certificates::verify_certificate),
         )
-        .layer(middleware::from_fn_with_state(
+        .route_layer(middleware::from_fn_with_state(
             auth_public_limiter,
             rate_limit_middleware,
         ));
 
     let webhook_routes = Router::new()
         .route("/api/webhooks/midtrans", post(webhooks::midtrans_webhook))
-        .layer(RequestBodyLimitLayer::new(LIMIT_WEBHOOK_JSON))
-        .layer(middleware::from_fn_with_state(
+        .route_layer(middleware::from_fn_with_state(
             webhook_limiter,
             rate_limit_middleware,
         ))
+        .layer(RequestBodyLimitLayer::new(LIMIT_WEBHOOK_JSON))
         .layer(TimeoutLayer::new(Duration::from_secs(20)));
 
     let rate_limited_upload_routes = Router::new()
@@ -204,18 +214,26 @@ pub fn build_router(state: AppState) -> Router {
             "/api/uploads/presign",
             post(uploads::presign_upload).get(uploads::presign_download),
         )
-        .layer(RequestBodyLimitLayer::new(LIMIT_COMPACT_JSON))
-        .layer(middleware::from_fn_with_state(
+        .route_layer(middleware::from_fn_with_state(
             sensitive_action_limiter.clone(),
             rate_limit_middleware,
-        ));
+        ))
+        .layer(RequestBodyLimitLayer::new(LIMIT_COMPACT_JSON));
 
     // RequestBodyLimitLayer MUST sit outside idempotency_middleware so oversized payloads fail 413 early
     let idempotent_financial_routes = Router::new()
         .route("/api/employer/unlock-talent", post(employer::unlock_talent))
         .route(
+            "/api/conversations/:id/refund-unlock-no-deal",
+            post(employer::refund_unlock_no_deal),
+        )
+        .route(
             "/api/employer/opportunities/:id/confirm-escrow",
             post(employer::confirm_opportunity_escrow),
+        )
+        .route(
+            "/api/employer/opportunities/:id/cancel-refund",
+            post(employer::cancel_opportunity_refund),
         )
         .route("/api/contracts/fund", post(contracts::fund_contract))
         .route(
@@ -232,11 +250,11 @@ pub fn build_router(state: AppState) -> Router {
             state.clone(),
             idempotency_middleware,
         ))
-        .layer(RequestBodyLimitLayer::new(LIMIT_RICH_JSON))
-        .layer(middleware::from_fn_with_state(
+        .route_layer(middleware::from_fn_with_state(
             sensitive_action_limiter,
             rate_limit_middleware,
-        ));
+        ))
+        .layer(RequestBodyLimitLayer::new(LIMIT_RICH_JSON));
 
     let compact_mutation_routes = Router::new()
         .route(
@@ -247,6 +265,14 @@ pub fn build_router(state: AppState) -> Router {
             "/api/conversations/:id/contact-consent",
             post(chat::grant_contact_consent).delete(chat::revoke_contact_consent),
         )
+        .route(
+            "/api/compliance/profile",
+            post(compliance::update_compliance_profile),
+        )
+        .route_layer(middleware::from_fn_with_state(
+            general_api_limiter.clone(),
+            rate_limit_middleware,
+        ))
         .layer(RequestBodyLimitLayer::new(LIMIT_COMPACT_JSON));
 
     let rich_mutation_routes = Router::new()
@@ -272,8 +298,12 @@ pub fn build_router(state: AppState) -> Router {
             post(employer::create_opportunity),
         )
         .route(
-            "/api/employer/opportunities/:id/cancel-refund",
-            post(employer::cancel_opportunity_refund),
+            "/api/employer/opportunities/:id/priority",
+            patch(employer::update_opportunity_priority),
+        )
+        .route(
+            "/api/employer/opportunities/:id",
+            delete(employer::delete_opportunity),
         )
         .route(
             "/api/applications/:id/open-chat",
@@ -294,6 +324,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/contracts/:id/dispute", post(contracts::file_dispute))
         .route("/api/contracts/:id/review", post(contracts::create_review))
         .route("/api/conversations/:id/messages", post(chat::send_message))
+        .route_layer(middleware::from_fn_with_state(
+            general_api_limiter.clone(),
+            rate_limit_middleware,
+        ))
         .layer(RequestBodyLimitLayer::new(LIMIT_RICH_JSON));
 
     let mut read_routes = Router::new()
@@ -320,11 +354,29 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/payments/:orderId/status",
             get(billing::get_payment_status),
+        )
+        .route(
+            "/api/compliance/profile",
+            get(compliance::get_compliance_profile),
+        )
+        .route(
+            "/api/compliance/data-export",
+            get(compliance::export_personal_data),
+        )
+        .route("/api/payout-ledgers", get(compliance::list_payout_ledgers))
+        .route(
+            "/api/contracts/:id/tax-documents",
+            get(compliance::get_contract_tax_documents),
         );
 
     if state.config.app_env != "production" {
         read_routes = read_routes.route("/api/openapi.json", get(openapi_json));
     }
+
+    let read_routes = read_routes.route_layer(middleware::from_fn_with_state(
+        general_api_limiter,
+        rate_limit_middleware,
+    ));
 
     let mut admin_routes = Router::new()
         .route("/api/admin/overview", get(admin::get_admin_overview))
@@ -354,11 +406,11 @@ pub fn build_router(state: AppState) -> Router {
     }
 
     let admin_routes = admin_routes
-        .layer(RequestBodyLimitLayer::new(LIMIT_COMPACT_JSON))
-        .layer(middleware::from_fn_with_state(
+        .route_layer(middleware::from_fn_with_state(
             admin_limiter,
             rate_limit_middleware,
-        ));
+        ))
+        .layer(RequestBodyLimitLayer::new(LIMIT_COMPACT_JSON));
 
     let compressed_api = Router::new()
         .merge(public_cert_route)
@@ -371,11 +423,22 @@ pub fn build_router(state: AppState) -> Router {
         .layer(compression)
         .layer(TimeoutLayer::new(Duration::from_secs(25)));
 
+    let metrics_route = if state.config.app_env == "production" {
+        Router::new()
+            .route("/metrics", get(metrics_handler))
+            .route_layer(middleware::from_extractor_with_state::<
+                AdminContext,
+                AppState,
+            >(state.clone()))
+    } else {
+        Router::new().route("/metrics", get(metrics_handler))
+    };
+
     // `/ws`, `/livez`, `/readyz`, `/metrics` remain isolated from HTTP Compression & Timeout layers
     Router::new()
         .route("/livez", get(health::livez))
         .route("/readyz", get(health::readyz))
-        .route("/metrics", get(metrics_handler))
+        .merge(metrics_route)
         .route("/ws", get(ws::ws_handler))
         .merge(compact_auth_routes)
         .merge(webhook_routes)

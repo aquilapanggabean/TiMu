@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowSquareOut,
+  FileText,
   Phone,
   ShieldCheck,
   ShieldWarning,
@@ -16,8 +17,14 @@ import {
   canFileDispute,
   canTalentSubmitDeliverable,
   formatMoney,
+  isSafeExternalUrl,
 } from '../lib/domain';
-import type { ContactConsentStatusResponse, SharedContactsResponse } from '../types/timu';
+import { fetchContractTaxDocuments } from '../lib/complianceApi';
+import type {
+  ContactConsentStatusResponse,
+  ContractTaxDocuments,
+  SharedContactsResponse,
+} from '../types/timu';
 import { EscrowVaultCard } from '../components/EscrowVaultCard';
 import { Modal } from '../components/Modal';
 import { EmptyState, PageErrorState, PageSkeleton } from '../components/StateBlocks';
@@ -106,6 +113,24 @@ export const WorkspaceProjectPage: React.FC = () => {
 
   // Revision & Double Confirmation Release Modal (M2) state
   const [revisionOpen, setRevisionOpen] = useState(false);
+  const [taxDocsOpen, setTaxDocsOpen] = useState(false);
+  const [taxDocs, setTaxDocs] = useState<ContractTaxDocuments | null>(null);
+  const [taxDocsLoading, setTaxDocsLoading] = useState(false);
+  const [taxDocsError, setTaxDocsError] = useState<string | null>(null);
+
+  const handleOpenTaxDocs = async () => {
+    if (!contract) return;
+    setTaxDocsOpen(true);
+    setTaxDocsLoading(true);
+    setTaxDocsError(null);
+    try {
+      setTaxDocs(await fetchContractTaxDocuments(contract.id));
+    } catch (err) {
+      setTaxDocsError(err instanceof Error ? err.message : 'Gagal memuat dokumen pajak kontrak.');
+    } finally {
+      setTaxDocsLoading(false);
+    }
+  };
   const [revisionNote, setRevisionNote] = useState('');
   const [releaseConfirmOpen, setReleaseConfirmOpen] = useState(false);
   const [releaseChecked, setReleaseChecked] = useState(true);
@@ -312,6 +337,10 @@ export const WorkspaceProjectPage: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2.5">
           <EscrowStatusBadge status={contract.escrowStatus} easyMode={easyMode} />
+          <Button type="button" variant="outline" size="sm" onClick={() => void handleOpenTaxDocs()}>
+            <FileText className="h-4 w-4" aria-hidden="true" />
+            <span>Dokumen Invoice &amp; Pajak</span>
+          </Button>
           {canFileDispute(contract.escrowStatus) && (
             <Link
               to={`/workspace/${contract.id}/dispute`}
@@ -374,15 +403,17 @@ export const WorkspaceProjectPage: React.FC = () => {
                     {contract.deliverableNote ||
                       'Berkas hasil kerja telah diunggah talenta dan siap diperiksa dalam jendela 3×24 jam.'}
                   </p>
-                  <a
-                    href={contract.deliverableUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-[44px] items-center gap-1.5 type-label-ui text-brand hover:underline"
-                  >
-                    <span>Buka Tautan Deliverable</span>
-                    <ArrowSquareOut className="h-4 w-4" weight="bold" aria-hidden="true" />
-                  </a>
+                  {isSafeExternalUrl(contract.deliverableUrl) && (
+                    <a
+                      href={contract.deliverableUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 type-label-ui text-brand hover:underline"
+                    >
+                      <span>Buka Tautan Deliverable</span>
+                      <ArrowSquareOut className="h-4 w-4" weight="bold" aria-hidden="true" />
+                    </a>
+                  )}
                 </div>
               ) : (
                 <p className="type-body text-muted">{contract.scopeSummary}</p>
@@ -585,20 +616,22 @@ export const WorkspaceProjectPage: React.FC = () => {
 
                   {sharedContacts ? (
                     <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
-                      <Button asChild variant="emerald" size="sm">
-                        <a
-                          href={sharedContacts.whatsappDeepLink}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-mono-num"
-                        >
-                          WhatsApp (
-                          {isEmployer
-                            ? sharedContacts.talentPhone
-                            : sharedContacts.employerPhone}
-                          )
-                        </a>
-                      </Button>
+                      {isSafeExternalUrl(sharedContacts.whatsappDeepLink) && (
+                        <Button asChild variant="emerald" size="sm">
+                          <a
+                            href={sharedContacts.whatsappDeepLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-mono-num"
+                          >
+                            WhatsApp (
+                            {isEmployer
+                              ? sharedContacts.talentPhone
+                              : sharedContacts.employerPhone}
+                            )
+                          </a>
+                        </Button>
+                      )}
                       <button
                         type="button"
                         disabled={consentBusy}
@@ -802,6 +835,109 @@ export const WorkspaceProjectPage: React.FC = () => {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={taxDocsOpen}
+        onClose={() => setTaxDocsOpen(false)}
+        title="Dokumen Invoice Jasa & Kuitansi Biaya Platform"
+        description="Pemisahan dokumen sesuai PSAK 115 (Agen vs Prinsipal), PMK 168/2023, PMK 131/2024, dan PMK 37/2025."
+      >
+        {taxDocsLoading ? (
+          <p className="py-6 text-center text-sm text-muted">Memuat dokumen pajak kontrak...</p>
+        ) : taxDocsError ? (
+          <p className="rounded-xl bg-status-error-bg p-3 text-xs font-semibold text-status-error-text">
+            {taxDocsError}
+          </p>
+        ) : taxDocs ? (
+          <div className="space-y-4 text-xs sm:text-sm">
+            <div className="rounded-xl border border-line bg-canvas p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-bold text-ink">1. Invoice Jasa Proyek (atas nama Talenta)</p>
+                <Badge variant="brand" className="font-mono-num">
+                  {taxDocs.talentServiceInvoice.documentNumber}
+                </Badge>
+              </div>
+              <p className="text-muted">
+                Penerbit: <strong className="text-ink">{taxDocs.talentServiceInvoice.issuerName}</strong>{' '}
+                ({taxDocs.talentServiceInvoice.issuerEntityType}
+                {taxDocs.talentServiceInvoice.issuerTaxIdMasked
+                  ? ` · ${taxDocs.talentServiceInvoice.issuerTaxIdMasked}`
+                  : ''}
+                )
+              </p>
+              <p className="text-muted">
+                Ditujukan ke: <strong className="text-ink">{taxDocs.talentServiceInvoice.recipientName}</strong>{' '}
+                ({taxDocs.talentServiceInvoice.recipientEntityType})
+              </p>
+              <div className="grid grid-cols-3 gap-2 border-t border-line pt-2 font-mono-num">
+                <div>
+                  <p className="text-[11px] text-muted">Nilai Bruto Jasa</p>
+                  <p className="font-bold text-ink">
+                    {formatMoney(taxDocs.talentServiceInvoice.grossServiceMinor, taxDocs.currency, locale)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-muted">PPh 22 Platform</p>
+                  <p className="font-bold text-ink">
+                    {formatMoney(taxDocs.talentServiceInvoice.pph22WithheldMinor, taxDocs.currency, locale)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-muted">Net Setelah PPh</p>
+                  <p className="font-bold text-emerald-ink">
+                    {formatMoney(taxDocs.talentServiceInvoice.netAfterTaxMinor, taxDocs.currency, locale)}
+                  </p>
+                </div>
+              </div>
+              <p className="text-xs text-muted">{taxDocs.talentServiceInvoice.taxGuidanceNote}</p>
+            </div>
+
+            <div className="rounded-xl border border-line bg-canvas p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-bold text-ink">2. Kuitansi Biaya Layanan Platform (10%)</p>
+                <Badge variant="gold" className="font-mono-num">
+                  {taxDocs.platformFeeReceipt.documentNumber}
+                </Badge>
+              </div>
+              <p className="text-muted">
+                Penerbit: <strong className="text-ink">{taxDocs.platformFeeReceipt.issuerName}</strong> ·
+                Penerima: <strong className="text-ink">{taxDocs.platformFeeReceipt.recipientName}</strong>
+              </p>
+              <div className="grid grid-cols-3 gap-2 border-t border-line pt-2 font-mono-num">
+                <div>
+                  <p className="text-[11px] text-muted">Biaya Layanan 10%</p>
+                  <p className="font-bold text-ink">
+                    {formatMoney(taxDocs.platformFeeReceipt.feeBaseMinor, taxDocs.currency, locale)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-muted">DPP Nilai Lain (11/12)</p>
+                  <p className="font-bold text-ink">
+                    {formatMoney(taxDocs.platformFeeReceipt.dppNilaiLainMinor, taxDocs.currency, locale)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-muted">PPN (Efektif 11%)</p>
+                  <p className="font-bold text-ink">
+                    {formatMoney(taxDocs.platformFeeReceipt.ppnMinor, taxDocs.currency, locale)}
+                  </p>
+                </div>
+              </div>
+              <p className="text-xs text-muted">{taxDocs.platformFeeReceipt.vatNote}</p>
+            </div>
+
+            <p className="rounded-xl bg-subtle p-3 text-xs text-muted">{taxDocs.psak115Note}</p>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => window.print()}>
+                Cetak / Simpan PDF
+              </Button>
+              <Button type="button" variant="brand" onClick={() => setTaxDocsOpen(false)}>
+                Tutup
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </Modal>
     </div>
   );

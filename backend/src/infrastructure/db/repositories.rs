@@ -6,7 +6,9 @@ use uuid::Uuid;
 
 use crate::domain::blind_card::{build_blind_talent_card, CandidateRecord};
 use crate::domain::first_quest::REVIEW_WINDOW_HOURS;
-use crate::domain::money::calculate_escrow_breakdown;
+use crate::domain::money::{
+    calculate_escrow_breakdown, compute_pph22_pmk37, compute_ppn_on_fee_pmk131,
+};
 use crate::domain::ranking::{calculate_distance_km, calculate_timezone_overlap_hours};
 use crate::domain::state_machine::{
     can_cancel_opportunity_with_refund, can_cancel_shortlist, can_employer_approve_release,
@@ -1681,19 +1683,30 @@ pub async fn deduct_tokens_tx(
     Ok(balance)
 }
 
-/// Executes atomic escrow release (90% wallet credit, 10% platform fee, +75 EXP, badge, certificate, audit log).
+#[derive(Debug, Clone, Copy)]
+pub struct ReleaseComplianceOptions<'a> {
+    pub enable_pmk37_pph22: bool,
+    pub is_pkp_ppn_enabled: bool,
+    pub direct_payout_mode: bool,
+    pub payout_provider_name: &'a str,
+    pub payout_is_sandbox: bool,
+}
+
+/// Executes atomic escrow release (90% direct payout ledger + tax/invoice compliance, 10% platform fee, +75 EXP, badge, certificate, audit log).
 /// Used both by `POST /api/contracts/:id/release` and the 72h background `auto_release_escrow` scheduler.
 pub async fn execute_escrow_release_tx(
     tx: &mut Transaction<'_, Postgres>,
     contract_id: &str,
     actor_user_id: Option<&str>,
     actor_role: &str,
+    compliance: ReleaseComplianceOptions<'_>,
 ) -> Result<
     (
         VerifiableCertificate,
         SkillBadge,
         Option<ChatMessage>,
         String,
+        Option<String>,
     ),
     AppError,
 > {
@@ -1738,20 +1751,54 @@ pub async fn execute_escrow_release_tx(
     }
 
     let now = Utc::now();
+    let ym = now.format("%Y%m");
+    let doc_suffix = &Uuid::new_v4().simple().to_string()[..6].to_ascii_uppercase();
+    let invoice_number = format!("INV-TIMU-{ym}-{doc_suffix}");
+    let fee_receipt_number = format!("RCP-TIMU-{ym}-{doc_suffix}");
+
     sqlx::query(
-        "UPDATE escrow_contracts SET escrow_status = 'released', updated_at = $1 WHERE id = $2",
+        r#"
+        UPDATE escrow_contracts
+        SET escrow_status = 'released',
+            invoice_number = COALESCE(invoice_number, $1),
+            service_fee_receipt_number = COALESCE(service_fee_receipt_number, $2),
+            updated_at = $3
+        WHERE id = $4
+        "#,
     )
+    .bind(&invoice_number)
+    .bind(&fee_receipt_number)
     .bind(now)
     .bind(&locked.id)
     .execute(&mut **tx)
     .await?;
 
     if !locked.opportunity_id.is_empty() && locked.opportunity_id != "direct_hire" {
-        sqlx::query("UPDATE opportunities SET status = 'completed', updated_at = $1 WHERE id = $2")
-            .bind(now)
-            .bind(&locked.opportunity_id)
-            .execute(&mut **tx)
-            .await?;
+        sqlx::query(
+            r#"
+            UPDATE opportunities
+            SET status = 'completed', updated_at = $1
+            WHERE id = $2
+              AND quota_filled >= quota_total
+              AND NOT EXISTS (
+                  SELECT 1 FROM escrow_contracts
+                  WHERE opportunity_id = $2
+                    AND id <> $3
+                    AND escrow_status IN (
+                        'pending_funding',
+                        'funded',
+                        'deliverable_submitted',
+                        'revision_requested',
+                        'disputed'
+                    )
+              )
+            "#,
+        )
+        .bind(now)
+        .bind(&locked.opportunity_id)
+        .bind(&locked.id)
+        .execute(&mut **tx)
+        .await?;
     }
 
     let business_name: String =
@@ -1767,26 +1814,134 @@ pub async fn execute_escrow_release_tx(
         .await?
         .unwrap_or_else(|| "Talenta TiMu".to_string());
 
-    // 1. Wallet credit (90%) + Platform fee log (10%)
+    // 1. Direct Payout Ledger (PBI 10/2025 + PSAK 115 / PMK 37/2025 / PMK 131/2024) & compatibility wallet log
+    #[derive(FromRow)]
+    struct TalentTaxPayoutRow {
+        legal_entity_type: String,
+        pmk37_under_500m_declared: bool,
+        pmk37_skb_s3_key: Option<String>,
+        payout_bank_code: Option<String>,
+        payout_account_masked: Option<String>,
+    }
+    let talent_vault: Option<TalentTaxPayoutRow> = sqlx::query_as(
+        r#"
+        SELECT legal_entity_type, pmk37_under_500m_declared, pmk37_skb_s3_key,
+               payout_bank_code, payout_account_masked
+        FROM user_pii_vault
+        WHERE user_id = $1
+        "#,
+    )
+    .bind(&locked.talent_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    let is_exempt = talent_vault.as_ref().is_some_and(|tv| {
+        (tv.legal_entity_type == "individual" && tv.pmk37_under_500m_declared)
+            || tv.pmk37_skb_s3_key.is_some()
+    });
+    let pph22_withheld_minor = compute_pph22_pmk37(
+        locked.gross_amount_minor,
+        compliance.enable_pmk37_pph22,
+        is_exempt,
+    );
+    let ppn_on_fee_minor =
+        compute_ppn_on_fee_pmk131(locked.platform_fee_minor, compliance.is_pkp_ppn_enabled);
+    let net_disbursable_minor = locked.net_talent_minor.saturating_sub(pph22_withheld_minor);
+
+    let has_bank = talent_vault.as_ref().is_some_and(|tv| {
+        tv.payout_bank_code
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+    });
+    let payout_status = if compliance.payout_is_sandbox {
+        "disbursed"
+    } else if has_bank {
+        "queued"
+    } else {
+        "requires_bank_details"
+    };
+    let dest_masked = talent_vault.as_ref().and_then(|tv| {
+        match (
+            tv.payout_bank_code.as_deref(),
+            tv.payout_account_masked.as_deref(),
+        ) {
+            (Some(b), Some(a)) if !b.is_empty() && !a.is_empty() => Some(format!("{b} {a}")),
+            _ => None,
+        }
+    });
+    let payout_ledger_id = format!("pay_{}", &Uuid::new_v4().simple().to_string()[..10]);
+    let disbursed_at_opt = if payout_status == "disbursed" {
+        Some(now)
+    } else {
+        None
+    };
+
+    sqlx::query(
+        r#"
+        INSERT INTO payout_ledgers (
+            id, contract_id, talent_id, employer_id, provider,
+            gross_amount_minor, platform_fee_minor, pph22_withheld_minor, ppn_on_fee_minor,
+            net_talent_minor, currency, destination_masked, status, created_at, disbursed_at
+        ) VALUES (
+            $1, $2, $3, $4, $5,
+            $6, $7, $8, $9,
+            $10, $11, $12, $13, $14, $15
+        )
+        "#,
+    )
+    .bind(&payout_ledger_id)
+    .bind(&locked.id)
+    .bind(&locked.talent_id)
+    .bind(&locked.employer_id)
+    .bind(compliance.payout_provider_name)
+    .bind(locked.gross_amount_minor)
+    .bind(locked.platform_fee_minor)
+    .bind(pph22_withheld_minor)
+    .bind(ppn_on_fee_minor)
+    .bind(net_disbursable_minor)
+    .bind(&locked.currency)
+    .bind(&dest_masked)
+    .bind(payout_status)
+    .bind(now)
+    .bind(disbursed_at_opt)
+    .execute(&mut **tx)
+    .await?;
+
+    let queued_ledger_opt = if payout_status == "queued" {
+        Some(payout_ledger_id)
+    } else {
+        None
+    };
+
+    let compat_wallet_status = if compliance.direct_payout_mode
+        && payout_status == "disbursed"
+        && !compliance.payout_is_sandbox
+    {
+        "completed"
+    } else {
+        "available"
+    };
     let wtx_rel_id = format!("wtx_{}", &Uuid::new_v4().simple().to_string()[..8]);
     let wtx_fee_id = format!("wtx_{}", &Uuid::new_v4().simple().to_string()[..8]);
     sqlx::query(
         r#"
-        INSERT INTO wallet_transactions (id, talent_id, contract_id, tx_type, description, amount_minor, currency, status, created_at)
+        INSERT INTO wallet_transactions (id, talent_id, contract_id, tx_type, description, amount_minor, currency, status, payout_destination, created_at)
         VALUES
-        ($1, $2, $3, 'escrow_release', $4, $5, $6, 'available', $7),
-        ($8, $2, $3, 'platform_fee', $9, $10, $6, 'completed', $7)
+        ($1, $2, $3, 'escrow_release', $4, $5, $6, $7, $8, $9),
+        ($10, $2, $3, 'platform_fee', $11, $12, $6, 'completed', NULL, $9)
         "#,
     )
     .bind(&wtx_rel_id)
     .bind(&locked.talent_id)
     .bind(&locked.id)
-    .bind(format!("Pencairan Escrow (90%) - {}", locked.title))
-    .bind(locked.net_talent_minor)
+    .bind(format!("Pencairan Langsung 90% ({payout_status}) - {}", locked.title))
+    .bind(net_disbursable_minor)
     .bind(&locked.currency)
+    .bind(compat_wallet_status)
+    .bind(&dest_masked)
     .bind(now)
     .bind(&wtx_fee_id)
-    .bind(format!("Biaya Admin Platform (10%) - {}", business_name))
+    .bind(format!("Biaya Layanan Platform (10%) - {}", business_name))
     .bind(locked.platform_fee_minor)
     .execute(&mut **tx)
     .await?;
@@ -1846,8 +2001,10 @@ pub async fn execute_escrow_release_tx(
         awarded_at: now.to_rfc3339(),
     };
 
-    // 4. Cancel pending auto_release_escrow job before taking advisory lock
+    // 4. Cancel pending auto_release_escrow and staged reminder jobs before taking advisory lock
     cancel_pending_jobs_tx(tx, "auto_release_escrow", &locked.id).await?;
+    cancel_pending_jobs_tx(tx, "auto_release_reminder_24h", &locked.id).await?;
+    cancel_pending_jobs_tx(tx, "auto_release_reminder_60h", &locked.id).await?;
 
     // 5. Prepare certificate code & append system message BEFORE taking audit advisory lock
     let verification_code = generate_verification_code(
@@ -1965,7 +2122,13 @@ pub async fn execute_escrow_release_tx(
         revocation_reason: None,
     };
 
-    Ok((certificate, badge, release_msg_opt, conv_id_out))
+    Ok((
+        certificate,
+        badge,
+        release_msg_opt,
+        conv_id_out,
+        queued_ledger_opt,
+    ))
 }
 
 /// Processes a Midtrans or internal settlement for a `payment_intent` inside a transaction.
@@ -2002,6 +2165,12 @@ pub async fn settle_payment_intent_tx(
     if intent.status == "settled" {
         return Ok(());
     }
+    if intent.status != "pending" && intent.status != "captured" {
+        return Err(AppError::conflict(format!(
+            "Payment intent tidak dapat diselesaikan dari status '{}'.",
+            intent.status
+        )));
+    }
 
     sqlx::query(
         r#"
@@ -2022,6 +2191,14 @@ pub async fn settle_payment_intent_tx(
     .await?;
 
     match intent.purpose.as_str() {
+        "escrow_contract" => {
+            sqlx::query(
+                "UPDATE escrow_contracts SET escrow_status = 'funded', updated_at = NOW() WHERE id = $1 AND escrow_status = 'pending_funding'",
+            )
+            .bind(&intent.reference_id)
+            .execute(&mut **tx)
+            .await?;
+        }
         "escrow_opportunity" => {
             #[derive(FromRow)]
             struct OppLock {

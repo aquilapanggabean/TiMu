@@ -471,10 +471,14 @@ export const localWorkspaceEngine = {
       currency: CurrencyCode;
       deadline: string;
       quotaTotal?: number;
+      isPriority?: boolean;
     }
   ) {
     const ws = loadState(sessionKey);
-    const quotaTotal = Math.max(1, Math.min(20, Math.floor(payload.quotaTotal || 1)));
+    const isPassiveJobBoard = payload.opportunityType !== 'escrow_gig';
+    const quotaTotal = isPassiveJobBoard
+      ? 1
+      : Math.max(1, Math.min(20, Math.floor(payload.quotaTotal || 1)));
     const opportunity: Opportunity = {
       id: randomId('opp'),
       employerId: ws.profile.id,
@@ -495,7 +499,7 @@ export const localWorkspaceEngine = {
       deadline: payload.deadline,
       quotaTotal,
       quotaFilled: 0,
-      isPriority: ws.employerProfile.isPremium,
+      isPriority: Boolean(payload.isPriority) || ws.employerProfile.isPremium,
       status: 'pending_payment',
       createdAt: new Date().toISOString(),
     };
@@ -571,6 +575,38 @@ export const localWorkspaceEngine = {
     }
     saveState(sessionKey, ws);
     return { ok: true as const, opportunity: opp, refundedMinor: wasPaid ? opp.escrowFundedMinor || opp.budgetMinor : 0 };
+  },
+
+  toggleOpportunityPriority(sessionKey: string, opportunityId: string, isPriority: boolean) {
+    const ws = loadState(sessionKey);
+    const opp = ws.opportunities.find((o) => o.id === opportunityId);
+    if (!opp) return { ok: false as const, error: 'Proyek tidak ditemukan.' };
+    opp.isPriority = isPriority;
+    saveState(sessionKey, ws);
+    return { ok: true as const, opportunity: { ...opp } };
+  },
+
+  deleteOpportunity(sessionKey: string, opportunityId: string) {
+    const ws = loadState(sessionKey);
+    const opp = ws.opportunities.find((o) => o.id === opportunityId);
+    if (!opp) return { ok: false as const, error: 'Proyek tidak ditemukan.' };
+    const hasActiveContract = ws.contracts.some(
+      (c) =>
+        c.opportunityId === opportunityId &&
+        ['funded', 'deliverable_submitted', 'revision_requested', 'disputed'].includes(
+          c.escrowStatus
+        )
+    );
+    if (hasActiveContract || (opp.quotaFilled || 0) > 0) {
+      return {
+        ok: false as const,
+        error: 'Proyek yang memiliki kontrak Escrow aktif atau talenta terpilih tidak dapat dihapus.',
+      };
+    }
+    ws.opportunities = ws.opportunities.filter((o) => o.id !== opportunityId);
+    ws.applications = ws.applications.filter((a) => a.opportunityId !== opportunityId);
+    saveState(sessionKey, ws);
+    return { ok: true as const, deletedId: opportunityId };
   },
 
   applyToOpportunity(sessionKey: string, opportunityId: string, pitch: string, portfolioLink: string) {

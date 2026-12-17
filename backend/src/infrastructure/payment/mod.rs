@@ -1,4 +1,5 @@
 pub mod midtrans;
+pub mod payout;
 pub mod resilience;
 pub mod sandbox;
 pub mod types;
@@ -9,8 +10,10 @@ use std::{sync::Arc, time::Duration};
 
 use crate::config::{AppConfig, MidtransFlowMode};
 use crate::domain::money::CurrencyCode;
+use crate::error::AppError;
 use crate::presentation::dto::PaymentProvidersSummary;
 use midtrans::MidtransAdapter;
+use payout::{DirectPayoutProvider, SandboxDirectPayoutAdapter, XenditXenPlatformAdapter};
 use resilience::MidtransCircuitBreaker;
 use sandbox::SandboxSimulatorAdapter;
 
@@ -18,9 +21,11 @@ use sandbox::SandboxSimulatorAdapter;
 pub struct PaymentRegistry {
     pub sandbox: Arc<SandboxSimulatorAdapter>,
     pub midtrans: Option<Arc<MidtransAdapter>>,
+    pub payout: Arc<dyn DirectPayoutProvider>,
     pub midtrans_client_key: Option<String>,
     pub circuit_breaker: MidtransCircuitBreaker,
     pub flow_mode: MidtransFlowMode,
+    pub strict_live_payments: bool,
     pub has_stripe: bool,
 }
 
@@ -32,16 +37,27 @@ impl PaymentRegistry {
                 cfg.midtrans_signature_secret_key.clone(),
                 cfg.midtrans_is_production,
                 cfg.midtrans_flow_mode,
-                http,
+                http.clone(),
             ))
         });
+
+        let payout: Arc<dyn DirectPayoutProvider> = match cfg.xendit_secret_key.as_ref() {
+            Some(secret_key) => Arc::new(XenditXenPlatformAdapter::new(
+                secret_key.clone(),
+                cfg.xendit_platform_account_id.clone(),
+                http,
+            )),
+            None => Arc::new(SandboxDirectPayoutAdapter::new()),
+        };
 
         Self {
             sandbox: Arc::new(SandboxSimulatorAdapter::new()),
             midtrans,
+            payout,
             midtrans_client_key: cfg.midtrans_client_key.clone(),
             circuit_breaker: MidtransCircuitBreaker::new(5, Duration::from_secs(60)),
             flow_mode: cfg.midtrans_flow_mode,
+            strict_live_payments: cfg.midtrans_is_production,
             has_stripe: cfg
                 .stripe_secret_key
                 .as_ref()
@@ -50,22 +66,33 @@ impl PaymentRegistry {
         }
     }
 
-    pub fn resolve(&self, currency: CurrencyCode) -> Arc<dyn PaymentProvider> {
+    pub fn resolve(&self, currency: CurrencyCode) -> Result<Arc<dyn PaymentProvider>, AppError> {
         if currency == CurrencyCode::IDR {
             if let Some(mt) = &self.midtrans {
-                // Only use external Midtrans in production; sandbox/demo uses in-app Sistem Escrow Dummy.
-                if !mt.is_sandbox() {
-                    return mt.clone();
-                }
+                return Ok(mt.clone());
             }
+            if !self.strict_live_payments {
+                return Ok(self.sandbox.clone());
+            }
+            return Err(AppError::service_unavailable(
+                "Payment gateway IDR produksi belum terkonfigurasi.",
+            ));
         }
-        self.sandbox.clone()
+
+        if self.strict_live_payments {
+            return Err(AppError::bad_request(
+                "Mata uang non-IDR belum didukung di mode pembayaran produksi aktif. Gunakan IDR.",
+            ));
+        }
+
+        Ok(self.sandbox.clone())
     }
 
     pub fn summary(&self) -> PaymentProvidersSummary {
         let regional = match &self.midtrans {
             Some(mt) if !mt.is_sandbox() => "Midtrans Snap (Production)".to_string(),
-            _ => "Sistem Escrow Dummy TiMu (Simulasi)".to_string(),
+            Some(_) => "Midtrans Snap (Sandbox)".to_string(),
+            None => "Sistem Escrow Dummy TiMu (Simulasi)".to_string(),
         };
 
         let is_sandbox = self

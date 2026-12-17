@@ -18,8 +18,12 @@ pub fn build_blind_talent_card(
     conversation_id: Option<String>,
 ) -> BlindTalentCardData {
     if !is_unlocked {
+        let mut sanitized = candidate.public_profile.clone();
+        sanitized.linkedin_url.clear();
+        sanitized.lat = 0.0;
+        sanitized.lng = 0.0;
         return BlindTalentCardData {
-            talent: candidate.public_profile.clone(),
+            talent: sanitized,
             is_unlocked: false,
             revealed_identity: None,
             distance_km,
@@ -67,7 +71,7 @@ mod tests {
                 work_modes: vec!["remote".to_string()],
                 bootcamp_history: String::new(),
                 portfolio_url: "https://example.com".to_string(),
-                linkedin_url: String::new(),
+                linkedin_url: "https://linkedin.com/in/nadia-kusuma".to_string(),
                 city: "Bandung".to_string(),
                 country_code: "ID".to_string(),
                 lat: -6.9,
@@ -98,6 +102,9 @@ mod tests {
         assert!(!locked.is_unlocked);
         assert!(locked.revealed_identity.is_none());
         assert!(locked.conversation_id.is_none());
+        assert!(locked.talent.linkedin_url.is_empty());
+        assert_eq!(locked.talent.lat, 0.0);
+        assert_eq!(locked.talent.lng, 0.0);
 
         let unlocked =
             build_blind_talent_card(&rec, true, Some(1.2), Some(8.0), Some("conv_1".to_string()));

@@ -10,7 +10,6 @@ use sqlx::FromRow;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::config::MidtransFlowMode;
 use crate::domain::blind_card::{build_blind_talent_card, CandidateRecord};
 use crate::domain::first_quest::{
     get_opportunity_post_tier_label, get_opportunity_post_token_cost, UNLOCK_TALENT_TOKEN_COST,
@@ -21,17 +20,20 @@ use crate::domain::state_machine::{
     can_cancel_opportunity_with_refund, can_cancel_shortlist, ApplicationStatus, OpportunityStatus,
 };
 use crate::error::AppError;
-use crate::infrastructure::db::audit_repo::{append_audit_log, AuditLogInput};
-use crate::infrastructure::db::repositories::{
-    cancel_pending_jobs_tx, deduct_tokens_tx, employer_row_to_dto, fetch_opportunity_by_id,
-    fetch_user_checkout_identity, schedule_job_tx, settle_payment_intent_tx, EmployerProfileRow,
-    TokenLedgerEntryRowCompat, UserRow,
+use crate::infrastructure::db::{
+    audit_repo::{append_audit_log, AuditLogInput},
+    begin_financial_tx,
+    repositories::{
+        cancel_pending_jobs_tx, deduct_tokens_tx, employer_row_to_dto, fetch_opportunity_by_id,
+        fetch_user_checkout_identity, schedule_job_tx, settle_payment_intent_tx,
+        EmployerProfileRow, TokenLedgerEntryRowCompat, UserRow,
+    },
 };
 use crate::infrastructure::payment::CheckoutRequest;
 use crate::presentation::dto::{
     Application, BlindTalentCardData, ChatMessage, Conversation, CreateOpportunityRequest,
     EmployerProfile, Opportunity, TalentPublicProfile, TokenLedgerEntry, UnlockTalentRequest,
-    UpdateApplicationStatusRequest, UpdateEmployerProfileRequest,
+    UpdateApplicationStatusRequest, UpdateEmployerProfileRequest, UpdateOpportunityPriorityRequest,
 };
 use crate::presentation::middleware::auth::AuthContext;
 use crate::presentation::state::AppState;
@@ -50,6 +52,17 @@ pub struct UnlockTalentResponse {
     pub token_ledger: Vec<TokenLedgerEntry>,
     pub conversation: Conversation,
     pub messages: Vec<ChatMessage>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RefundUnlockNoDealResponse {
+    pub employer_profile: EmployerProfile,
+    pub token_ledger: Vec<TokenLedgerEntry>,
+    pub conversation: Conversation,
+    pub message: ChatMessage,
+    pub talent_id: String,
+    pub refunded_tokens: i32,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -80,6 +93,18 @@ pub struct CancelRefundResponse {
     pub opportunity: Opportunity,
     pub applications: Vec<Application>,
     pub refunded_minor: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdatePriorityResponse {
+    pub opportunity: Opportunity,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteOpportunityResponse {
+    pub deleted_id: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -191,9 +216,14 @@ pub async fn unlock_talent(
         FROM talent_profiles tp
         JOIN users u ON u.id = tp.user_id
         WHERE tp.user_id = $1
+          AND tp.first_quest_completed = TRUE
+          AND u.has_talent_profile = TRUE
+          AND u.erased_at IS NULL
+          AND tp.user_id <> $2
         "#,
     )
     .bind(req.talent_id.trim())
+    .bind(&auth.user_id)
     .fetch_optional(&state.db)
     .await?
     .ok_or_else(|| AppError::not_found("Candidate not found."))?;
@@ -291,7 +321,8 @@ pub async fn unlock_talent(
             last_message_at: last_at.to_rfc3339(),
         }
     } else {
-        let preview = "Identity unlocked. Start discussing scope or fund an Escrow contract.";
+        let preview =
+            "Identitas terbuka. Mulai diskusi ruang lingkup atau undang ke proyek Escrow.";
         sqlx::query(
             "INSERT INTO conversations (id, employer_id, talent_id, last_message_preview, last_message_at, created_at) VALUES ($1, $2, $3, $4, $5, $5)",
         )
@@ -305,7 +336,7 @@ pub async fn unlock_talent(
 
         let msg_id = format!("msg_{}", &Uuid::new_v4().simple().to_string()[..8]);
         let welcome = format!(
-            "Hi {}! Thanks for unlocking my profile. Let me know the deliverables and timeline you have in mind.",
+            "Halo {}! Profil kandidat telah terbuka. Silakan kirim detail proyek, jadwal, atau undangan proyek Anda di sini. Jika kandidat tidak merespons dalam 2×24 jam atau tidak terjadi kesepakatan kerja sebelum Escrow dibuat, 1 Token dapat dikembalikan otomatis (Auto-Refund).",
             emp_row.business_name
         );
         sqlx::query(
@@ -313,8 +344,8 @@ pub async fn unlock_talent(
         )
         .bind(&msg_id)
         .bind(&conv_id)
-        .bind(&cand.user_id)
-        .bind(&cand.full_name)
+        .bind("system")
+        .bind("Sistem TiMu")
         .bind(&welcome)
         .bind(now)
         .execute(&mut *tx)
@@ -434,6 +465,267 @@ pub async fn unlock_talent(
 
 #[utoipa::path(
     post,
+    path = "/api/conversations/{id}/refund-unlock-no-deal",
+    params(("id" = String, Path, description = "Conversation ID")),
+    responses((status = 200, body = RefundUnlockNoDealResponse), (status = 403), (status = 404), (status = 409)),
+    tag = "Employer"
+)]
+pub async fn refund_unlock_no_deal(
+    auth: AuthContext,
+    Path(conv_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<RefundUnlockNoDealResponse>, AppError> {
+    #[derive(FromRow)]
+    struct ConvJoined {
+        id: String,
+        employer_id: String,
+        business_name: String,
+        talent_id: String,
+        talent_name: String,
+        talent_avatar_url: String,
+        talent_candidate_code: String,
+        contract_id: Option<String>,
+    }
+
+    #[derive(FromRow)]
+    struct UnlockRow {
+        id: String,
+        tokens_spent: i32,
+        refunded_at: Option<chrono::DateTime<Utc>>,
+        created_at: chrono::DateTime<Utc>,
+    }
+
+    let mut tx = begin_financial_tx(&state.db).await?;
+    let conv: ConvJoined = sqlx::query_as(
+        r#"
+        SELECT c.id, c.employer_id, ep.business_name, c.talent_id,
+               tu.full_name AS talent_name, tu.avatar_url AS talent_avatar_url,
+               tp.candidate_code AS talent_candidate_code, c.contract_id
+        FROM conversations c
+        JOIN employer_profiles ep ON ep.user_id = c.employer_id
+        JOIN users tu ON tu.id = c.talent_id
+        JOIN talent_profiles tp ON tp.user_id = c.talent_id
+        WHERE c.id = $1 FOR UPDATE OF c
+        "#,
+    )
+    .bind(&conv_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("Percakapan tidak ditemukan."))?;
+
+    if conv.employer_id != auth.user_id {
+        return Err(AppError::forbidden(
+            "Hanya UMKM pemilik sesi buka kontak yang dapat mengajukan Auto-Refund Token.",
+        ));
+    }
+
+    if conv.contract_id.is_some() {
+        return Err(AppError::conflict(
+            "Kontrak Escrow sudah berjalan pada percakapan ini sehingga Token buka kontak tidak dapat dikembalikan.",
+        ));
+    }
+
+    let unlock: UnlockRow = sqlx::query_as(
+        r#"
+        SELECT id, tokens_spent, refunded_at, created_at
+        FROM talent_unlocks
+        WHERE employer_id = $1 AND talent_id = $2
+        FOR UPDATE
+        "#,
+    )
+    .bind(&conv.employer_id)
+    .bind(&conv.talent_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| {
+        AppError::not_found(
+            "Tidak ditemukan transaksi Jemput Bola (1 Token) aktif untuk kandidat ini.",
+        )
+    })?;
+
+    if unlock.refunded_at.is_some() {
+        return Err(AppError::conflict(
+            "Token buka kontak untuk kandidat ini sudah pernah dikembalikan (Auto-Refund).",
+        ));
+    }
+
+    let now = Utc::now();
+    if unlock.created_at < now - Duration::days(7) {
+        return Err(AppError::conflict(
+            "Batas waktu pengajuan Auto-Refund tanpa kesepakatan (7 hari sejak buka kontak) telah berakhir.",
+        ));
+    }
+
+    let active_contracts: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM escrow_contracts WHERE employer_id = $1 AND talent_id = $2 AND created_at >= $3",
+    )
+    .bind(&conv.employer_id)
+    .bind(&conv.talent_id)
+    .bind(unlock.created_at)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if active_contracts > 0 {
+        return Err(AppError::conflict(
+            "Kesepakatan kontrak Escrow sudah terbentuk dengan kandidat ini sehingga Auto-Refund tidak berlaku.",
+        ));
+    }
+
+    let mutual_contact_shared: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM conversation_contact_consents WHERE conversation_id = $1 AND status = 'mutual_active'",
+    )
+    .bind(&conv.id)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    if mutual_contact_shared.is_some() {
+        return Err(AppError::conflict(
+            "Kontak WhatsApp/telepon sudah saling dibagikan bersama kandidat ini sehingga Auto-Refund tidak berlaku.",
+        ));
+    }
+
+    sqlx::query("UPDATE talent_unlocks SET refunded_at = $1 WHERE id = $2")
+        .bind(now)
+        .bind(&unlock.id)
+        .execute(&mut *tx)
+        .await?;
+
+    cancel_pending_jobs_tx(&mut tx, "auto_refund_unlock_token", &unlock.id).await?;
+
+    let emp_row: EmployerProfileRow = sqlx::query_as(
+        r#"
+        UPDATE employer_profiles
+        SET token_balance = token_balance + $1
+        WHERE user_id = $2
+        RETURNING user_id, business_name, industry, city, country_code, timezone,
+                  token_balance, is_verified, is_premium, premium_expires_at
+        "#,
+    )
+    .bind(unlock.tokens_spent)
+    .bind(&conv.employer_id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    let ledger_id = format!("tl_{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let reason = format!(
+        "Auto-Refund {} Token · Tidak terjadi kesepakatan ({})",
+        unlock.tokens_spent, conv.talent_candidate_code
+    );
+    sqlx::query(
+        "INSERT INTO token_ledger (id, employer_id, delta, reason, reference_id) VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(&ledger_id)
+    .bind(&conv.employer_id)
+    .bind(unlock.tokens_spent)
+    .bind(&reason)
+    .bind(&conv.talent_id)
+    .execute(&mut *tx)
+    .await?;
+
+    let sys_msg_id = format!("msg_{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let sys_body = format!(
+        "Diskusi ditutup tanpa kesepakatan kerja. Sistem mengembalikan {} Token secara otomatis ke saldo UMKM (Auto-Refund Token).",
+        unlock.tokens_spent
+    );
+    sqlx::query(
+        "INSERT INTO chat_messages (id, conversation_id, sender_id, sender_name, body, created_at) VALUES ($1, $2, 'system', 'Sistem TiMu', $3, $4)",
+    )
+    .bind(&sys_msg_id)
+    .bind(&conv.id)
+    .bind(&sys_body)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+
+    let preview = "Auto-Refund 1 Token (tidak terjadi kesepakatan kerja).";
+    sqlx::query(
+        "UPDATE conversations SET last_message_preview = $1, last_message_at = $2 WHERE id = $3",
+    )
+    .bind(preview)
+    .bind(now)
+    .bind(&conv.id)
+    .execute(&mut *tx)
+    .await?;
+
+    append_audit_log(
+        &mut tx,
+        AuditLogInput {
+            actor_user_id: Some(&auth.user_id),
+            actor_role: Some("employer"),
+            entity_type: "talent_unlock",
+            entity_id: &unlock.id,
+            action: "AUTO_REFUND_UNLOCK_NO_DEAL",
+            before_state: Some(json!({ "conversationId": conv.id, "refunded": false })),
+            after_state: json!({
+                "refundedTokens": unlock.tokens_spent,
+                "employerId": conv.employer_id,
+                "talentId": conv.talent_id
+            }),
+        },
+    )
+    .await?;
+
+    let token_ledger: Vec<TokenLedgerEntry> = sqlx::query_as::<_, TokenLedgerEntryRowCompat>(
+        "SELECT id, employer_id, delta, reason, reference_id, created_at FROM token_ledger WHERE employer_id = $1 ORDER BY created_at DESC",
+    )
+    .bind(&conv.employer_id)
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .map(Into::into)
+    .collect();
+
+    tx.commit().await?;
+
+    let message = ChatMessage {
+        id: sys_msg_id,
+        conversation_id: conv.id.clone(),
+        sender_id: "system".to_string(),
+        sender_name: "Sistem TiMu".to_string(),
+        body: sys_body,
+        attachment_url: None,
+        shared_contact_payload: None,
+        read_at: None,
+        created_at: now.to_rfc3339(),
+    };
+
+    let conversation = Conversation {
+        id: conv.id.clone(),
+        employer_id: conv.employer_id,
+        business_name: conv.business_name,
+        talent_id: conv.talent_id.clone(),
+        talent_name: conv.talent_name,
+        talent_avatar_url: conv.talent_avatar_url,
+        talent_candidate_code: conv.talent_candidate_code,
+        contract_id: None,
+        last_message_preview: preview.to_string(),
+        last_message_at: now.to_rfc3339(),
+    };
+
+    state
+        .ws_broker
+        .broadcast_room(
+            &conversation.id,
+            json!({
+                "type": "message:created",
+                "message": &message,
+            })
+            .to_string(),
+        )
+        .await;
+
+    Ok(Json(RefundUnlockNoDealResponse {
+        employer_profile: employer_row_to_dto(&emp_row),
+        token_ledger,
+        conversation,
+        message,
+        talent_id: conv.talent_id,
+        refunded_tokens: unlock.tokens_spent,
+    }))
+}
+
+#[utoipa::path(
+    post,
     path = "/api/employer/opportunities",
     request_body = CreateOpportunityRequest,
     responses((status = 201, body = CreateOpportunityResponse), (status = 400)),
@@ -461,7 +753,12 @@ pub async fn create_opportunity(
     if req.budget_minor <= 0 {
         return Err(AppError::bad_request("Anggaran harus lebih besar dari 0."));
     }
-    let quota_total = req.quota_total.unwrap_or(1).clamp(1, 20);
+    let is_passive_job_board = matches!(req.opportunity_type.as_str(), "part_time" | "full_time");
+    let quota_total = if is_passive_job_board {
+        1
+    } else {
+        req.quota_total.unwrap_or(1).clamp(1, 20)
+    };
     let token_cost = get_opportunity_post_token_cost(&req.opportunity_type, quota_total);
 
     let user_row: UserRow = sqlx::query_as(
@@ -491,42 +788,129 @@ pub async fn create_opportunity(
     let opp_id = format!("opp_{}", &Uuid::new_v4().simple().to_string()[..8]);
     let now = Utc::now();
 
-    sqlx::query(
-        r#"
-        INSERT INTO opportunities (
-            id, employer_id, opportunity_type, title, description, deliverable_scope,
-            career_field, work_mode, city, lat, lng, timezone, budget_minor, currency,
-            deadline, quota_total, quota_filled, is_priority, status, publish_token_cost,
-            created_at, updated_at
-        ) VALUES (
-            $1, $2, $3, $4, $5, $6,
-            $7, $8, $9, $10, $11, $12, $13, $14,
-            $15, $16, 0, $17, 'pending_payment', $18,
-            $19, $19
+    let mut emp_out = emp_row;
+    let is_priority = req.is_priority.unwrap_or(false) || emp_out.is_premium;
+    if is_passive_job_board {
+        let mut tx = begin_financial_tx(&state.db).await?;
+        let tier_label = get_opportunity_post_tier_label(&req.opportunity_type, quota_total);
+        deduct_tokens_tx(
+            &mut tx,
+            &auth.user_id,
+            token_cost,
+            &format!("Papan Lowongan Pasif ({tier_label}): {}", req.title.trim()),
+            &opp_id,
+            format!(
+                "Saldo Token tidak mencukupi. Dibutuhkan {token_cost} Token untuk menayangkan lowongan pasif."
+            ),
         )
-        "#,
-    )
-    .bind(&opp_id)
-    .bind(&auth.user_id)
-    .bind(&req.opportunity_type)
-    .bind(req.title.trim())
-    .bind(req.description.trim())
-    .bind(req.deliverable_scope.trim())
-    .bind(req.career_field.trim())
-    .bind(&req.work_mode)
-    .bind(req.city.trim())
-    .bind(user_row.lat)
-    .bind(user_row.lng)
-    .bind(req.timezone.trim())
-    .bind(req.budget_minor)
-    .bind(currency.as_str())
-    .bind(req.deadline.trim())
-    .bind(quota_total)
-    .bind(emp_row.is_premium)
-    .bind(token_cost)
-    .bind(now)
-    .execute(&state.db)
-    .await?;
+        .await?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO opportunities (
+                id, employer_id, opportunity_type, title, description, deliverable_scope,
+                career_field, work_mode, city, lat, lng, timezone, budget_minor, currency,
+                deadline, quota_total, quota_filled, is_priority, status, publish_token_cost,
+                created_at, updated_at
+            ) VALUES (
+                $1, $2, $3, $4, $5, $6,
+                $7, $8, $9, $10, $11, $12, $13, $14,
+                $15, $16, 0, $17, 'open', $18,
+                $19, $19
+            )
+            "#,
+        )
+        .bind(&opp_id)
+        .bind(&auth.user_id)
+        .bind(&req.opportunity_type)
+        .bind(req.title.trim())
+        .bind(req.description.trim())
+        .bind(req.deliverable_scope.trim())
+        .bind(req.career_field.trim())
+        .bind(&req.work_mode)
+        .bind(req.city.trim())
+        .bind(user_row.lat)
+        .bind(user_row.lng)
+        .bind(req.timezone.trim())
+        .bind(req.budget_minor)
+        .bind(currency.as_str())
+        .bind(req.deadline.trim())
+        .bind(quota_total)
+        .bind(is_priority)
+        .bind(token_cost)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+
+        append_audit_log(
+            &mut tx,
+            AuditLogInput {
+                actor_user_id: Some(&auth.user_id),
+                actor_role: Some("employer"),
+                entity_type: "opportunity",
+                entity_id: &opp_id,
+                action: "PUBLISH_PASSIVE_JOB_BOARD",
+                before_state: None,
+                after_state: json!({
+                    "opportunityType": req.opportunity_type,
+                    "status": "open",
+                    "escrowEnabled": false,
+                    "tokenCost": token_cost
+                }),
+            },
+        )
+        .await?;
+
+        emp_out = sqlx::query_as(
+            r#"
+            SELECT user_id, business_name, industry, city, country_code, timezone,
+                   token_balance, is_verified, is_premium, premium_expires_at
+            FROM employer_profiles WHERE user_id = $1
+            "#,
+        )
+        .bind(&auth.user_id)
+        .fetch_one(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+    } else {
+        sqlx::query(
+            r#"
+            INSERT INTO opportunities (
+                id, employer_id, opportunity_type, title, description, deliverable_scope,
+                career_field, work_mode, city, lat, lng, timezone, budget_minor, currency,
+                deadline, quota_total, quota_filled, is_priority, status, publish_token_cost,
+                created_at, updated_at
+            ) VALUES (
+                $1, $2, $3, $4, $5, $6,
+                $7, $8, $9, $10, $11, $12, $13, $14,
+                $15, $16, 0, $17, 'pending_payment', $18,
+                $19, $19
+            )
+            "#,
+        )
+        .bind(&opp_id)
+        .bind(&auth.user_id)
+        .bind(&req.opportunity_type)
+        .bind(req.title.trim())
+        .bind(req.description.trim())
+        .bind(req.deliverable_scope.trim())
+        .bind(req.career_field.trim())
+        .bind(&req.work_mode)
+        .bind(req.city.trim())
+        .bind(user_row.lat)
+        .bind(user_row.lng)
+        .bind(req.timezone.trim())
+        .bind(req.budget_minor)
+        .bind(currency.as_str())
+        .bind(req.deadline.trim())
+        .bind(quota_total)
+        .bind(is_priority)
+        .bind(token_cost)
+        .bind(now)
+        .execute(&state.db)
+        .await?;
+    }
 
     let opportunity = fetch_opportunity_by_id(&state.db, &opp_id).await?;
     let token_ledger: Vec<TokenLedgerEntry> = sqlx::query_as::<_, TokenLedgerEntryRowCompat>(
@@ -543,7 +927,7 @@ pub async fn create_opportunity(
         StatusCode::CREATED,
         Json(CreateOpportunityResponse {
             opportunity,
-            employer_profile: employer_row_to_dto(&emp_row),
+            employer_profile: employer_row_to_dto(&emp_out),
             token_ledger,
         }),
     ))
@@ -564,6 +948,11 @@ pub async fn confirm_opportunity_escrow(
     let opp = fetch_opportunity_by_id(&state.db, &opp_id).await?;
     if opp.employer_id != auth.user_id {
         return Err(AppError::forbidden("Tidak memiliki akses ke proyek ini."));
+    }
+    if opp.opportunity_type != "escrow_gig" {
+        return Err(AppError::bad_request(
+            "Lowongan part-time dan full-time ditayangkan sebagai papan lowongan pasif tanpa sistem Escrow (Permenaker 39/2016).",
+        ));
     }
     if opp.status != "pending_payment" {
         return Err(AppError::conflict("Escrow untuk proyek ini sudah dibayar."));
@@ -590,7 +979,11 @@ pub async fn confirm_opportunity_escrow(
     }
 
     let currency = CurrencyCode::from_str_code(&opp.currency).unwrap_or(CurrencyCode::IDR);
-    let order_id = format!("TIMU-ESC-{}-{}", opp.id, Utc::now().timestamp());
+    let order_id = format!(
+        "TIMU-ESC-{}-{}",
+        opp.id,
+        &Uuid::new_v4().simple().to_string()[..8]
+    );
     let (full_name, customer_email) =
         fetch_user_checkout_identity(&state.db, &state.pii_cipher, &auth.user_id).await?;
     let customer_name = if emp_before.business_name.trim().is_empty() {
@@ -598,7 +991,7 @@ pub async fn confirm_opportunity_escrow(
     } else {
         emp_before.business_name.clone()
     };
-    let provider = state.payments.resolve(currency);
+    let provider = state.payments.resolve(currency)?;
     let checkout = provider
         .create_checkout(CheckoutRequest {
             order_id: order_id.clone(),
@@ -631,12 +1024,8 @@ pub async fn confirm_opportunity_escrow(
     .execute(&mut *tx)
     .await?;
 
-    // In sync_compatible_sandbox (or non-IDR sandbox), capture & settle immediately so existing frontend works seamlessly
-    if state.payments.flow_mode == MidtransFlowMode::SyncCompatibleSandbox
-        || state.payments.midtrans.is_none()
-        || provider.is_sandbox()
-        || currency != CurrencyCode::IDR
-    {
+    // Auto-settle only for synchronous sandbox simulator; AsyncSnap (both Midtrans Sandbox & Production) settles via webhook/status poll.
+    if checkout.status != "pending" {
         settle_payment_intent_tx(
             &mut tx,
             &order_id,
@@ -742,6 +1131,13 @@ pub async fn cancel_opportunity_refund(
 
     cancel_pending_jobs_tx(&mut tx, "auto_refund_open_project", &opp.id).await?;
 
+    sqlx::query(
+        "UPDATE payment_intents SET status = 'expired', updated_at = NOW() WHERE purpose = 'escrow_opportunity' AND reference_id = $1 AND status = 'pending'",
+    )
+    .bind(&opp.id)
+    .execute(&mut *tx)
+    .await?;
+
     append_audit_log(
         &mut tx,
         AuditLogInput {
@@ -766,6 +1162,156 @@ pub async fn cancel_opportunity_refund(
         applications,
         refunded_minor,
     }))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/employer/opportunities/{id}/priority",
+    params(("id" = String, Path, description = "Opportunity ID")),
+    request_body = UpdateOpportunityPriorityRequest,
+    responses((status = 200, body = UpdatePriorityResponse), (status = 403), (status = 404)),
+    tag = "Employer"
+)]
+pub async fn update_opportunity_priority(
+    auth: AuthContext,
+    Path(opp_id): Path<String>,
+    State(state): State<AppState>,
+    Json(req): Json<UpdateOpportunityPriorityRequest>,
+) -> Result<Json<UpdatePriorityResponse>, AppError> {
+    let mut tx = begin_financial_tx(&state.db).await?;
+
+    #[derive(FromRow)]
+    struct OppPriorityLock {
+        id: String,
+        employer_id: String,
+        is_priority: bool,
+    }
+
+    let opp: OppPriorityLock = sqlx::query_as(
+        "SELECT id, employer_id, is_priority FROM opportunities WHERE id = $1 FOR UPDATE",
+    )
+    .bind(&opp_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("Proyek tidak ditemukan."))?;
+
+    if opp.employer_id != auth.user_id {
+        return Err(AppError::forbidden("Tidak memiliki akses ke proyek ini."));
+    }
+
+    sqlx::query("UPDATE opportunities SET is_priority = $1, updated_at = NOW() WHERE id = $2")
+        .bind(req.is_priority)
+        .bind(&opp.id)
+        .execute(&mut *tx)
+        .await?;
+
+    append_audit_log(
+        &mut tx,
+        AuditLogInput {
+            actor_user_id: Some(&auth.user_id),
+            actor_role: Some("employer"),
+            entity_type: "opportunity",
+            entity_id: &opp.id,
+            action: "UPDATE_OPPORTUNITY_PRIORITY",
+            before_state: Some(json!({ "isPriority": opp.is_priority })),
+            after_state: json!({ "isPriority": req.is_priority }),
+        },
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    let updated_opp = fetch_opportunity_by_id(&state.db, &opp_id).await?;
+    Ok(Json(UpdatePriorityResponse {
+        opportunity: updated_opp,
+    }))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/employer/opportunities/{id}",
+    params(("id" = String, Path, description = "Opportunity ID")),
+    responses((status = 200, body = DeleteOpportunityResponse), (status = 403), (status = 404), (status = 409)),
+    tag = "Employer"
+)]
+pub async fn delete_opportunity(
+    auth: AuthContext,
+    Path(opp_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<DeleteOpportunityResponse>, AppError> {
+    let mut tx = begin_financial_tx(&state.db).await?;
+
+    #[derive(FromRow)]
+    struct OppDeleteLock {
+        id: String,
+        employer_id: String,
+        status: String,
+        quota_filled: i32,
+        title: String,
+    }
+
+    let opp: OppDeleteLock = sqlx::query_as(
+        "SELECT id, employer_id, status, quota_filled, title FROM opportunities WHERE id = $1 FOR UPDATE",
+    )
+    .bind(&opp_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("Proyek tidak ditemukan."))?;
+
+    if opp.employer_id != auth.user_id {
+        return Err(AppError::forbidden("Tidak memiliki akses ke proyek ini."));
+    }
+
+    let has_active_contract: bool = sqlx::query_scalar(
+        r#"
+        SELECT EXISTS(
+            SELECT 1 FROM escrow_contracts
+            WHERE opportunity_id = $1
+              AND escrow_status IN ('funded', 'deliverable_submitted', 'revision_requested', 'disputed')
+        )
+        "#,
+    )
+    .bind(&opp.id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if has_active_contract || opp.quota_filled > 0 {
+        return Err(AppError::conflict(
+            "Proyek yang memiliki kontrak Escrow aktif atau talenta terpilih tidak dapat dihapus.",
+        ));
+    }
+
+    cancel_pending_jobs_tx(&mut tx, "auto_refund_open_project", &opp.id).await?;
+
+    sqlx::query(
+        "UPDATE payment_intents SET status = 'expired', updated_at = NOW() WHERE purpose = 'escrow_opportunity' AND reference_id = $1 AND status = 'pending'",
+    )
+    .bind(&opp.id)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query("DELETE FROM opportunities WHERE id = $1")
+        .bind(&opp.id)
+        .execute(&mut *tx)
+        .await?;
+
+    append_audit_log(
+        &mut tx,
+        AuditLogInput {
+            actor_user_id: Some(&auth.user_id),
+            actor_role: Some("employer"),
+            entity_type: "opportunity",
+            entity_id: &opp.id,
+            action: "DELETE_OPPORTUNITY",
+            before_state: Some(json!({ "status": opp.status, "title": opp.title })),
+            after_state: json!({ "deleted": true }),
+        },
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    Ok(Json(DeleteOpportunityResponse { deleted_id: opp_id }))
 }
 
 #[utoipa::path(
@@ -965,7 +1511,20 @@ pub async fn update_application_status(
         return Err(AppError::forbidden("Tidak memiliki akses ke lamaran ini."));
     }
 
-    if app_rec.status == "shortlisted" && next_status == ApplicationStatus::Applied {
+    if app_rec.status == "closed" && next_status == ApplicationStatus::Hired {
+        return Err(AppError::conflict(
+            "Lamaran yang sudah ditutup tidak dapat langsung dipekerjakan.",
+        ));
+    }
+
+    let leaving_committed = (app_rec.status == "shortlisted"
+        && matches!(
+            next_status,
+            ApplicationStatus::Applied | ApplicationStatus::Closed
+        ))
+        || (app_rec.status == "hired" && next_status != ApplicationStatus::Hired);
+
+    if leaving_committed {
         let active_contract: Option<String> = sqlx::query_scalar(
             "SELECT id FROM escrow_contracts WHERE opportunity_id = $1 AND talent_id = $2 AND escrow_status != 'refunded' LIMIT 1",
         )
@@ -974,9 +1533,13 @@ pub async fn update_application_status(
         .fetch_optional(&mut *tx)
         .await?;
 
-        if !can_cancel_shortlist(ApplicationStatus::Shortlisted, active_contract.is_some()) {
+        if active_contract.is_some()
+            || (app_rec.status == "shortlisted"
+                && next_status == ApplicationStatus::Applied
+                && !can_cancel_shortlist(ApplicationStatus::Shortlisted, false))
+        {
             return Err(AppError::conflict(
-                "Shortlist tidak dapat dibatalkan karena kontrak Escrow sudah dimulai.",
+                "Status lamaran tidak dapat diubah karena kontrak Escrow sudah dimulai.",
             ));
         }
     }

@@ -27,7 +27,7 @@ use crate::infrastructure::db::{
         UserRow,
     },
 };
-use crate::infrastructure::payment::{CheckoutRequest, PaymentProvider};
+use crate::infrastructure::payment::{CheckoutRequest, CheckoutResponse, PaymentProvider};
 use crate::presentation::dto::{
     Application, ApplyOpportunityRequest, FirstQuestRequest, TalentPublicProfile,
     UpdateTalentProfileRequest, UserProfile, WalletTransaction, WithdrawRequest,
@@ -434,6 +434,19 @@ pub async fn apply_to_opportunity(
     .fetch_one(&state.db)
     .await?;
 
+    let portfolio_link = if req.portfolio_link.trim().is_empty() {
+        t_row.portfolio_url.clone()
+    } else {
+        req.portfolio_link.trim().to_string()
+    };
+
+    let now = chrono::Utc::now();
+    let mut tx = begin_financial_tx(&state.db).await?;
+    sqlx::query("SELECT user_id FROM talent_profiles WHERE user_id = $1 FOR UPDATE")
+        .bind(&auth.user_id)
+        .execute(&mut *tx)
+        .await?;
+
     if state.config.strict_tier_quotas {
         if !can_apply_to_budget_for_tier(t_row.tier_level, &opp.currency, opp.budget_minor) {
             return Err(AppError::forbidden(
@@ -445,7 +458,7 @@ pub async fn apply_to_opportunity(
                 "SELECT COUNT(*) FROM applications WHERE talent_id = $1 AND status IN ('applied', 'shortlisted')",
             )
             .bind(&auth.user_id)
-            .fetch_one(&state.db)
+            .fetch_one(&mut *tx)
             .await?;
             if (active_count as usize) >= limit {
                 return Err(AppError::conflict(format!(
@@ -456,13 +469,6 @@ pub async fn apply_to_opportunity(
         }
     }
 
-    let portfolio_link = if req.portfolio_link.trim().is_empty() {
-        t_row.portfolio_url.clone()
-    } else {
-        req.portfolio_link.trim().to_string()
-    };
-
-    let now = chrono::Utc::now();
     sqlx::query(
         r#"
         INSERT INTO applications (id, opportunity_id, employer_id, talent_id, pitch, portfolio_link, status, created_at)
@@ -476,8 +482,9 @@ pub async fn apply_to_opportunity(
     .bind(req.pitch.trim())
     .bind(&portfolio_link)
     .bind(now)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
 
     let skills: Vec<String> = serde_json::from_value(t_row.top_skills).unwrap_or_default();
     let application = Application {
@@ -590,11 +597,13 @@ pub async fn withdraw_wallet(
         .execute(&mut *tx)
         .await?;
 
+    let is_sandbox_payout = state.payments.payout.is_sandbox();
+
     let available_minor: i64 = sqlx::query_scalar(
         r#"
         SELECT COALESCE(SUM(
             CASE
-                WHEN tx_type = 'escrow_release' THEN amount_minor
+                WHEN tx_type = 'escrow_release' AND (status = 'available' OR ($3 AND status = 'completed')) THEN amount_minor
                 WHEN tx_type = 'withdrawal' AND status <> 'failed' THEN -amount_minor
                 ELSE 0
             END
@@ -605,8 +614,20 @@ pub async fn withdraw_wallet(
     )
     .bind(&auth.user_id)
     .bind(currency.as_str())
+    .bind(is_sandbox_payout)
     .fetch_one(&mut *tx)
     .await?;
+
+    if state.config.direct_payout_mode
+        && !is_sandbox_payout
+        && state.config.app_env == "production"
+        && !state.config.allow_manual_admin_withdrawal
+        && available_minor <= 0
+    {
+        return Err(AppError::bad_request(
+            "Pembayaran hasil kontrak kini disalurkan otomatis via Direct Payout PJP berizin (PBI 10/2025) langsung ke rekening Anda saat proyek dirilis.",
+        ));
+    }
 
     if req.amount_minor > available_minor {
         return Err(AppError::bad_request(
@@ -632,78 +653,254 @@ pub async fn withdraw_wallet(
 
     tx.commit().await?;
 
-    // Phase 2 (External I/O OUTSIDE DB lock/transaction)
-    let (customer_name, customer_email) =
-        fetch_user_checkout_identity(&state.db, &state.pii_cipher, &auth.user_id).await?;
-    let payout_res = state
-        .payments
-        .sandbox
-        .create_checkout(CheckoutRequest {
-            order_id: format!("TIMU-WDR-{wtx_id}"),
-            amount_minor: req.amount_minor,
-            currency,
-            description: desc.clone(),
-            customer_name,
-            customer_email,
-        })
-        .await;
+    // Phase 2 & 3: Route via licensed DirectPayoutProvider when direct_payout_mode is active
+    let payout = if state.config.direct_payout_mode {
+        let mut acct_holder = String::new();
+        let mut channel_code = "BANK_TRANSFER".to_string();
+        let mut acct_num = trimmed_dest.clone();
 
-    // Phase 3 (Short ACID TX): finalize reservation as 'completed' or compensate as 'failed'
-    let payout = match payout_res {
-        Ok(p) => {
-            let mut fin_tx = begin_financial_tx(&state.db).await?;
-            sqlx::query("UPDATE wallet_transactions SET status = 'completed' WHERE id = $1")
-                .bind(&wtx_id)
-                .execute(&mut *fin_tx)
-                .await?;
-
-            append_audit_log(
-                &mut fin_tx,
-                AuditLogInput {
-                    actor_user_id: Some(&auth.user_id),
-                    actor_role: Some("talent"),
-                    entity_type: "wallet",
-                    entity_id: &wtx_id,
-                    action: "WALLET_WITHDRAWAL",
-                    before_state: Some(json!({ "availableMinor": available_minor })),
-                    after_state: json!({
-                        "amountMinor": req.amount_minor,
-                        "currency": currency.as_str(),
-                        "destinationMasked": masked_dest,
-                        "destinationHash": dest_hash
-                    }),
-                },
+        if !state.payments.payout.is_sandbox() {
+            #[derive(FromRow)]
+            struct VaultBank {
+                user_dek_wrapped: Option<Vec<u8>>,
+                payout_bank_code: Option<String>,
+                payout_account_number_enc: Option<Vec<u8>>,
+                payout_account_holder_name: Option<String>,
+            }
+            let vb: Option<VaultBank> = sqlx::query_as(
+                "SELECT user_dek_wrapped, payout_bank_code, payout_account_number_enc, payout_account_holder_name FROM user_pii_vault WHERE user_id = $1",
             )
+            .bind(&auth.user_id)
+            .fetch_optional(&state.db)
             .await?;
-            fin_tx.commit().await?;
-            p
+            let Some(v) = vb else {
+                let mut fail_tx = begin_financial_tx(&state.db).await?;
+                sqlx::query("UPDATE wallet_transactions SET status = 'failed' WHERE id = $1")
+                    .bind(&wtx_id)
+                    .execute(&mut *fail_tx)
+                    .await?;
+                fail_tx.commit().await?;
+                return Err(AppError::bad_request(
+                    "Lengkapi profil rekening Direct Payout terlebih dahulu sebelum menarik saldo.",
+                ));
+            };
+            let (Some(code), Some(enc), Some(holder)) = (
+                v.payout_bank_code
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty()),
+                v.payout_account_number_enc.as_deref(),
+                v.payout_account_holder_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty()),
+            ) else {
+                let mut fail_tx = begin_financial_tx(&state.db).await?;
+                sqlx::query("UPDATE wallet_transactions SET status = 'failed' WHERE id = $1")
+                    .bind(&wtx_id)
+                    .execute(&mut *fail_tx)
+                    .await?;
+                fail_tx.commit().await?;
+                return Err(AppError::bad_request(
+                    "Lengkapi kode bank, nomor rekening, dan nama pemilik rekening Direct Payout terlebih dahulu.",
+                ));
+            };
+            channel_code = code.to_string();
+            acct_holder = holder.to_string();
+            acct_num = if let Some(wrapped) = v.user_dek_wrapped.as_deref() {
+                let dek = state.pii_cipher.unwrap_user_dek(&auth.user_id, wrapped)?;
+                crate::infrastructure::crypto::pii_cipher::PiiCipher::decrypt_with_dek(
+                    &dek,
+                    &format!("{}:payout_acct", auth.user_id),
+                    enc,
+                )?
+            } else {
+                state.pii_cipher.decrypt(&auth.user_id, enc)?
+            };
         }
-        Err(err) => {
-            let mut fail_tx = begin_financial_tx(&state.db).await?;
-            sqlx::query("UPDATE wallet_transactions SET status = 'failed' WHERE id = $1")
-                .bind(&wtx_id)
-                .execute(&mut *fail_tx)
-                .await?;
-            append_audit_log(
-                &mut fail_tx,
-                AuditLogInput {
-                    actor_user_id: Some(&auth.user_id),
-                    actor_role: Some("talent"),
-                    entity_type: "wallet",
-                    entity_id: &wtx_id,
-                    action: "WALLET_WITHDRAWAL_FAILED",
-                    before_state: Some(json!({ "availableMinor": available_minor })),
-                    after_state: json!({
-                        "amountMinor": req.amount_minor,
-                        "currency": currency.as_str(),
-                        "destinationMasked": masked_dest,
-                        "destinationHash": dest_hash
-                    }),
+
+        let dp_res = state
+            .payments
+            .payout
+            .execute_direct_split_payout(
+                crate::infrastructure::payment::payout::DirectPayoutRequest {
+                    idempotency_key: format!("timu-wdr-{wtx_id}"),
+                    reference_id: format!("TIMU-WDR-{wtx_id}"),
+                    channel_code,
+                    account_holder_name: acct_holder,
+                    account_number: acct_num,
+                    amount_minor: req.amount_minor,
+                    currency: currency.as_str().to_string(),
+                    description: desc.clone(),
                 },
             )
-            .await?;
-            fail_tx.commit().await?;
-            return Err(err);
+            .await;
+
+        match dp_res {
+            Ok(res) => {
+                let mut fin_tx = begin_financial_tx(&state.db).await?;
+                sqlx::query("UPDATE wallet_transactions SET status = 'completed' WHERE id = $1")
+                    .bind(&wtx_id)
+                    .execute(&mut *fin_tx)
+                    .await?;
+                append_audit_log(
+                    &mut fin_tx,
+                    AuditLogInput {
+                        actor_user_id: Some(&auth.user_id),
+                        actor_role: Some("talent"),
+                        entity_type: "wallet",
+                        entity_id: &wtx_id,
+                        action: "WALLET_DIRECT_PAYOUT",
+                        before_state: Some(json!({ "availableMinor": available_minor })),
+                        after_state: json!({
+                            "amountMinor": req.amount_minor,
+                            "currency": currency.as_str(),
+                            "provider": state.payments.payout.provider_name(),
+                            "payoutId": res.provider_payout_id,
+                            "destinationMasked": masked_dest,
+                            "destinationHash": dest_hash
+                        }),
+                    },
+                )
+                .await?;
+                fin_tx.commit().await?;
+
+                CheckoutResponse {
+                    provider: state.payments.payout.provider_name().to_string(),
+                    provider_name: state.payments.payout.provider_name().to_string(),
+                    is_sandbox: state.payments.payout.is_sandbox(),
+                    provider_intent_id: res.provider_payout_id,
+                    status: res.status,
+                    provider_label: if state.payments.payout.is_sandbox() {
+                        "Direct Payout Sandbox (PBI 10/2025)".to_string()
+                    } else {
+                        "Direct Payout PJP Berizin BI".to_string()
+                    },
+                    timestamp: now.to_rfc3339(),
+                    snap_token: None,
+                    redirect_url: None,
+                    payment_type: Some("direct_payout".to_string()),
+                }
+            }
+            Err(err) => {
+                let mut fail_tx = begin_financial_tx(&state.db).await?;
+                sqlx::query("UPDATE wallet_transactions SET status = 'failed' WHERE id = $1")
+                    .bind(&wtx_id)
+                    .execute(&mut *fail_tx)
+                    .await?;
+                fail_tx.commit().await?;
+                return Err(err);
+            }
+        }
+    } else if state.config.app_env == "production" && state.config.midtrans_is_production {
+        let mut fin_tx = begin_financial_tx(&state.db).await?;
+        append_audit_log(
+            &mut fin_tx,
+            AuditLogInput {
+                actor_user_id: Some(&auth.user_id),
+                actor_role: Some("talent"),
+                entity_type: "wallet",
+                entity_id: &wtx_id,
+                action: "WALLET_WITHDRAWAL_REQUESTED",
+                before_state: Some(json!({ "availableMinor": available_minor })),
+                after_state: json!({
+                    "amountMinor": req.amount_minor,
+                    "currency": currency.as_str(),
+                    "status": "pending",
+                    "destinationMasked": masked_dest,
+                    "destinationHash": dest_hash
+                }),
+            },
+        )
+        .await?;
+        fin_tx.commit().await?;
+
+        CheckoutResponse {
+            provider: "manual_admin_disbursement".to_string(),
+            provider_name: "manual_admin_disbursement".to_string(),
+            is_sandbox: false,
+            provider_intent_id: wtx_id.clone(),
+            status: "pending".to_string(),
+            provider_label: "Verifikasi Pencairan Admin TiMu".to_string(),
+            timestamp: now.to_rfc3339(),
+            snap_token: None,
+            redirect_url: None,
+            payment_type: Some("bank_transfer_manual".to_string()),
+        }
+    } else {
+        // Phase 2 (External I/O OUTSIDE DB lock/transaction)
+        let (customer_name, customer_email) =
+            fetch_user_checkout_identity(&state.db, &state.pii_cipher, &auth.user_id).await?;
+        let payout_res = state
+            .payments
+            .sandbox
+            .create_checkout(CheckoutRequest {
+                order_id: format!("TIMU-WDR-{wtx_id}"),
+                amount_minor: req.amount_minor,
+                currency,
+                description: desc.clone(),
+                customer_name,
+                customer_email,
+            })
+            .await;
+
+        // Phase 3 (Short ACID TX): finalize reservation as 'completed' or compensate as 'failed'
+        match payout_res {
+            Ok(p) => {
+                let mut fin_tx = begin_financial_tx(&state.db).await?;
+                sqlx::query("UPDATE wallet_transactions SET status = 'completed' WHERE id = $1")
+                    .bind(&wtx_id)
+                    .execute(&mut *fin_tx)
+                    .await?;
+
+                append_audit_log(
+                    &mut fin_tx,
+                    AuditLogInput {
+                        actor_user_id: Some(&auth.user_id),
+                        actor_role: Some("talent"),
+                        entity_type: "wallet",
+                        entity_id: &wtx_id,
+                        action: "WALLET_WITHDRAWAL",
+                        before_state: Some(json!({ "availableMinor": available_minor })),
+                        after_state: json!({
+                            "amountMinor": req.amount_minor,
+                            "currency": currency.as_str(),
+                            "destinationMasked": masked_dest,
+                            "destinationHash": dest_hash
+                        }),
+                    },
+                )
+                .await?;
+                fin_tx.commit().await?;
+                p
+            }
+            Err(err) => {
+                let mut fail_tx = begin_financial_tx(&state.db).await?;
+                sqlx::query("UPDATE wallet_transactions SET status = 'failed' WHERE id = $1")
+                    .bind(&wtx_id)
+                    .execute(&mut *fail_tx)
+                    .await?;
+                append_audit_log(
+                    &mut fail_tx,
+                    AuditLogInput {
+                        actor_user_id: Some(&auth.user_id),
+                        actor_role: Some("talent"),
+                        entity_type: "wallet",
+                        entity_id: &wtx_id,
+                        action: "WALLET_WITHDRAWAL_FAILED",
+                        before_state: Some(json!({ "availableMinor": available_minor })),
+                        after_state: json!({
+                            "amountMinor": req.amount_minor,
+                            "currency": currency.as_str(),
+                            "destinationMasked": masked_dest,
+                            "destinationHash": dest_hash
+                        }),
+                    },
+                )
+                .await?;
+                fail_tx.commit().await?;
+                return Err(err);
+            }
         }
     };
 

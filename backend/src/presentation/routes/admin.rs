@@ -10,13 +10,16 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::domain::first_quest::get_tier_from_exp;
-use crate::domain::money::calculate_escrow_breakdown;
+use crate::domain::money::{
+    calculate_escrow_breakdown, compute_pph22_pmk37, compute_ppn_on_fee_pmk131,
+};
 use crate::domain::validators::generate_verification_code;
 use crate::error::AppError;
 use crate::infrastructure::db::{
     audit_repo::{append_audit_log, AuditLogInput},
     begin_financial_tx,
 };
+use crate::infrastructure::payment::payout::dispatch_queued_payout;
 use crate::presentation::dto::VerifiableCertificate;
 use crate::presentation::middleware::auth::AdminContext;
 use crate::presentation::state::AppState;
@@ -715,6 +718,60 @@ pub async fn resolve_dispute(
         .execute(&mut *tx)
         .await?;
 
+    let mut dispute_queued_ledger: Option<String> = None;
+    if talent_payout_minor > 0 {
+        let pph22_minor =
+            compute_pph22_pmk37(talent_payout_minor, state.config.enable_pmk37_pph22, false);
+        let fee_minor =
+            (contract.gross_amount_minor - talent_payout_minor - employer_refund_minor).max(0);
+        let ppn_on_fee = compute_ppn_on_fee_pmk131(fee_minor, state.config.is_pkp_ppn_enabled);
+        let net_after_tax = talent_payout_minor.saturating_sub(pph22_minor);
+        let payout_status = if state.payments.payout.is_sandbox() {
+            "disbursed"
+        } else {
+            "queued"
+        };
+        let payout_ledger_id = format!("pay_{}", &Uuid::new_v4().simple().to_string()[..10]);
+        let disbursed_at_opt = if payout_status == "disbursed" {
+            Some(now)
+        } else {
+            None
+        };
+        sqlx::query(
+            r#"
+            INSERT INTO payout_ledgers (
+                id, contract_id, talent_id, employer_id, provider,
+                gross_amount_minor, platform_fee_minor, pph22_withheld_minor, ppn_on_fee_minor,
+                net_talent_minor, currency, status, created_at, disbursed_at
+            ) VALUES (
+                $1, $2, $3, $4, $5,
+                $6, $7, $8, $9,
+                $10, $11, $12, $13, $14
+            )
+            "#,
+        )
+        .bind(&payout_ledger_id)
+        .bind(&contract.id)
+        .bind(&contract.talent_id)
+        .bind(&contract.employer_id)
+        .bind(state.payments.payout.provider_name())
+        .bind(contract.gross_amount_minor)
+        .bind(fee_minor)
+        .bind(pph22_minor)
+        .bind(ppn_on_fee)
+        .bind(net_after_tax)
+        .bind(&contract.currency)
+        .bind(payout_status)
+        .bind(now)
+        .bind(disbursed_at_opt)
+        .execute(&mut *tx)
+        .await?;
+
+        if payout_status == "queued" {
+            dispute_queued_ledger = Some(payout_ledger_id);
+        }
+    }
+
     if !contract.opportunity_id.is_empty() && contract.opportunity_id != "direct_hire" {
         sqlx::query("UPDATE opportunities SET status = $1, updated_at = $2 WHERE id = $3")
             .bind(next_opp_status)
@@ -809,6 +866,16 @@ pub async fn resolve_dispute(
 
     tx.commit().await?;
 
+    if let Some(ref ledger_id) = dispute_queued_ledger {
+        let _ = dispatch_queued_payout(
+            &state.db,
+            &state.pii_cipher,
+            &state.payments.payout,
+            ledger_id,
+        )
+        .await;
+    }
+
     let updated = fetch_disputes_internal(&state.db, Some(&dispute.id))
         .await?
         .into_iter()
@@ -895,7 +962,17 @@ pub async fn process_withdrawal(
 ) -> Result<Json<ProcessWithdrawalResponse>, AppError> {
     admin.require_full_admin()?;
     let next_status = match req.action.trim() {
-        "approve" => "completed",
+        "approve" => {
+            if state.config.app_env == "production"
+                && state.config.direct_payout_mode
+                && !state.config.allow_manual_admin_withdrawal
+            {
+                return Err(AppError::conflict(
+                    "Pencairan manual oleh Admin dinonaktifkan di produksi demi kepatuhan PBI 10/2025. Gunakan jalur Direct Payout PJP berizin.",
+                ));
+            }
+            "completed"
+        }
         "reject" => "failed",
         _ => {
             return Err(AppError::bad_request(

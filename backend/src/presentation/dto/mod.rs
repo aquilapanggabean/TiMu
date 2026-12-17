@@ -530,6 +530,14 @@ pub struct CreateOpportunityRequest {
     pub currency: String,
     pub deadline: String,
     pub quota_total: Option<i32>,
+    #[serde(default)]
+    pub is_priority: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateOpportunityPriorityRequest {
+    pub is_priority: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -555,6 +563,8 @@ pub struct FundContractRequest {
     pub scope_summary: String,
     pub gross_amount_minor: i64,
     pub currency: String,
+    #[serde(default)]
+    pub clickwrap_accepted: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

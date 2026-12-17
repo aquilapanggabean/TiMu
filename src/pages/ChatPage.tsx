@@ -70,6 +70,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
     fetchSharedContacts,
     joinConversationSocket,
     fundContract,
+    refundUnlockNoDeal,
     submitDeliverable,
     requestRevision,
     reportDispute,
@@ -83,6 +84,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
 
   const [hireModalOpen, setHireModalOpen] = useState(false);
   const [hireConfirmChecked, setHireConfirmChecked] = useState(false);
+  const [noDealRefundOpen, setNoDealRefundOpen] = useState(false);
   const [deliverableModalOpen, setDeliverableModalOpen] = useState(false);
   const [releaseConfirmOpen, setReleaseConfirmOpen] = useState(false);
   const [revisionOpen, setRevisionOpen] = useState(false);
@@ -265,6 +267,25 @@ export const ChatPage: React.FC<ChatPageProps> = ({
       });
     } else {
       setFeedback({ type: 'error', text: res.error || 'Gagal mengirim revisi.' });
+    }
+  };
+
+  const handleConfirmNoDealRefund = async () => {
+    if (!activeConv) return;
+    setActionBusy(true);
+    const res = await refundUnlockNoDeal(activeConv.id);
+    setActionBusy(false);
+    setNoDealRefundOpen(false);
+    if (res.ok) {
+      setFeedback({
+        type: 'success',
+        text: `Auto-Refund berhasil! ${res.refundedTokens ?? 1} Token telah dikembalikan ke saldo UMKM Anda.`,
+      });
+    } else {
+      setFeedback({
+        type: 'error',
+        text: res.error || 'Auto-Refund Token tidak dapat diproses.',
+      });
     }
   };
 
@@ -510,19 +531,30 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                 ) : role === 'employer' ? (
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="text-xs text-muted">
-                      Sepakati ruang lingkup di chat lalu buka {escrowWord} agar dana aman (biaya admin 10%).
+                      Sepakati ruang lingkup di chat lalu buka {escrowWord} (biaya admin 10%), atau ajukan Auto-Refund 1 Token bila tidak terjadi kesepakatan.
                     </p>
-                    <button
-                      type="button"
-                      data-testid="chat-open-escrow-btn"
-                      onClick={() => {
-                        setHireConfirmChecked(false);
-                        setHireModalOpen(true);
-                      }}
-                      className="min-h-[42px] rounded-xl bg-gold px-4 text-xs font-extrabold text-gold-fg hover:bg-gold-hover whitespace-nowrap"
-                    >
-                      {easyMode ? 'Buka Rekening Bersama' : 'Buka Escrow'}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={() => setNoDealRefundOpen(true)}
+                        className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3.5 text-xs font-bold text-ink hover:bg-canvas whitespace-nowrap"
+                      >
+                        <RefreshCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        Tidak Sepakat · Refund 1 Token
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="chat-open-escrow-btn"
+                        onClick={() => {
+                          setHireConfirmChecked(false);
+                          setHireModalOpen(true);
+                        }}
+                        className="min-h-[42px] rounded-xl bg-gold px-4 text-xs font-extrabold text-gold-fg hover:bg-gold-hover whitespace-nowrap"
+                      >
+                        {easyMode ? 'Buka Rekening Bersama' : 'Buka Escrow'}
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <p className="text-xs font-medium text-muted">
@@ -816,6 +848,41 @@ export const ChatPage: React.FC<ChatPageProps> = ({
             {actionBusy ? 'Mengirim...' : 'Kirim Permintaan Revisi'}
           </button>
         </form>
+      </Modal>
+
+      {/* Auto-Refund 1 Token (No Deal) Modal */}
+      <Modal
+        open={noDealRefundOpen}
+        onClose={() => setNoDealRefundOpen(false)}
+        maxWidthClass="max-w-[460px]"
+        title="Ajukan Auto-Refund 1 Token?"
+        description="Gunakan opsi ini jika diskusi dengan kandidat tidak mencapai kesepakatan kerja."
+      >
+        <div className="space-y-4">
+          <div className="rounded-xl border border-line bg-subtle p-3.5 text-xs text-muted space-y-1.5 leading-relaxed">
+            <p className="font-bold text-ink">Syarat Auto-Refund Token (100%):</p>
+            <p>• Belum ada kontrak Escrow yang dibuka bersama kandidat ini.</p>
+            <p>• Kontak WhatsApp/telepon belum saling dibagikan (Mutual Opt-In).</p>
+            <p>• Diajukan maksimal 7 hari sejak buka kontak (1 Token langsung kembali ke saldo UMKM).</p>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setNoDealRefundOpen(false)}
+              className="min-h-[42px] rounded-xl border border-line bg-canvas px-4 text-xs font-bold text-ink hover:bg-subtle"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={actionBusy}
+              onClick={() => void handleConfirmNoDealRefund()}
+              className="min-h-[42px] rounded-xl bg-brand px-4 text-xs font-extrabold text-brand-fg hover:opacity-95"
+            >
+              {actionBusy ? 'Memproses...' : 'Konfirmasi Refund 1 Token'}
+            </button>
+          </div>
+        </div>
       </Modal>
 
       {/* Two-Way Dispute Report Modal */}

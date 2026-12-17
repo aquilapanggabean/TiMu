@@ -3,6 +3,7 @@ use utoipa::ToSchema;
 
 pub const PLATFORM_ADMIN_FEE_RATE_BPS: i64 = 1000; // 10%
 pub const MIN_WITHDRAW_IDR_MINOR: i64 = 50_000;
+pub const MAX_ESCROW_GROSS_MINOR: i64 = 10_000_000_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 pub enum CurrencyCode {
@@ -65,10 +66,12 @@ pub struct EscrowBreakdown {
 /// Calculates exact integer minor-unit escrow breakdown:
 /// 100% gross -> 10% Platform Admin Fee (nearest integer) + 90% Net Talent Payout.
 pub fn calculate_escrow_breakdown(gross_amount_minor: i64) -> Result<EscrowBreakdown, String> {
-    if gross_amount_minor <= 0 {
-        return Err("Gross amount must be a positive integer minor unit.".to_string());
+    if gross_amount_minor <= 0 || gross_amount_minor > MAX_ESCROW_GROSS_MINOR {
+        return Err(
+            "Gross amount must be a positive integer within supported escrow bounds.".to_string(),
+        );
     }
-    let platform_fee_minor = (gross_amount_minor * 10 + 50) / 100;
+    let platform_fee_minor = (((gross_amount_minor as i128) * 10 + 50) / 100) as i64;
     let net_talent_minor = gross_amount_minor - platform_fee_minor;
     debug_assert_eq!(platform_fee_minor + net_talent_minor, gross_amount_minor);
     Ok(EscrowBreakdown {
@@ -121,8 +124,8 @@ pub const TOKEN_PACKS: [TokenPackSpec; 3] = [
     TokenPackSpec {
         id: TokenPackId::Pack15,
         tokens: 15,
-        price_idr_minor: 140_000,
-        price_usd_minor: 1_400,
+        price_idr_minor: 150_000,
+        price_usd_minor: 1_500,
     },
 ];
 
@@ -173,6 +176,22 @@ pub fn get_subscription_price_minor(plan: PlanType, currency: CurrencyCode) -> i
     }
 }
 
+/// PMK No. 131 Tahun 2024: Effective 11% VAT (`12% * 11/12` DPP Nilai Lain) on PT TiMu's platform fee when PKP is active.
+pub fn compute_ppn_on_fee_pmk131(fee_minor: i64, is_pkp: bool) -> i64 {
+    if !is_pkp || fee_minor <= 0 {
+        return 0;
+    }
+    (((fee_minor as i128) * 11 + 50) / 100) as i64
+}
+
+/// PMK No. 37 Tahun 2025: 0.5% PPh Pasal 22 withholding on gross domestic service revenue when designated by DJP and not exempt.
+pub fn compute_pph22_pmk37(gross_minor: i64, enabled: bool, exempt: bool) -> i64 {
+    if !enabled || exempt || gross_minor <= 0 {
+        return 0;
+    }
+    (((gross_minor as i128) * 5 + 500) / 1000) as i64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,6 +216,9 @@ mod tests {
     fn test_zero_or_negative_gross_rejected() {
         assert!(calculate_escrow_breakdown(0).is_err());
         assert!(calculate_escrow_breakdown(-100).is_err());
+        assert!(calculate_escrow_breakdown(i64::MAX).is_err());
+        assert!(calculate_escrow_breakdown(MAX_ESCROW_GROSS_MINOR + 1).is_err());
+        assert!(calculate_escrow_breakdown(MAX_ESCROW_GROSS_MINOR).is_ok());
     }
 
     #[test]
@@ -206,11 +228,16 @@ mod tests {
         assert_eq!(CurrencyCode::SGD.minor_units(), 2);
         assert_eq!(
             get_token_pack_price_minor(get_token_pack(TokenPackId::Pack15), CurrencyCode::IDR),
-            140_000
+            150_000
         );
         assert_eq!(
             get_subscription_price_minor(PlanType::EmployerPremium, CurrencyCode::IDR),
             100_000
         );
+        assert_eq!(compute_ppn_on_fee_pmk131(100_000, false), 0);
+        assert_eq!(compute_ppn_on_fee_pmk131(100_000, true), 11_000);
+        assert_eq!(compute_pph22_pmk37(1_000_000, false, false), 0);
+        assert_eq!(compute_pph22_pmk37(1_000_000, true, true), 0);
+        assert_eq!(compute_pph22_pmk37(1_000_000, true, false), 5_000);
     }
 }

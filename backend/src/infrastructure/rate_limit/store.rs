@@ -44,9 +44,28 @@ local rem = math.max(0, math.floor(max_req - (new_curr + prev_count * weight)))
 return {1, rem, 0}
 "#;
 
-#[derive(Clone, Default)]
+const MAX_BUCKETS: usize = 10_000;
+const PRUNE_INTERVAL: Duration = Duration::from_secs(5);
+
+struct StoreInner {
+    buckets: HashMap<String, (u32, Instant, Duration)>,
+    last_pruned: Instant,
+}
+
+#[derive(Clone)]
 pub struct InMemoryRateLimitStore {
-    buckets: Arc<Mutex<HashMap<String, (u32, Instant)>>>,
+    inner: Arc<Mutex<StoreInner>>,
+}
+
+impl Default for InMemoryRateLimitStore {
+    fn default() -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(StoreInner {
+                buckets: HashMap::new(),
+                last_pruned: Instant::now(),
+            })),
+        }
+    }
 }
 
 impl InMemoryRateLimitStore {
@@ -60,14 +79,30 @@ impl RateLimitStore for InMemoryRateLimitStore {
     async fn check(&self, key: &str, max_requests: u32, window_secs: u64) -> RateLimitDecision {
         let now = Instant::now();
         let window = Duration::from_secs(window_secs.max(1));
-        let mut guard = self.buckets.lock().await;
-        if guard.len() > 5_000 {
-            guard.retain(|_, (_, start)| now.duration_since(*start) < window);
+        let mut guard = self.inner.lock().await;
+        if guard.buckets.len() >= MAX_BUCKETS
+            && now.duration_since(guard.last_pruned) >= PRUNE_INTERVAL
+        {
+            guard
+                .buckets
+                .retain(|_, (_, start, entry_win)| now.duration_since(*start) < *entry_win);
+            guard.last_pruned = now;
         }
 
-        let entry = guard.entry(key.to_string()).or_insert((0, now));
+        if !guard.buckets.contains_key(key) && guard.buckets.len() >= MAX_BUCKETS {
+            return RateLimitDecision {
+                allowed: false,
+                remaining: 0,
+                retry_after_secs: window.as_secs().max(1),
+            };
+        }
+
+        let entry = guard
+            .buckets
+            .entry(key.to_string())
+            .or_insert((0, now, window));
         if now.duration_since(entry.1) >= window {
-            *entry = (1, now);
+            *entry = (1, now, window);
             return RateLimitDecision {
                 allowed: true,
                 remaining: max_requests.saturating_sub(1),

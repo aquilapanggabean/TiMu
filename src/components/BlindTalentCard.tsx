@@ -42,7 +42,7 @@ export const BlindTalentCard: React.FC<BlindTalentCardProps> = ({
 
   const availabilityLabel = formatWorkModeAvailability(talent.workModes, isId);
   const distancePart =
-    typeof distanceKm === 'number' && distanceKm < 50
+    typeof distanceKm === 'number' && Number.isFinite(distanceKm)
       ? formatDistance(distanceKm, 'km')
       : null;
 
@@ -56,7 +56,7 @@ export const BlindTalentCard: React.FC<BlindTalentCardProps> = ({
     ? 'Siap Proyek'
     : 'Project Ready';
 
-  const metaLine = [talent.city, distancePart || availabilityLabel, verificationPart]
+  const metaLine = [talent.city, distancePart, availabilityLabel, verificationPart]
     .filter(Boolean)
     .join(' · ');
 
@@ -197,7 +197,7 @@ export const BlindTalentCard: React.FC<BlindTalentCardProps> = ({
               data-testid="talent-select-btn"
               onClick={() => onInviteClick(card)}
             >
-              {ctaLabel || (isId ? 'Undang & Chat' : 'Invite & Chat')}
+              {ctaLabel || (isId ? 'Buka Chat & Undang' : 'Chat & Invite')}
             </Button>
           ) : null
         ) : onUnlockClick ? (
@@ -207,7 +207,7 @@ export const BlindTalentCard: React.FC<BlindTalentCardProps> = ({
             data-testid="talent-select-btn"
             onClick={() => onUnlockClick(card)}
           >
-            {ctaLabel || (isId ? 'Buka Kontak' : 'Unlock Contact')}
+            {ctaLabel || (isId ? 'Buka Kontak & Undang (1 Token)' : 'Unlock & Invite (1 Token)')}
           </Button>
         ) : previewMode ? (
           <span className="inline-flex min-h-[44px] items-center justify-center rounded-[var(--radius-md)] bg-brand px-5 py-3 font-sans text-[13px] leading-[18px] font-semibold text-brand-fg">

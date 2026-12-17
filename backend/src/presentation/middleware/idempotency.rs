@@ -71,8 +71,10 @@ fn resolve_actor_id(req: &Request, state: &AppState) -> Result<String, AppError>
         let safe = sanitize_session_key(raw);
         return Ok(if safe == "demo_default" {
             "demo_user_1".to_string()
-        } else {
+        } else if safe.starts_with("demo_") {
             safe
+        } else {
+            format!("demo_sess_{safe}")
         });
     }
     Err(AppError::unauthorized("Autentikasi diperlukan."))
@@ -208,17 +210,21 @@ pub async fn idempotency_middleware(
     };
 
     // Purge expired entry if present
-    let _ = sqlx::query(
+    if let Err(e) = sqlx::query(
         "DELETE FROM idempotency_keys WHERE actor_user_id = $1 AND endpoint = $2 AND idempotency_key = $3 AND expires_at <= NOW()",
     )
     .bind(&actor_id)
     .bind(&endpoint)
     .bind(&raw_key)
     .execute(&mut *tx)
-    .await;
+    .await
+    {
+        let _ = tx.rollback().await;
+        return AppError::from(e).into_response();
+    }
 
     let lease_until = Utc::now() + chrono::Duration::seconds(LEASE_SECS);
-    let claimed: Option<String> = sqlx::query_scalar(
+    let claimed: Option<String> = match sqlx::query_scalar(
         r#"
         INSERT INTO idempotency_keys (
             actor_user_id, endpoint, idempotency_key, request_hash,
@@ -235,10 +241,16 @@ pub async fn idempotency_middleware(
     .bind(lease_until)
     .fetch_optional(&mut *tx)
     .await
-    .unwrap_or(None);
+    {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = tx.rollback().await;
+            return AppError::from(e).into_response();
+        }
+    };
 
     if claimed.is_none() {
-        let existing: Option<IdempotencyRow> = sqlx::query_as(
+        let existing: Option<IdempotencyRow> = match sqlx::query_as(
             r#"
             SELECT request_hash, status, response_status, response_body, lease_until
             FROM idempotency_keys
@@ -251,9 +263,23 @@ pub async fn idempotency_middleware(
         .bind(&raw_key)
         .fetch_optional(&mut *tx)
         .await
-        .unwrap_or(None);
+        {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = tx.rollback().await;
+                return AppError::from(e).into_response();
+            }
+        };
 
-        if let Some(row) = existing {
+        let Some(row) = existing else {
+            let _ = tx.rollback().await;
+            return AppError::conflict(
+                "Status idempotency sedang berubah, silakan coba sesaat lagi.",
+            )
+            .into_response();
+        };
+
+        {
             if row.request_hash != req_hash {
                 let _ = tx.rollback().await;
                 return AppError::unprocessable(

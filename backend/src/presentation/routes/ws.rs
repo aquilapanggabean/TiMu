@@ -48,12 +48,25 @@ pub async fn ws_handler(
         }
     }
 
-    let header_token_uid = headers
+    let header_token_uid = if let Some(claims) = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.strip_prefix("Bearer "))
         .map(str::trim)
-        .and_then(|t| state.decode_jwt_user_id(t));
+        .and_then(|t| state.decode_jwt_claims(t))
+    {
+        if state
+            .verify_active_token_version(&claims.sub, Some(claims.ver))
+            .await
+            .is_ok()
+        {
+            Some(claims.sub)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
 
     let user_id_hint = header_token_uid.or_else(|| {
         if state.config.allow_demo_session {
@@ -115,12 +128,21 @@ async fn handle_socket(mut socket: WebSocket, state: AppState, mut user_id_hint:
                         if let Ok(frame) = serde_json::from_str::<ClientWsFrame>(&text) {
                             if frame.frame_type.as_deref() == Some("auth") {
                                 if let Some(tok) = frame.token.as_deref() {
-                                    if let Some(uid) = state.decode_jwt_user_id(tok) {
-                                        user_id_hint = Some(uid);
-                                        if let Err(TrySendError::Closed(_)) =
-                                            tx.try_send(serde_json::json!({ "type": "auth:ok" }).to_string())
+                                    if let Some(claims) = state.decode_jwt_claims(tok) {
+                                        if state
+                                            .verify_active_token_version(
+                                                &claims.sub,
+                                                Some(claims.ver),
+                                            )
+                                            .await
+                                            .is_ok()
                                         {
-                                            break;
+                                            user_id_hint = Some(claims.sub);
+                                            if let Err(TrySendError::Closed(_)) =
+                                                tx.try_send(serde_json::json!({ "type": "auth:ok" }).to_string())
+                                            {
+                                                break;
+                                            }
                                         }
                                     }
                                 }

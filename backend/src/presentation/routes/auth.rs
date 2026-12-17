@@ -122,16 +122,16 @@ async fn verify_google_id_token(
         .kid
         .ok_or_else(|| AppError::unauthorized("Google ID Token tidak memiliki key ID (kid)."))?;
 
+    let cid = state.config.google_client_id.as_deref().ok_or_else(|| {
+        AppError::service_unavailable("Google OIDC belum dikonfigurasi pada server.")
+    })?;
+
     let decoding_key = state.google_jwks.get_decoding_key(&kid).await?;
 
     let mut validation = Validation::new(Algorithm::RS256);
     validation.set_issuer(&["https://accounts.google.com", "accounts.google.com"]);
     validation.validate_exp = true;
-    if let Some(ref cid) = state.config.google_client_id {
-        validation.set_audience(&[cid.as_str()]);
-    } else {
-        validation.validate_aud = false;
-    }
+    validation.set_audience(&[cid]);
 
     let token_data = decode::<GoogleIdTokenClaims>(id_token, &decoding_key, &validation)
         .map_err(|_| AppError::unauthorized("Verifikasi signature Google ID Token gagal."))?;
@@ -245,11 +245,15 @@ pub async fn register(
     .execute(&mut *tx)
     .await?;
 
-    sqlx::query("INSERT INTO user_pii_vault (user_id, key_version) VALUES ($1, $2)")
-        .bind(&user_id)
-        .bind(key_ver as i32)
-        .execute(&mut *tx)
-        .await?;
+    let (_user_dek, user_dek_wrapped) = state.pii_cipher.generate_and_wrap_user_dek(&user_id)?;
+    sqlx::query(
+        "INSERT INTO user_pii_vault (user_id, user_dek_wrapped, key_version) VALUES ($1, $2, $3)",
+    )
+    .bind(&user_id)
+    .bind(&user_dek_wrapped)
+    .bind(key_ver as i32)
+    .execute(&mut *tx)
+    .await?;
 
     sqlx::query(
         r#"
@@ -438,9 +442,7 @@ pub async fn login(
     };
 
     if user.password_hash.is_none() {
-        return Err(AppError::unauthorized(
-            "Akun ini menggunakan login Google SSO.",
-        ));
+        return Err(AppError::unauthorized("Email atau kata sandi salah."));
     }
 
     if !valid {
@@ -504,59 +506,141 @@ pub async fn google_auth(
     headers: HeaderMap,
     Json(req): Json<GoogleAuthRequest>,
 ) -> Result<(HeaderMap, Json<AuthResponse>), AppError> {
-    let require_jwks = !state.config.allow_demo_session || state.config.google_client_id.is_some();
+    let require_jwks = !state.config.allow_demo_session
+        || state.config.app_env == "production"
+        || state.config.google_client_id.is_some();
 
-    let (email, verified_name, verified_picture) = if let Some(ref id_tok) = req.id_token {
-        let claims = verify_google_id_token(&state, id_tok).await?;
-        (
-            claims.email.trim().to_lowercase(),
-            claims.name,
-            claims.picture,
-        )
-    } else if !require_jwks {
-        let fallback_email = req
-            .email
-            .as_deref()
-            .map(|e| e.trim().to_lowercase())
-            .unwrap_or_default();
-        if !fallback_email.contains('@') {
-            return Err(AppError::bad_request("Email Google tidak valid."));
-        }
-        (fallback_email, None, None)
-    } else {
-        return Err(AppError::unauthorized(
-            "idToken Google OIDC wajib disertakan untuk verifikasi JWKS.",
-        ));
-    };
+    let (email, verified_name, verified_picture, verified_by_oidc) =
+        if let Some(ref id_tok) = req.id_token {
+            let claims = verify_google_id_token(&state, id_tok).await?;
+            (
+                claims.email.trim().to_lowercase(),
+                claims.name,
+                claims.picture,
+                true,
+            )
+        } else if !require_jwks {
+            let fallback_email = req
+                .email
+                .as_deref()
+                .map(|e| e.trim().to_lowercase())
+                .unwrap_or_default();
+            if !fallback_email.contains('@') {
+                return Err(AppError::bad_request("Email Google tidak valid."));
+            }
+            (fallback_email, None, None, false)
+        } else {
+            return Err(AppError::unauthorized(
+                "idToken Google OIDC wajib disertakan untuk verifikasi JWKS.",
+            ));
+        };
 
     if !email.contains('@') {
         return Err(AppError::bad_request("Email Google tidak valid."));
     }
     let email_hash = hash_email(&email);
-    let existing: Option<UserRow> = sqlx::query_as(
-        r#"
-        SELECT id, email_enc, password_hash, auth_provider, full_name, avatar_url,
-               active_mode, platform_role, has_talent_profile, has_employer_profile, easy_mode,
-               country_code, city, lat, lng, timezone, preferred_currency,
-               preferred_locale, theme_preference, created_at
-        FROM users WHERE email_hash = $1 AND erased_at IS NULL
-        "#,
-    )
-    .bind(&email_hash)
-    .fetch_optional(&state.db)
-    .await?;
+    let existing: Option<(UserRow, bool, i32)> = {
+        #[derive(sqlx::FromRow)]
+        struct GoogleExistingRow {
+            id: String,
+            email_enc: Vec<u8>,
+            password_hash: Option<String>,
+            auth_provider: String,
+            full_name: String,
+            avatar_url: String,
+            active_mode: String,
+            platform_role: String,
+            has_talent_profile: bool,
+            has_employer_profile: bool,
+            easy_mode: bool,
+            country_code: String,
+            city: String,
+            lat: f64,
+            lng: f64,
+            timezone: String,
+            preferred_currency: String,
+            preferred_locale: String,
+            theme_preference: String,
+            created_at: chrono::DateTime<Utc>,
+            email_verified: bool,
+            token_version: i32,
+        }
+
+        let r: Option<GoogleExistingRow> = sqlx::query_as(
+            r#"
+            SELECT id, email_enc, password_hash, auth_provider, full_name, avatar_url,
+                   active_mode, platform_role, has_talent_profile, has_employer_profile, easy_mode,
+                   country_code, city, lat, lng, timezone, preferred_currency,
+                   preferred_locale, theme_preference, created_at, email_verified, token_version
+            FROM users WHERE email_hash = $1 AND erased_at IS NULL
+            "#,
+        )
+        .bind(&email_hash)
+        .fetch_optional(&state.db)
+        .await?;
+
+        r.map(|row| {
+            let ev = row.email_verified;
+            let tv = row.token_version;
+            (
+                UserRow {
+                    id: row.id,
+                    email_enc: row.email_enc,
+                    password_hash: row.password_hash,
+                    auth_provider: row.auth_provider,
+                    full_name: row.full_name,
+                    avatar_url: row.avatar_url,
+                    active_mode: row.active_mode,
+                    platform_role: row.platform_role,
+                    has_talent_profile: row.has_talent_profile,
+                    has_employer_profile: row.has_employer_profile,
+                    easy_mode: row.easy_mode,
+                    country_code: row.country_code,
+                    city: row.city,
+                    lat: row.lat,
+                    lng: row.lng,
+                    timezone: row.timezone,
+                    preferred_currency: row.preferred_currency,
+                    preferred_locale: row.preferred_locale,
+                    theme_preference: row.theme_preference,
+                    created_at: row.created_at,
+                },
+                ev,
+                tv,
+            )
+        })
+    };
 
     let (ua_hash, ip_prefix) =
         extract_client_telemetry(&headers, state.config.trust_cdn_ip_headers);
 
-    if let Some(mut user) = existing {
-        let token_version: i32 =
-            sqlx::query_scalar("SELECT token_version FROM users WHERE id = $1")
-                .bind(&user.id)
-                .fetch_one(&state.db)
+    if let Some((mut user, was_email_verified, mut token_version)) = existing {
+        if !verified_by_oidc && user.auth_provider != "demo" {
+            return Err(AppError::unauthorized(
+                "Akun terdaftar memerlukan verifikasi Google OIDC idToken.",
+            ));
+        }
+
+        let mut tx = begin_financial_tx(&state.db).await?;
+        if verified_by_oidc && user.auth_provider == "local" && !was_email_verified {
+            // Reclaim unverified local registration to prevent pre-account takeover
+            sqlx::query(
+                "UPDATE users SET password_hash = NULL, auth_provider = 'google', email_verified = true, updated_at = NOW() WHERE id = $1",
+            )
+            .bind(&user.id)
+            .execute(&mut *tx)
+            .await?;
+            revoke_all_user_sessions_tx(&mut tx, &user.id, "google_oidc_reclaim_unverified_local")
                 .await?;
-        let mut tx = state.db.begin().await?;
-        if user.platform_role != "admin"
+            token_version = sqlx::query_scalar("SELECT token_version FROM users WHERE id = $1")
+                .bind(&user.id)
+                .fetch_one(&mut *tx)
+                .await?;
+            user.auth_provider = "google".to_string();
+            user.password_hash = None;
+        }
+        if verified_by_oidc
+            && user.platform_role != "admin"
             && state
                 .config
                 .admin_bootstrap_emails
@@ -639,11 +723,15 @@ pub async fn google_auth(
     .execute(&mut *tx)
     .await?;
 
-    sqlx::query("INSERT INTO user_pii_vault (user_id, key_version) VALUES ($1, $2)")
-        .bind(&user_id)
-        .bind(key_ver as i32)
-        .execute(&mut *tx)
-        .await?;
+    let (_user_dek, user_dek_wrapped) = state.pii_cipher.generate_and_wrap_user_dek(&user_id)?;
+    sqlx::query(
+        "INSERT INTO user_pii_vault (user_id, user_dek_wrapped, key_version) VALUES ($1, $2, $3)",
+    )
+    .bind(&user_id)
+    .bind(&user_dek_wrapped)
+    .bind(key_ver as i32)
+    .execute(&mut *tx)
+    .await?;
     sqlx::query(
         "INSERT INTO talent_profiles (user_id, candidate_code, category, career_field) VALUES ($1, $2, 'Mahasiswa', 'Desain Grafis & Feed Medsos')",
     )
@@ -659,11 +747,12 @@ pub async fn google_auth(
     .execute(&mut *tx)
     .await?;
 
-    if state
-        .config
-        .admin_bootstrap_emails
-        .iter()
-        .any(|e| e == &email)
+    if verified_by_oidc
+        && state
+            .config
+            .admin_bootstrap_emails
+            .iter()
+            .any(|e| e == &email)
     {
         sqlx::query("UPDATE users SET platform_role = 'admin', updated_at = NOW() WHERE id = $1")
             .bind(&user_id)
@@ -830,7 +919,18 @@ pub async fn erase_account_uu_pdp(
 
     let mut tx = begin_financial_tx(&state.db).await?;
 
-    // Guard 1: Lock user row & forbid if active/disputed contracts exist
+    // Guard 1: Lock user row & forbid if active/disputed contracts, open funded opportunities, or pending payments exist
+    let active_user: Option<String> =
+        sqlx::query_scalar("SELECT id FROM users WHERE id = $1 AND erased_at IS NULL FOR UPDATE")
+            .bind(&auth.user_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if active_user.is_none() {
+        return Err(AppError::unauthorized(
+            "Akun tidak aktif atau telah dihapus.",
+        ));
+    }
+
     let has_active_contract: bool = sqlx::query_scalar(
         r#"
         SELECT EXISTS(
@@ -846,6 +946,44 @@ pub async fn erase_account_uu_pdp(
     if has_active_contract {
         return Err(AppError::conflict(
             "Akun tidak dapat dihapus saat masih ada kontrak Escrow aktif atau dalam sengketa.",
+        ));
+    }
+
+    let has_open_opps_or_pending_intents: bool = sqlx::query_scalar(
+        r#"
+        SELECT EXISTS(
+            SELECT 1 FROM opportunities
+            WHERE employer_id = $1
+              AND status IN ('open', 'active', 'awaiting_approval', 'disputed')
+        ) OR EXISTS(
+            SELECT 1 FROM payment_intents
+            WHERE user_id = $1 AND status = 'pending'
+        )
+        "#,
+    )
+    .bind(&auth.user_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if has_open_opps_or_pending_intents {
+        return Err(AppError::conflict(
+            "Akun tidak dapat dihapus saat masih ada proyek terbuka atau pembayaran tertunda.",
+        ));
+    }
+
+    let has_pending_withdrawal: bool = sqlx::query_scalar(
+        r#"
+        SELECT EXISTS(
+            SELECT 1 FROM wallet_transactions
+            WHERE talent_id = $1 AND tx_type = 'withdrawal' AND status = 'pending'
+        )
+        "#,
+    )
+    .bind(&auth.user_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if has_pending_withdrawal {
+        return Err(AppError::conflict(
+            "Akun tidak dapat dihapus saat penarikan dana masih dalam proses.",
         ));
     }
 
@@ -875,7 +1013,55 @@ pub async fn erase_account_uu_pdp(
     // 1. Revoke all active tokens immediately
     revoke_all_user_sessions_tx(&mut tx, &auth.user_id, "uu_pdp_erasure").await?;
 
-    // 2. Delete encrypted PII vault & anonymize user profile (preserving 10-year financial FK integrity)
+    // 2. Snapshot anonymized financial aggregates into 10-year Restricted Retention Vault (Pasal 44 UU PDP & Pasal 75 PP 33/2026)
+    let (contracts_count, contracts_gross_sum): (i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*)::BIGINT, COALESCE(SUM(gross_amount_minor), 0)::BIGINT FROM escrow_contracts WHERE employer_id = $1 OR talent_id = $1",
+    )
+    .bind(&auth.user_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let (payouts_count, payouts_net_sum): (i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*)::BIGINT, COALESCE(SUM(net_talent_minor), 0)::BIGINT FROM payout_ledgers WHERE talent_id = $1 OR employer_id = $1",
+    )
+    .bind(&auth.user_id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    let ret_id = format!("ret_{}", Uuid::new_v4().simple());
+    sqlx::query(
+        r#"
+        INSERT INTO financial_retention_vault (id, user_id, retention_until, legal_basis, summary_json)
+        VALUES ($1, $2, NOW() + INTERVAL '10 years', 'Pasal 44 UU 27/2022 & Pasal 75 PP 33/2026: retensi wajib pembukuan pajak dan transaksi 10 tahun', $3)
+        "#,
+    )
+    .bind(&ret_id)
+    .bind(&auth.user_id)
+    .bind(json!({
+        "contractsCount": contracts_count,
+        "contractsGrossMinor": contracts_gross_sum,
+        "payoutsCount": payouts_count,
+        "payoutsNetMinor": payouts_net_sum,
+    }))
+    .execute(&mut *tx)
+    .await?;
+
+    let dsar_id = format!("dsar_{}", Uuid::new_v4().simple());
+    sqlx::query(
+        r#"
+        INSERT INTO data_subject_requests (id, user_id, request_type, status, sla_deadline_at, completed_at, legal_basis_note)
+        VALUES (
+            $1, $2, 'erasure', 'restricted_retention_applied',
+            NOW() + INTERVAL '72 hours', NOW(),
+            'PII profil dimusnahkan permanen via crypto-shredding DEK (user_pii_vault); ringkasan transaksi keuangan tanpa PII dikunci pada arsip retensi 10 tahun.'
+        )
+        "#,
+    )
+    .bind(&dsar_id)
+    .bind(&auth.user_id)
+    .execute(&mut *tx)
+    .await?;
+
+    // 3. Crypto-shred per-user DEK & encrypted PII vault, and anonymize user profile
     sqlx::query("DELETE FROM user_pii_vault WHERE user_id = $1")
         .bind(&auth.user_id)
         .execute(&mut *tx)

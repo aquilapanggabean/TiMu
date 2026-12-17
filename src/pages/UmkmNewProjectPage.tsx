@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Coins, ShieldCheck } from '@phosphor-icons/react';
+import { ArrowLeft, Coins, Crown, ShieldCheck } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { useWorkspace } from '../context/WorkspaceContext';
 import {
@@ -20,6 +20,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../co
 import { Checkbox } from '../components/ui/checkbox';
 import { Input, Textarea } from '../components/ui/input';
 import { Progress } from '../components/ui/progress';
+import { Switch } from '../components/ui/switch';
 import {
   Select,
   SelectContent,
@@ -81,6 +82,8 @@ export const UmkmNewProjectPage: React.FC = () => {
   const {
     easyMode,
     employerProfile,
+    paymentProviders,
+    isDemoWorkspace,
     publishOpportunity,
     confirmOpportunityEscrow,
   } = useWorkspace();
@@ -97,15 +100,20 @@ export const UmkmNewProjectPage: React.FC = () => {
 
   const [projectTier, setProjectTier] = useState<'solo' | 'team'>('solo');
   const [quotaTotal, setQuotaTotal] = useState<number>(1);
+  const [isPriority, setIsPriority] = useState<boolean>(false);
   const [budgetMajor, setBudgetMajor] = useState('350000');
   const [paymentChannel, setPaymentChannel] = useState<DummyPaymentChannel>('QRIS');
   const [confirmChecked, setConfirmChecked] = useState(false);
 
   const [dummyEscrowOpen, setDummyEscrowOpen] = useState(false);
+  const [submittingPayment, setSubmittingPayment] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [insufficientTokens, setInsufficientTokens] = useState(false);
 
-  const effectiveQuota = projectTier === 'solo' ? 1 : Math.max(2, quotaTotal);
+  const useMidtransSnap = Boolean(paymentProviders?.midtransClientKey) && !isDemoWorkspace;
+
+  const effectiveQuota =
+    opportunityType !== 'escrow_gig' || projectTier === 'solo' ? 1 : Math.max(2, quotaTotal);
   const tokenCost = getOpportunityPostTokenCost({
     opportunityType,
     quotaTotal: effectiveQuota,
@@ -139,9 +147,42 @@ export const UmkmNewProjectPage: React.FC = () => {
     setStep(2);
   };
 
-  const handleNextStep2 = () => {
+  const handleNextStep2 = async () => {
     if (grossMinor <= 0) {
-      setErrorMsg('Masukkan anggaran proyek yang valid (minimal Rp10.000).');
+      setErrorMsg('Masukkan anggaran / kompensasi yang valid (minimal Rp10.000).');
+      return;
+    }
+    if (opportunityType !== 'escrow_gig') {
+      if (!confirmChecked) {
+        setErrorMsg('Centang persetujuan penayangan Papan Lowongan Pasif sebelum melanjutkan.');
+        return;
+      }
+      setErrorMsg(null);
+      setInsufficientTokens(false);
+      const created = await publishOpportunity({
+        opportunityType,
+        title: title.trim(),
+        description: description.trim(),
+        deliverableScope: deliverableScope.trim(),
+        careerField,
+        workMode,
+        city: city.trim() || 'Bandung',
+        timezone: employerProfile?.timezone || 'UTC+7',
+        budgetMinor: grossMinor,
+        currency: 'IDR',
+        deadline,
+        quotaTotal: effectiveQuota,
+        isPriority,
+      });
+      if (!created.ok) {
+        if ((created.error || '').toLowerCase().includes('token')) {
+          setInsufficientTokens(true);
+        }
+        setErrorMsg(created.error || 'Gagal menayangkan lowongan pasif.');
+        return;
+      }
+      toast.success('Lowongan pasif berhasil ditayangkan tanpa sistem Escrow (Permenaker 39/2016).');
+      navigate('/employer/projects');
       return;
     }
     setErrorMsg(null);
@@ -155,6 +196,14 @@ export const UmkmNewProjectPage: React.FC = () => {
     }
     setErrorMsg(null);
     setInsufficientTokens(false);
+    if (useMidtransSnap) {
+      void (async () => {
+        setSubmittingPayment(true);
+        await handleConfirmDummyPayment();
+        setSubmittingPayment(false);
+      })();
+      return;
+    }
     setDummyEscrowOpen(true);
   };
 
@@ -172,6 +221,7 @@ export const UmkmNewProjectPage: React.FC = () => {
       currency: 'IDR',
       deadline,
       quotaTotal: effectiveQuota,
+      isPriority,
     });
 
     if (!created.ok || !created.opportunity) {
@@ -213,25 +263,50 @@ export const UmkmNewProjectPage: React.FC = () => {
       <Card className="shadow-card">
         <CardHeader className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Badge variant="brand">Rekening Bersama PJP Berizin Bank Indonesia</Badge>
+            <Badge variant="brand">
+              {opportunityType === 'escrow_gig'
+                ? 'Rekening Bersama PJP Berizin Bank Indonesia'
+                : 'Papan Lowongan Pasif (Permenaker 39/2016)'}
+            </Badge>
             <span className="font-mono-num text-xs font-semibold text-muted">
-              Langkah {step} / 3
+              Langkah {step} / {opportunityType === 'escrow_gig' ? 3 : 2}
             </span>
           </div>
           <div>
             <CardTitle className="type-h1">
-              {easyMode ? 'Buat Pekerjaan Baru (3 Langkah)' : 'Wizard Proyek Escrow (3 Langkah)'}
+              {opportunityType !== 'escrow_gig'
+                ? 'Buat Lowongan Kerja (2 Langkah)'
+                : easyMode
+                  ? 'Buat Pekerjaan Baru (3 Langkah)'
+                  : 'Wizard Proyek Escrow (3 Langkah)'}
             </CardTitle>
             <CardDescription className="mt-1">
-              Dana dikunci pra-tayang di dalam aplikasi agar talenta siap bekerja dengan tenang.
+              {opportunityType === 'escrow_gig'
+                ? 'Dana dikunci pra-tayang di dalam aplikasi agar talenta siap bekerja dengan tenang.'
+                : 'Lowongan ditayangkan langsung tanpa mengunci dana Escrow di platform.'}
             </CardDescription>
           </div>
-          <Progress value={(step / 3) * 100} className="h-2 bg-subtle [&>*]:bg-brand" />
+          <Progress
+            value={(step / (opportunityType === 'escrow_gig' ? 3 : 2)) * 100}
+            className="h-2 bg-subtle [&>*]:bg-brand"
+          />
           <ol className="grid grid-cols-3 gap-2 text-xs font-bold">
             {[
               { num: 1, title: '1. Brief & Tipe' },
-              { num: 2, title: '2. Token & Anggaran' },
-              { num: 3, title: '3. Invoice Escrow' },
+              {
+                num: 2,
+                title:
+                  opportunityType === 'escrow_gig'
+                    ? '2. Token & Anggaran'
+                    : '2. Tayang Lowongan Pasif',
+              },
+              {
+                num: 3,
+                title:
+                  opportunityType === 'escrow_gig'
+                    ? '3. Invoice & Clickwrap'
+                    : '3. Rekrut Langsung (Non-Escrow)',
+              },
             ].map((s) => (
               <li
                 key={s.num}
@@ -272,7 +347,13 @@ export const UmkmNewProjectPage: React.FC = () => {
                   type="single"
                   value={opportunityType}
                   onValueChange={(v) => {
-                    if (v) setOpportunityType(v as OpportunityType);
+                    if (!v) return;
+                    const nextType = v as OpportunityType;
+                    setOpportunityType(nextType);
+                    if (nextType !== 'escrow_gig') {
+                      setProjectTier('solo');
+                      setQuotaTotal(1);
+                    }
                   }}
                   variant="outline"
                   spacing={2}
@@ -288,6 +369,18 @@ export const UmkmNewProjectPage: React.FC = () => {
                     Full-Time
                   </ToggleGroupItem>
                 </ToggleGroup>
+                {opportunityType !== 'escrow_gig' && (
+                  <div className="rounded-xl border border-brand/30 bg-brand-soft/60 p-3 text-xs text-ink">
+                    <p className="font-bold text-brand">
+                      Papan Lowongan Pasif (Tanpa Escrow — Permenaker No. 39 Tahun 2016)
+                    </p>
+                    <p className="mt-1 text-muted">
+                      Kategori Part-Time &amp; Full-Time ditayangkan sebagai papan informasi lowongan
+                      pasif tanpa mengunci dana Escrow. Negosiasi kontrak kerja (PKWT/PKWTT) dilakukan
+                      langsung di luar platform.
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -419,81 +512,119 @@ export const UmkmNewProjectPage: React.FC = () => {
 
           {step === 2 && (
             <div className="space-y-5">
-              <div
-                role="radiogroup"
-                aria-label="Pilih skema proyek dan biaya Token"
-                className="grid grid-cols-1 sm:grid-cols-2 gap-3"
-              >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={projectTier === 'solo'}
-                  onClick={() => setProjectTier('solo')}
-                  className={`rounded-2xl border p-4 text-left transition-colors ${
-                    projectTier === 'solo'
-                      ? 'border-brand bg-brand-soft'
-                      : 'border-line bg-canvas hover:bg-subtle'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-display text-base font-extrabold text-ink">
-                      Proyek Individu
-                    </span>
-                    <Badge variant="gold" className="font-mono-num">
-                      {opportunityType === 'escrow_gig'
-                        ? `${POST_PROJECT_TOKEN_COST} Token`
-                        : `${POST_TEAM_OR_HIRE_TOKEN_COST} Token`}
-                    </Badge>
-                  </div>
-                  <p className="mt-1 text-xs text-muted">
-                    Untuk 1 talenta terpilih. Token kembali 100% jika tanpa pelamar dalam 7 hari kerja.
-                  </p>
-                </button>
+              {opportunityType === 'escrow_gig' ? (
+                <>
+                  <div
+                    role="radiogroup"
+                    aria-label="Pilih skema proyek dan biaya Token"
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={projectTier === 'solo'}
+                      onClick={() => setProjectTier('solo')}
+                      className={`rounded-2xl border p-4 text-left transition-colors ${
+                        projectTier === 'solo'
+                          ? 'border-brand bg-brand-soft'
+                          : 'border-line bg-canvas hover:bg-subtle'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-display text-base font-extrabold text-ink">
+                          Proyek Individu
+                        </span>
+                        <Badge variant="gold" className="font-mono-num">
+                          {POST_PROJECT_TOKEN_COST} Token
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-xs text-muted">
+                        Untuk 1 talenta terpilih. Token kembali 100% jika tanpa pelamar dalam 7 hari kerja.
+                      </p>
+                    </button>
 
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={projectTier === 'team'}
-                  onClick={() => {
-                    setProjectTier('team');
-                    if (quotaTotal < 2) setQuotaTotal(2);
-                  }}
-                  className={`rounded-2xl border p-4 text-left transition-colors ${
-                    projectTier === 'team'
-                      ? 'border-brand bg-brand-soft'
-                      : 'border-line bg-canvas hover:bg-subtle'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-display text-base font-extrabold text-ink">
-                      Proyek Tim
-                    </span>
-                    <Badge variant="gold" className="font-mono-num">
-                      {POST_TEAM_OR_HIRE_TOKEN_COST} Token
-                    </Badge>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={projectTier === 'team'}
+                      onClick={() => {
+                        setProjectTier('team');
+                        if (quotaTotal < 2) setQuotaTotal(2);
+                      }}
+                      className={`rounded-2xl border p-4 text-left transition-colors ${
+                        projectTier === 'team'
+                          ? 'border-brand bg-brand-soft'
+                          : 'border-line bg-canvas hover:bg-subtle'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-display text-base font-extrabold text-ink">
+                          Proyek Tim
+                        </span>
+                        <Badge variant="gold" className="font-mono-num">
+                          {POST_TEAM_OR_HIRE_TOKEN_COST} Token
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-xs text-muted">
+                        Untuk merekrut 2 atau lebih talenta sekaligus dalam satu proyek.
+                      </p>
+                    </button>
                   </div>
-                  <p className="mt-1 text-xs text-muted">
-                    Untuk merekrut 2 atau lebih talenta sekaligus dalam satu proyek.
-                  </p>
-                </button>
-              </div>
 
-              {projectTier === 'team' && (
-                <div>
-                  <label htmlFor="proj-quota" className="block text-sm font-semibold text-ink mb-1">
-                    Jumlah Kebutuhan Talenta
-                  </label>
-                  <Input
-                    id="proj-quota"
-                    type="number"
-                    min={2}
-                    max={20}
-                    value={quotaTotal}
-                    onChange={(e) => setQuotaTotal(Math.max(2, Number(e.target.value) || 2))}
-                    className="w-32 font-mono-num"
-                  />
+                  {projectTier === 'team' && (
+                    <div>
+                      <label htmlFor="proj-quota" className="block text-sm font-semibold text-ink mb-1">
+                        Jumlah Kebutuhan Talenta
+                      </label>
+                      <Input
+                        id="proj-quota"
+                        type="number"
+                        min={2}
+                        max={20}
+                        value={quotaTotal}
+                        onChange={(e) => setQuotaTotal(Math.max(2, Number(e.target.value) || 2))}
+                        className="w-32 font-mono-num"
+                      />
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="rounded-2xl border border-brand/30 bg-brand-soft/60 p-4 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="font-display text-base font-extrabold text-ink">
+                      Lowongan {opportunityType === 'part_time' ? 'Part-Time' : 'Full-Time'} (Individu)
+                    </p>
+                    <p className="mt-1 text-xs text-muted">
+                      Lowongan kerja rutin berfokus pada rekrutmen individu tanpa mekanisme proyek tim atau Escrow.
+                    </p>
+                  </div>
+                  <Badge variant="gold" className="font-mono-num shrink-0">
+                    {POST_TEAM_OR_HIRE_TOKEN_COST} Token
+                  </Badge>
                 </div>
               )}
+
+              <label
+                htmlFor="proj-priority-switch"
+                className="flex items-center justify-between gap-4 rounded-2xl border border-line bg-canvas p-4 cursor-pointer"
+              >
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700 border border-amber-200">
+                    <Crown className="h-4 w-4" weight="fill" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-bold text-ink">Jadikan Proyek Prioritas</p>
+                    <p className="text-xs text-muted">
+                      Tampil paling atas di menu Cari Proyek Talenta dengan lencana Prioritas.
+                    </p>
+                  </div>
+                </div>
+                <Switch
+                  id="proj-priority-switch"
+                  checked={isPriority}
+                  onCheckedChange={setIsPriority}
+                />
+              </label>
 
               <div>
                 <label htmlFor="proj-budget" className="block text-sm font-semibold text-ink mb-1">
@@ -510,18 +641,36 @@ export const UmkmNewProjectPage: React.FC = () => {
                 />
               </div>
 
-              <EscrowBreakdownBox
-                grossAmountMinor={grossMinor}
-                currency="IDR"
-                providerLabel="Rekening Bersama PJP Berizin Bank Indonesia"
-              />
+              {opportunityType === 'escrow_gig' ? (
+                <EscrowBreakdownBox
+                  grossAmountMinor={grossMinor}
+                  currency="IDR"
+                  providerLabel="Direct Settlement PJP Berizin Bank Indonesia"
+                />
+              ) : (
+                <label className="flex items-start gap-3 rounded-xl border border-line bg-canvas p-3.5 text-xs sm:text-sm text-ink cursor-pointer">
+                  <Checkbox
+                    checked={confirmChecked}
+                    onCheckedChange={(checked) => setConfirmChecked(checked === true)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    Saya menyetujui pemotongan <strong className="font-mono-num">{tokenCost} Token</strong>{' '}
+                    sebagai kuota akses fitur SaaS untuk menayangkan Papan Lowongan Pasif{' '}
+                    <strong>{opportunityType === 'part_time' ? 'Part-Time' : 'Full-Time'}</strong> tanpa
+                    mekanisme Escrow (Permenaker 39/2016).
+                  </span>
+                </label>
+              )}
 
               <div className="flex items-center justify-between gap-3 pt-2">
                 <Button type="button" variant="outline" onClick={() => setStep(1)}>
                   Kembali
                 </Button>
-                <Button type="button" variant="brand" size="lg" onClick={handleNextStep2}>
-                  Lanjut ke Invoice Escrow
+                <Button type="button" variant="brand" size="lg" onClick={() => void handleNextStep2()}>
+                  {opportunityType === 'escrow_gig'
+                    ? 'Lanjut ke Invoice Escrow'
+                    : `Potong ${tokenCost} Token & Tayangkan Lowongan`}
                 </Button>
               </div>
             </div>
@@ -558,28 +707,36 @@ export const UmkmNewProjectPage: React.FC = () => {
 
               <div className="space-y-2">
                 <p className="text-sm font-semibold text-ink">Metode Setor Dana Rekening Bersama</p>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  {(
-                    [
-                      { id: 'QRIS', label: 'QRIS Instan' },
-                      { id: 'VA_BCA', label: 'VA BCA' },
-                      { id: 'EWALLET', label: 'E-Wallet' },
-                    ] as const
-                  ).map((ch) => (
-                    <button
-                      key={ch.id}
-                      type="button"
-                      onClick={() => setPaymentChannel(ch.id)}
-                      className={`min-h-[46px] rounded-xl border px-3 text-xs sm:text-sm font-bold transition-colors ${
-                        paymentChannel === ch.id
-                          ? 'border-brand bg-brand-soft text-brand'
-                          : 'border-line bg-canvas text-ink hover:bg-subtle'
-                      }`}
-                    >
-                      {ch.label}
-                    </button>
-                  ))}
-                </div>
+                {useMidtransSnap ? (
+                  <div className="rounded-xl border border-brand/30 bg-brand-soft/60 px-4 py-3 text-xs sm:text-sm text-ink">
+                    Pembayaran diproses langsung di dalam aplikasi melalui{' '}
+                    <strong>{paymentProviders.regionalProvider || 'Sistem Escrow Dummy TiMu'}</strong>{' '}
+                    (tanpa redirect ke website luar).
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {(
+                      [
+                        { id: 'QRIS', label: 'QRIS Instan' },
+                        { id: 'VA_BCA', label: 'VA BCA' },
+                        { id: 'EWALLET', label: 'E-Wallet' },
+                      ] as const
+                    ).map((ch) => (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        onClick={() => setPaymentChannel(ch.id)}
+                        className={`min-h-[46px] rounded-xl border px-3 text-xs sm:text-sm font-bold transition-colors ${
+                          paymentChannel === ch.id
+                            ? 'border-brand bg-brand-soft text-brand'
+                            : 'border-line bg-canvas text-ink hover:bg-subtle'
+                        }`}
+                      >
+                        {ch.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <label className="flex items-start gap-3 rounded-xl border border-line bg-canvas p-3.5 text-xs sm:text-sm text-ink cursor-pointer">
@@ -589,10 +746,13 @@ export const UmkmNewProjectPage: React.FC = () => {
                   className="mt-0.5"
                 />
                 <span>
+                  <strong>Persetujuan Kontrak Elektronik (PP 71/2019 &amp; Pasal 1601b KUHPerdata):</strong>{' '}
                   Saya menyetujui pemotongan <strong className="font-mono-num">{tokenCost} Token</strong>{' '}
-                  dan penguncian dana Escrow{' '}
+                  (kuota SaaS prabayar) dan penguncian dana{' '}
                   <strong className="font-mono-num">{formatMoney(grossMinor, 'IDR', 'id')}</strong>{' '}
-                  melalui sistem Escrow TiMu. Dana kembali 100% jika proyek batal sebelum dikerjakan.
+                  untuk pemborongan jasa independen berbasis deliverables (90% Direct Payout ke Talenta,
+                  10% biaya platform), dengan pengingat review 24 jam &amp; 60 jam sebelum rilis 72 jam
+                  serta mediasi ODR (PP 80/2019).
                 </span>
               </label>
 
@@ -604,11 +764,14 @@ export const UmkmNewProjectPage: React.FC = () => {
                   type="button"
                   variant="brand"
                   size="lg"
+                  disabled={submittingPayment}
                   data-testid="submit-create-project-btn"
                   onClick={handleOpenDummyCheckout}
                 >
                   <Coins className="h-4 w-4" weight="bold" aria-hidden="true" />
-                  Kunci Dana &amp; Tayangkan Proyek
+                  {submittingPayment
+                    ? 'Memproses Setoran Escrow...'
+                    : 'Kunci Dana & Tayangkan Proyek'}
                 </Button>
               </div>
             </div>

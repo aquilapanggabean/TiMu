@@ -221,16 +221,17 @@ pub async fn update_preferences(
         .unwrap_or(&current.full_name);
 
     let (next_email_enc, next_email_hash) = if let Some(ref new_email) = req.email {
+        if current.auth_provider != "demo" {
+            return Err(AppError::forbidden(
+                "Perubahan email akun terverifikasi tidak dapat dilakukan lewat preferensi.",
+            ));
+        }
         let trimmed = new_email.trim().to_lowercase();
         if !trimmed.contains('@') {
             return Err(AppError::bad_request("Format email tidak valid."));
         }
         let enc = state.pii_cipher.encrypt(&auth.user_id, &trimmed)?;
-        let hash = if current.auth_provider == "demo" {
-            format!("demo:{}:{}", auth.user_id, hash_email(&trimmed))
-        } else {
-            hash_email(&trimmed)
-        };
+        let hash = format!("demo:{}:{}", auth.user_id, hash_email(&trimmed));
         (Some(enc), Some(hash))
     } else {
         (None, None)
@@ -316,6 +317,25 @@ pub async fn activate_role(
                 )
             })?;
 
+        let was_employer: bool =
+            sqlx::query_scalar("SELECT has_employer_profile FROM users WHERE id = $1 FOR UPDATE")
+                .bind(&auth.user_id)
+                .fetch_one(&mut *tx)
+                .await?;
+
+        let has_starter: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM token_ledger WHERE employer_id = $1 AND reference_id = 'starter_grant' LIMIT 1",
+        )
+        .bind(&auth.user_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        let grant_starter = if !was_employer && has_starter.is_none() {
+            starter
+        } else {
+            0
+        };
+
         let user_row: UserRow = sqlx::query_as(
             r#"
             UPDATE users
@@ -340,7 +360,10 @@ pub async fn activate_role(
                 industry = $2,
                 city = COALESCE($3, city),
                 timezone = COALESCE($4, timezone),
-                token_balance = GREATEST(token_balance, $5)
+                token_balance = CASE
+                    WHEN $5 > 0 THEN GREATEST(token_balance, $5)
+                    ELSE token_balance
+                END
             WHERE user_id = $6
             RETURNING user_id, business_name, industry, city, country_code, timezone,
                       token_balance, is_verified, is_premium, premium_expires_at
@@ -355,26 +378,19 @@ pub async fn activate_role(
                 .map(str::trim)
                 .filter(|s| !s.is_empty()),
         )
-        .bind(starter)
+        .bind(grant_starter)
         .bind(&auth.user_id)
         .fetch_one(&mut *tx)
         .await?;
 
-        let has_starter: Option<String> = sqlx::query_scalar(
-            "SELECT id FROM token_ledger WHERE employer_id = $1 AND reference_id = 'starter_grant' LIMIT 1",
-        )
-        .bind(&auth.user_id)
-        .fetch_optional(&mut *tx)
-        .await?;
-
-        if has_starter.is_none() && starter > 0 {
+        if grant_starter > 0 {
             let tl_id = format!("tl_{}", &Uuid::new_v4().simple().to_string()[..8]);
             sqlx::query(
                 "INSERT INTO token_ledger (id, employer_id, delta, reason, reference_id) VALUES ($1, $2, $3, 'Bonus Token UMKM Baru', 'starter_grant')",
             )
             .bind(&tl_id)
             .bind(&auth.user_id)
-            .bind(starter)
+            .bind(grant_starter)
             .execute(&mut *tx)
             .await?;
         }

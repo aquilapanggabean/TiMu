@@ -10,7 +10,17 @@ use crate::infrastructure::db::audit_repo::{append_audit_log, AuditLogInput};
 
 pub const REFRESH_SLIDING_DAYS: i64 = 7;
 pub const REFRESH_ABSOLUTE_MAX_DAYS: i64 = 30;
-const CONCURRENT_GRACE_SECS: i64 = 5;
+
+async fn lock_user_auth_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(format!("auth_rt:{user_id}"))
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
 
 pub fn generate_opaque_refresh_token() -> (String, String) {
     let mut raw = [0u8; 32];
@@ -43,6 +53,7 @@ pub async fn issue_refresh_token_tx(
     ua_hash: Option<&str>,
     ip_prefix: Option<&str>,
 ) -> Result<(String, Uuid), AppError> {
+    lock_user_auth_tx(tx, user_id).await?;
     let (raw, token_hash) = generate_opaque_refresh_token();
     let id = Uuid::new_v4();
     let family_id = Uuid::new_v4();
@@ -81,6 +92,15 @@ pub async fn rotate_refresh_token_tx(
     ip_prefix: Option<&str>,
 ) -> Result<(String, String, Uuid, i32), AppError> {
     let token_hash = hash_refresh_token(raw_cookie_token);
+    let owner_uid: String =
+        sqlx::query_scalar("SELECT user_id FROM refresh_tokens WHERE token_hash = $1")
+            .bind(&token_hash)
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or_else(|| AppError::unauthorized("Sesi refresh tidak valid."))?;
+
+    lock_user_auth_tx(tx, &owner_uid).await?;
+
     let row: RefreshTokenRow = sqlx::query_as(
         r#"
         SELECT id, user_id, family_id, expires_at, absolute_expires_at, rotated_at, revoked_at
@@ -103,12 +123,7 @@ pub async fn rotate_refresh_token_tx(
         ));
     }
 
-    if let Some(rotated_at) = row.rotated_at {
-        if (now - rotated_at).num_seconds() <= CONCURRENT_GRACE_SECS {
-            return Err(AppError::conflict(
-                "Penyegaran sesi sedang berlangsung, ulangi dengan token terbaru.",
-            ));
-        }
+    if row.rotated_at.is_some() {
         revoke_family_tx(tx, row.family_id, &row.user_id, "reuse_detected").await?;
         return Err(AppError::unauthorized(
             "Aktivitas sesi mencurigakan terdeteksi. Seluruh sesi perangkat ini telah dicabut.",
@@ -174,6 +189,14 @@ pub async fn revoke_single_token_family_tx(
     reason: &str,
 ) -> Result<(), AppError> {
     let token_hash = hash_refresh_token(raw_cookie_token);
+    let owner_uid: Option<String> =
+        sqlx::query_scalar("SELECT user_id FROM refresh_tokens WHERE token_hash = $1")
+            .bind(&token_hash)
+            .fetch_optional(&mut **tx)
+            .await?;
+    if let Some(ref uid) = owner_uid {
+        lock_user_auth_tx(tx, uid).await?;
+    }
     let found: Option<(Uuid, String)> = sqlx::query_as(
         "SELECT family_id, user_id FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE",
     )
@@ -203,6 +226,7 @@ pub async fn revoke_family_tx(
     user_id: &str,
     reason: &str,
 ) -> Result<(), AppError> {
+    lock_user_auth_tx(tx, user_id).await?;
     sqlx::query(
         "UPDATE refresh_tokens SET revoked_at = NOW(), revoked_reason = $1 WHERE family_id = $2 AND revoked_at IS NULL",
     )
@@ -233,6 +257,7 @@ pub async fn revoke_all_user_sessions_tx(
     user_id: &str,
     reason: &str,
 ) -> Result<(), AppError> {
+    lock_user_auth_tx(tx, user_id).await?;
     sqlx::query(
         "UPDATE users SET token_version = token_version + 1, updated_at = NOW() WHERE id = $1",
     )

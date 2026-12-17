@@ -1,10 +1,13 @@
 use axum::{
-    extract::{ConnectInfo, Request, State},
+    extract::{ConnectInfo, MatchedPath, Request, State},
     http::{header, HeaderMap, HeaderValue},
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use std::{net::SocketAddr, sync::Arc};
+use std::{
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+};
 
 use crate::error::AppError;
 use crate::infrastructure::rate_limit::store::{InMemoryRateLimitStore, RateLimitStore};
@@ -68,20 +71,20 @@ pub fn extract_client_ip_from_parts(
                 .get(hdr)
                 .and_then(|v| v.to_str().ok())
                 .map(str::trim)
-                .filter(|s| !s.is_empty())
+                .and_then(|s| s.parse::<IpAddr>().ok())
             {
                 return ip.to_string();
             }
         }
     }
-    if let Some(xff) = headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.split(',').next_back())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        return xff.to_string();
+    for hdr_val in headers.get_all("x-forwarded-for").iter().rev() {
+        if let Ok(raw) = hdr_val.to_str() {
+            for candidate in raw.split(',').rev() {
+                if let Ok(ip) = candidate.trim().parse::<IpAddr>() {
+                    return ip.to_string();
+                }
+            }
+        }
     }
     peer_ip.unwrap_or_else(|| "unknown".to_string())
 }
@@ -100,7 +103,12 @@ pub async fn rate_limit_middleware(
     next: Next,
 ) -> Response {
     let ip = extract_client_ip(&req, limiter.trust_cdn_ip_headers);
-    let bucket_key = format!("{}:{}", ip, req.uri().path());
+    let route_template = req
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|p| p.as_str())
+        .unwrap_or_else(|| req.uri().path());
+    let bucket_key = format!("{}:{}", ip, route_template);
     match limiter.check(&bucket_key).await {
         Ok(_) => next.run(req).await,
         Err(retry_after) => {

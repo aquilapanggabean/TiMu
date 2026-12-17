@@ -395,7 +395,7 @@ export const GatewayPage: React.FC = () => {
             <div className="relative lg:col-span-6">
               <div
                 data-hero-item
-                className="absolute left-8 -top-6 z-10 hidden items-center gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold shadow-card xl:flex"
+                className="absolute left-8 -top-8 z-10 hidden items-center gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold shadow-card xl:flex"
               >
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-brand-fg">
                   <LockKey className="h-4 w-4" weight="bold" aria-hidden="true" />
@@ -404,7 +404,7 @@ export const GatewayPage: React.FC = () => {
               </div>
               <div
                 data-hero-item
-                className="absolute -bottom-6 right-8 z-10 hidden items-center gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold shadow-card xl:flex"
+                className="absolute -bottom-8 right-8 z-10 hidden items-center gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold shadow-card xl:flex"
               >
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-soft text-emerald-accent">
                   <Clock className="h-4 w-4" weight="bold" aria-hidden="true" />
@@ -412,7 +412,7 @@ export const GatewayPage: React.FC = () => {
                 Review 3×24 Jam
               </div>
               <Card data-hero-item className="shadow-focal">
-                <CardHeader className="gap-3">
+                <CardHeader className="gap-3 xl:pt-12">
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       Rekening Bersama · Proyek <span className="font-mono-num">#1042</span>
@@ -427,7 +427,7 @@ export const GatewayPage: React.FC = () => {
                     </span>
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="space-y-5">
+                <CardContent className="space-y-5 xl:pb-12">
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-[13px]">
                       <span className="font-medium">Tahap 3 dari 4 · Review</span>
@@ -854,21 +854,34 @@ export const GatewayPage: React.FC = () => {
               <Card data-reveal>
                 <CardHeader>
                   <CardTitle className="text-lg">Tarif Token UMKM</CardTitle>
-                  <CardDescription>Token dipakai untuk membuka kontak kandidat anonim.</CardDescription>
+                  <CardDescription>
+                    Wujud komitmen keseriusan UMKM dalam merekrut talenta dengan tarif bertingkat.
+                  </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-5">
-                  <div className="flex items-center justify-between rounded-lg bg-subtle p-4">
-                    <span className="text-sm font-medium">Buka kontak 1 kandidat</span>
-                    <Badge variant="brand" className="font-mono-num">
-                      1 Token
-                    </Badge>
+                  <div className="space-y-2">
+                    {[
+                      { label: 'Jemput Bola / Buka Kontak Kandidat', cost: '1 Token / talenta' },
+                      { label: 'Menayangkan Proyek Individu (Kuota 1 Orang)', cost: '5 Token / proyek' },
+                      { label: 'Menayangkan Proyek Tim (Kuota > 1 Orang)', cost: '10 Token / proyek' },
+                    ].map((tier) => (
+                      <div
+                        key={tier.label}
+                        className="flex items-center justify-between gap-3 rounded-lg bg-subtle px-4 py-3"
+                      >
+                        <span className="text-sm font-medium">{tier.label}</span>
+                        <Badge variant="brand" className="shrink-0 font-mono-num">
+                          {tier.cost}
+                        </Badge>
+                      </div>
+                    ))}
                   </div>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     {[
                       { label: '1T', price: 'Rp10.000', note: 'Satuan' },
-                      { label: '5T', price: 'Rp50.000', note: 'Standar' },
-                      { label: '15T', price: 'Rp140.000', note: 'Hemat 7%', featured: true },
+                      { label: '5T', price: 'Rp50.000', note: 'Proyek Individu' },
+                      { label: '15T', price: 'Rp150.000', note: 'Proyek Tim', featured: true },
                     ].map((b) => (
                       <Link
                         key={b.label}
@@ -888,10 +901,11 @@ export const GatewayPage: React.FC = () => {
                   </div>
 
                   <p className="rounded-lg bg-gold-soft px-4 py-3 text-[13px] leading-[19px] text-gold-ink">
-                    Auto-refund Token <span className="font-mono-num font-semibold">100%</span> bila
+                    Auto-Refund Token <span className="font-mono-num font-semibold">100%</span> bila
                     kandidat tidak merespons dalam{' '}
-                    <span className="font-mono-num font-semibold">2×24 jam</span> atau proyek tanpa
-                    pelamar <span className="font-mono-num font-semibold">7</span> hari kerja.
+                    <span className="font-mono-num font-semibold">2×24 jam</span>, tidak terjadi
+                    kesepakatan kerja (sebelum Escrow dibuat), atau proyek tanpa pelamar{' '}
+                    <span className="font-mono-num font-semibold">7</span> hari kerja.
                   </p>
                 </CardContent>
               </Card>

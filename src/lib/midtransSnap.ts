@@ -4,10 +4,140 @@ export interface MidtransCheckoutResult {
   error?: string;
 }
 
+interface MidtransSnapCallbacks {
+  onSuccess?: (result: unknown) => void;
+  onPending?: (result: unknown) => void;
+  onError?: (result: unknown) => void;
+  onClose?: () => void;
+}
+
+interface MidtransSnapGlobal {
+  pay: (snapToken: string, callbacks?: MidtransSnapCallbacks) => void;
+}
+
+declare global {
+  interface Window {
+    snap?: MidtransSnapGlobal;
+  }
+}
+
+let snapLoadPromise: Promise<MidtransSnapGlobal> | null = null;
+let loadedSnapKey = '';
+
+function loadMidtransSnapScript(
+  clientKey: string,
+  isSandbox: boolean
+): Promise<MidtransSnapGlobal> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.reject(new Error('Midtrans Snap hanya dapat dijalankan di browser.'));
+  }
+
+  const scriptSrc = isSandbox
+    ? 'https://app.sandbox.midtrans.com/snap/snap.js'
+    : 'https://app.midtrans.com/snap/snap.js';
+  const cacheKey = `${scriptSrc}::${clientKey}`;
+
+  if (window.snap && loadedSnapKey === cacheKey) {
+    return Promise.resolve(window.snap);
+  }
+  if (snapLoadPromise && loadedSnapKey === cacheKey) {
+    return snapLoadPromise;
+  }
+
+  loadedSnapKey = cacheKey;
+  snapLoadPromise = new Promise<MidtransSnapGlobal>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>('script[data-timu-midtrans-snap]');
+    if (existing) {
+      if (existing.src === scriptSrc && existing.getAttribute('data-client-key') === clientKey && window.snap) {
+        resolve(window.snap);
+        return;
+      }
+      existing.remove();
+    }
+
+    const script = document.createElement('script');
+    script.src = scriptSrc;
+    script.async = true;
+    script.setAttribute('data-client-key', clientKey);
+    script.setAttribute('data-timu-midtrans-snap', 'true');
+
+    const timeoutId = window.setTimeout(() => {
+      snapLoadPromise = null;
+      reject(new Error('Waktu muat Midtrans Snap habis. Periksa koneksi internet Anda.'));
+    }, 15000);
+
+    script.onload = () => {
+      window.clearTimeout(timeoutId);
+      if (window.snap) {
+        resolve(window.snap);
+      } else {
+        snapLoadPromise = null;
+        reject(new Error('Midtrans Snap gagal diinisialisasi.'));
+      }
+    };
+
+    script.onerror = () => {
+      window.clearTimeout(timeoutId);
+      snapLoadPromise = null;
+      reject(new Error('Gagal memuat skrip Midtrans Snap. Pastikan tidak diblokir ad-blocker.'));
+    };
+
+    document.head.appendChild(script);
+  });
+
+  return snapLoadPromise;
+}
+
+async function pollPaymentSettlement(
+  orderId: string | undefined,
+  pollStatus: (orderId: string) => Promise<{ status: string } | null>,
+  maxAttempts: number,
+  intervalMs: number
+): Promise<MidtransCheckoutResult> {
+  if (!orderId) {
+    return { settled: false, pending: true };
+  }
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      const statusRes = await pollStatus(orderId);
+      const st = statusRes?.status?.toLowerCase();
+      if (st === 'settled' || st === 'captured') {
+        return { settled: true, pending: false };
+      }
+      if (st === 'failed' || st === 'expired' || st === 'cancelled') {
+        return {
+          settled: false,
+          pending: false,
+          error: 'Pembayaran Midtrans dibatalkan atau kedaluwarsa.',
+        };
+      }
+    } catch {
+      // retry until attempts exhausted
+    }
+    if (attempt < maxAttempts - 1) {
+      await new Promise((r) => window.setTimeout(r, intervalMs));
+    }
+  }
+
+  return { settled: false, pending: true };
+}
+
+function isAllowedMidtransRedirect(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'app.sandbox.midtrans.com' || parsed.hostname === 'app.midtrans.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
- * In-app Escrow Dummy checkout handler.
- * External redirects (e.g. simulator.sandbox.midtrans.com / snap.js external popups)
- * are intentionally disabled so all Escrow & Token payments remain inside TiMu.
+ * Opens the real Midtrans Snap popup (Sandbox or Production) and reconciles settlement
+ * with `/api/payments/:orderId/status` (which verifies live status with Midtrans Core API).
  */
 export async function runMidtransCheckout(params: {
   snapToken?: string;
@@ -17,26 +147,70 @@ export async function runMidtransCheckout(params: {
   isSandbox: boolean;
   pollStatus: (orderId: string) => Promise<{ status: string } | null>;
 }): Promise<MidtransCheckoutResult> {
-  const { orderId, pollStatus } = params;
+  const { snapToken, redirectUrl, orderId, clientKey, isSandbox, pollStatus } = params;
 
-  if (orderId) {
+  if (snapToken && clientKey) {
     try {
-      const statusRes = await pollStatus(orderId);
-      const st = statusRes?.status?.toLowerCase();
-      if (st === 'settled') {
-        return { settled: true, pending: false };
-      }
-      if (st === 'failed' || st === 'expired' || st === 'cancelled') {
+      const snap = await loadMidtransSnapScript(clientKey, isSandbox);
+      const snapOutcome = await new Promise<'success' | 'pending' | 'error' | 'closed'>((resolve) => {
+        let settled = false;
+        const finish = (outcome: 'success' | 'pending' | 'error' | 'closed') => {
+          if (settled) return;
+          settled = true;
+          resolve(outcome);
+        };
+
+        snap.pay(snapToken, {
+          onSuccess: () => finish('success'),
+          onPending: () => finish('pending'),
+          onError: () => finish('error'),
+          onClose: () => finish('closed'),
+        });
+      });
+
+      if (snapOutcome === 'error') {
         return {
           settled: false,
           pending: false,
-          error: 'Pembayaran dibatalkan atau kedaluwarsa.',
+          error: 'Pembayaran Midtrans gagal diproses. Silakan coba kembali.',
         };
       }
-    } catch {
-      // Fall through cleanly to local dummy settlement
+
+      if (snapOutcome === 'success') {
+        return pollPaymentSettlement(orderId, pollStatus, 10, 1500);
+      }
+
+      if (snapOutcome === 'pending') {
+        return pollPaymentSettlement(orderId, pollStatus, 2, 1000);
+      }
+
+      // User closed Snap popup — check once in case payment already went through
+      const closedCheck = await pollPaymentSettlement(orderId, pollStatus, 1, 0);
+      if (closedCheck.settled) {
+        return closedCheck;
+      }
+      return {
+        settled: false,
+        pending: false,
+        error: 'Jendela pembayaran Midtrans ditutup sebelum pembayaran selesai.',
+      };
+    } catch (err) {
+      if (redirectUrl && isAllowedMidtransRedirect(redirectUrl)) {
+        window.open(redirectUrl, '_blank', 'noopener,noreferrer');
+        return { settled: false, pending: true };
+      }
+      return {
+        settled: false,
+        pending: false,
+        error: err instanceof Error ? err.message : 'Gagal membuka jendela Midtrans Snap.',
+      };
     }
   }
 
-  return { settled: true, pending: false };
+  if (redirectUrl && isAllowedMidtransRedirect(redirectUrl)) {
+    window.open(redirectUrl, '_blank', 'noopener,noreferrer');
+    return { settled: false, pending: true };
+  }
+
+  return pollPaymentSettlement(orderId, pollStatus, 3, 1000);
 }

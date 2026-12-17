@@ -19,6 +19,7 @@ use crate::domain::state_machine::{
 };
 use crate::domain::validators::is_safe_external_url;
 use crate::error::AppError;
+use crate::infrastructure::crypto::pii_cipher::hash_sha256_hex;
 use crate::infrastructure::db::{
     audit_repo::{append_audit_log, AuditLogInput},
     begin_financial_tx,
@@ -26,10 +27,13 @@ use crate::infrastructure::db::{
         cancel_pending_jobs_tx, execute_escrow_release_tx, fetch_contract_by_id,
         fetch_talent_profile_dto, fetch_user_applications, fetch_user_checkout_identity,
         fetch_user_conversations_with_messages, fetch_user_opportunities,
-        fetch_user_wallet_transactions, schedule_job_tx,
+        fetch_user_wallet_transactions, schedule_job_tx, settle_payment_intent_tx,
+        ReleaseComplianceOptions,
     },
 };
-use crate::infrastructure::payment::{CheckoutRequest, CheckoutResponse};
+use crate::infrastructure::payment::{
+    payout::dispatch_queued_payout, CheckoutRequest, CheckoutResponse,
+};
 use crate::presentation::dto::{
     Application, ChatMessage, Conversation, CreateReviewRequest, DisputeReport, EscrowContract,
     FileDisputeRequest, FundContractRequest, Opportunity, RequestRevisionRequest, ReviewRecord,
@@ -104,25 +108,24 @@ pub async fn fund_contract(
     if req.title.trim().chars().count() < 3 || req.scope_summary.trim().chars().count() < 5 {
         return Err(AppError::bad_request("Detail kontrak tidak valid."));
     }
+    if !req.clickwrap_accepted {
+        return Err(AppError::bad_request(
+            "Persetujuan ringkasan kontrak elektronik (clickwrap) wajib dicentang sesuai PP 71/2019.",
+        ));
+    }
+    if req.gross_amount_minor < 5 {
+        return Err(AppError::bad_request("Nominal kontrak minimal 5."));
+    }
+    let talent_id = req.talent_id.trim();
+    if talent_id.is_empty() || talent_id == auth.user_id {
+        return Err(AppError::bad_request(
+            "Tidak dapat membuat kontrak dengan akun sendiri.",
+        ));
+    }
     let currency = CurrencyCode::from_str_code(&req.currency)
         .ok_or_else(|| AppError::bad_request("Mata uang tidak valid."))?;
     let breakdown =
         calculate_escrow_breakdown(req.gross_amount_minor).map_err(AppError::bad_request)?;
-
-    let contract_id = format!("ctr_{}", &Uuid::new_v4().simple().to_string()[..8]);
-    let (customer_name, customer_email) =
-        fetch_user_checkout_identity(&state.db, &state.pii_cipher, &auth.user_id).await?;
-    let provider = state.payments.resolve(currency);
-    let payment = provider
-        .create_checkout(CheckoutRequest {
-            order_id: format!("TIMU-CTR-{contract_id}"),
-            amount_minor: breakdown.gross_amount_minor,
-            currency,
-            description: format!("Escrow Contract: {}", req.title.trim()),
-            customer_name,
-            customer_email,
-        })
-        .await?;
 
     let opp_id = req
         .opportunity_id
@@ -132,12 +135,125 @@ pub async fn fund_contract(
         .unwrap_or("direct_hire")
         .to_string();
 
-    let mut tx = state.db.begin().await?;
-    let _talent_exists: String = sqlx::query_scalar("SELECT id FROM users WHERE id = $1")
-        .bind(req.talent_id.trim())
+    let contract_id = format!("ctr_{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let provider = state.payments.resolve(currency)?;
+
+    let (payment, direct_order_id, initial_escrow_status) = if opp_id == "direct_hire" {
+        let has_relation: Option<String> = sqlx::query_scalar(
+            r#"
+            SELECT id FROM talent_unlocks WHERE employer_id = $1 AND talent_id = $2
+            UNION ALL
+            SELECT id FROM conversations WHERE employer_id = $1 AND talent_id = $2
+            LIMIT 1
+            "#,
+        )
+        .bind(&auth.user_id)
+        .bind(talent_id)
+        .fetch_optional(&state.db)
+        .await?;
+        if has_relation.is_none() {
+            return Err(AppError::forbidden(
+                "Direct hire memerlukan pembukaan profil talenta atau percakapan aktif terlebih dahulu.",
+            ));
+        }
+
+        let order_id = format!("TIMU-CTR-{contract_id}");
+        let (customer_name, customer_email) =
+            fetch_user_checkout_identity(&state.db, &state.pii_cipher, &auth.user_id).await?;
+        let checkout = provider
+            .create_checkout(CheckoutRequest {
+                order_id: order_id.clone(),
+                amount_minor: breakdown.gross_amount_minor,
+                currency,
+                description: format!("Escrow Contract: {}", req.title.trim()),
+                customer_name,
+                customer_email,
+            })
+            .await?;
+        let status = if checkout.status == "pending" {
+            "pending_funding"
+        } else {
+            "funded"
+        };
+        (checkout, Some(order_id), status)
+    } else {
+        let pname = if provider.is_sandbox() {
+            "sandbox_simulator".to_string()
+        } else {
+            "midtrans".to_string()
+        };
+        let resp = CheckoutResponse {
+            provider: pname.clone(),
+            provider_name: pname,
+            is_sandbox: provider.is_sandbox(),
+            provider_intent_id: format!("opp_escrow_{opp_id}"),
+            status: "funded".to_string(),
+            provider_label: provider.label(),
+            timestamp: Utc::now().to_rfc3339(),
+            snap_token: None,
+            redirect_url: None,
+            payment_type: None,
+        };
+        (resp, None, "funded")
+    };
+
+    let mut tx = begin_financial_tx(&state.db).await?;
+    let _talent_exists: String = sqlx::query_scalar(
+        "SELECT id FROM users WHERE id = $1 AND has_talent_profile = TRUE AND erased_at IS NULL",
+    )
+    .bind(talent_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("Talenta aktif tidak ditemukan."))?;
+
+    if opp_id != "direct_hire" {
+        #[derive(FromRow)]
+        struct OppLock {
+            employer_id: String,
+            opportunity_type: String,
+            status: String,
+            quota_filled: i32,
+            quota_total: i32,
+            budget_minor: i64,
+            currency: String,
+        }
+        let opp: OppLock = sqlx::query_as(
+            "SELECT employer_id, opportunity_type, status, quota_filled, quota_total, budget_minor, currency FROM opportunities WHERE id = $1 FOR UPDATE",
+        )
+        .bind(&opp_id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| AppError::not_found("Talenta tidak ditemukan."))?;
+        .ok_or_else(|| AppError::not_found("Proyek tidak ditemukan."))?;
+
+        if opp.employer_id != auth.user_id {
+            return Err(AppError::forbidden("Tidak memiliki akses ke proyek ini."));
+        }
+        if opp.opportunity_type != "escrow_gig" {
+            return Err(AppError::bad_request(
+                "Kontrak Escrow hanya untuk proyek pemborongan independen (escrow_gig) sesuai Pasal 1601b KUHPerdata.",
+            ));
+        }
+        if opp.status != "open" {
+            return Err(AppError::conflict(
+                "Proyek harus berstatus terbuka sebelum membuat kontrak.",
+            ));
+        }
+        if opp.quota_filled >= opp.quota_total {
+            return Err(AppError::conflict(
+                "Kuota talenta untuk proyek ini sudah penuh.",
+            ));
+        }
+        if !opp.currency.eq_ignore_ascii_case(currency.as_str()) {
+            return Err(AppError::bad_request(
+                "Mata uang kontrak harus sama dengan mata uang proyek.",
+            ));
+        }
+        if breakdown.gross_amount_minor != opp.budget_minor {
+            return Err(AppError::bad_request(
+                "Nominal kontrak harus sesuai dengan anggaran proyek.",
+            ));
+        }
+    }
 
     let business_name: String =
         sqlx::query_scalar("SELECT business_name FROM employer_profiles WHERE user_id = $1")
@@ -146,6 +262,18 @@ pub async fn fund_contract(
             .await?;
 
     let now = Utc::now();
+    let summary_raw = format!(
+        "{}|{}|{}|{}|{}|{}|{}",
+        req.title.trim(),
+        req.scope_summary.trim(),
+        breakdown.gross_amount_minor,
+        breakdown.platform_fee_minor,
+        breakdown.net_talent_minor,
+        auth.user_id,
+        talent_id
+    );
+    let clickwrap_summary_hash = hash_sha256_hex(&summary_raw);
+
     sqlx::query(
         r#"
         INSERT INTO escrow_contracts (
@@ -153,20 +281,22 @@ pub async fn fund_contract(
             gross_amount_minor, platform_fee_minor, net_talent_minor, currency,
             escrow_provider, escrow_status, provider_payment_intent_id,
             deliverable_url, deliverable_note, revision_count, revision_notes,
+            contract_type, clickwrap_accepted_at, clickwrap_version, clickwrap_summary_hash,
             created_at, updated_at
         ) VALUES (
             $1, $2, $3, $4, $5, $6,
             $7, $8, $9, $10,
-            $11, 'funded', $12,
+            $11, $12, $13,
             '', '', 0, '[]'::jsonb,
-            $13, $13
+            'independent_gig_1601b', $14, '2026-12-v1', $15,
+            $14, $14
         )
         "#,
     )
     .bind(&contract_id)
     .bind(&opp_id)
     .bind(&auth.user_id)
-    .bind(req.talent_id.trim())
+    .bind(talent_id)
     .bind(req.title.trim())
     .bind(req.scope_summary.trim())
     .bind(breakdown.gross_amount_minor)
@@ -174,10 +304,39 @@ pub async fn fund_contract(
     .bind(breakdown.net_talent_minor)
     .bind(currency.as_str())
     .bind(&payment.provider)
+    .bind(initial_escrow_status)
     .bind(&payment.provider_intent_id)
     .bind(now)
+    .bind(&clickwrap_summary_hash)
     .execute(&mut *tx)
     .await?;
+
+    if let Some(ref order_id) = direct_order_id {
+        sqlx::query(
+            r#"
+            INSERT INTO payment_intents (
+                id, user_id, purpose, reference_id, provider, amount_minor, currency,
+                status, snap_token, redirect_url, payment_type
+            ) VALUES ($1, $2, 'escrow_contract', $3, $4, $5, $6, 'pending', $7, $8, $9)
+            "#,
+        )
+        .bind(order_id)
+        .bind(&auth.user_id)
+        .bind(&contract_id)
+        .bind(&payment.provider_name)
+        .bind(breakdown.gross_amount_minor)
+        .bind(currency.as_str())
+        .bind(&payment.snap_token)
+        .bind(&payment.redirect_url)
+        .bind(&payment.payment_type)
+        .execute(&mut *tx)
+        .await?;
+
+        if payment.status != "pending" {
+            settle_payment_intent_tx(&mut tx, order_id, None, Some("sandbox_auto_captured"), None)
+                .await?;
+        }
+    }
 
     if opp_id != "direct_hire" {
         sqlx::query(
@@ -200,7 +359,7 @@ pub async fn fund_contract(
             "UPDATE applications SET status = 'hired' WHERE opportunity_id = $1 AND talent_id = $2",
         )
         .bind(&opp_id)
-        .bind(req.talent_id.trim())
+        .bind(talent_id)
         .execute(&mut *tx)
         .await?;
 
@@ -209,16 +368,31 @@ pub async fn fund_contract(
 
     // Attach or create conversation
     let existing_conv_id: Option<String> = if let Some(ref cid) = req.conversation_id {
-        sqlx::query_scalar("SELECT id FROM conversations WHERE id = $1")
-            .bind(cid)
+        let cid_trimmed = cid.trim();
+        if cid_trimmed.is_empty() {
+            None
+        } else {
+            let found: Option<String> = sqlx::query_scalar(
+                "SELECT id FROM conversations WHERE id = $1 AND employer_id = $2 AND talent_id = $3",
+            )
+            .bind(cid_trimmed)
+            .bind(&auth.user_id)
+            .bind(talent_id)
             .fetch_optional(&mut *tx)
-            .await?
+            .await?;
+            if found.is_none() {
+                return Err(AppError::forbidden(
+                    "Percakapan tidak terkait dengan pihak kontrak ini.",
+                ));
+            }
+            found
+        }
     } else {
         sqlx::query_scalar(
             "SELECT id FROM conversations WHERE employer_id = $1 AND talent_id = $2 LIMIT 1",
         )
         .bind(&auth.user_id)
-        .bind(req.talent_id.trim())
+        .bind(talent_id)
         .fetch_optional(&mut *tx)
         .await?
     };
@@ -250,11 +424,19 @@ pub async fn fund_contract(
     };
 
     let msg_id = format!("msg_{}", &Uuid::new_v4().simple().to_string()[..8]);
-    let sys_body = format!(
-        "Dana Escrow untuk \"{}\" ditahan aman via {}. Proyek kini berstatus Aktif.",
-        req.title.trim(),
-        payment.provider_label
-    );
+    let sys_body = if initial_escrow_status == "funded" {
+        format!(
+            "Dana Escrow untuk \"{}\" ditahan aman via {}. Proyek kini berstatus Aktif.",
+            req.title.trim(),
+            payment.provider_label
+        )
+    } else {
+        format!(
+            "Menunggu konfirmasi pembayaran Dana Escrow untuk \"{}\" via {}.",
+            req.title.trim(),
+            payment.provider_label
+        )
+    };
     sqlx::query(
         "INSERT INTO chat_messages (id, conversation_id, sender_id, sender_name, body, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
     )
@@ -286,9 +468,9 @@ pub async fn fund_contract(
             action: "CONTRACT_FUNDED",
             before_state: None,
             after_state: json!({
-                "escrowStatus": "funded",
+                "escrowStatus": initial_escrow_status,
                 "grossAmountMinor": breakdown.gross_amount_minor,
-                "talentId": req.talent_id.trim()
+                "talentId": talent_id
             }),
         },
     )
@@ -362,21 +544,22 @@ pub async fn submit_deliverable(
     struct LockRow {
         id: String,
         opportunity_id: String,
-        employer_id: String,
         talent_id: String,
         title: String,
         escrow_status: String,
     }
     let locked: LockRow = sqlx::query_as(
-        "SELECT id, opportunity_id, employer_id, talent_id, title, escrow_status FROM escrow_contracts WHERE id = $1 FOR UPDATE",
+        "SELECT id, opportunity_id, talent_id, title, escrow_status FROM escrow_contracts WHERE id = $1 FOR UPDATE",
     )
     .bind(&contract_id)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::not_found("Kontrak Escrow tidak ditemukan."))?;
 
-    if locked.talent_id != auth.user_id && locked.employer_id != auth.user_id {
-        return Err(AppError::forbidden("Tidak memiliki akses ke kontrak ini."));
+    if locked.talent_id != auth.user_id {
+        return Err(AppError::forbidden(
+            "Hanya talenta pada kontrak ini yang dapat mengirim hasil kerja.",
+        ));
     }
 
     let status = EscrowStatus::from_str_status(&locked.escrow_status)
@@ -425,7 +608,23 @@ pub async fn submit_deliverable(
     }
 
     cancel_pending_jobs_tx(&mut tx, "auto_release_escrow", &locked.id).await?;
+    cancel_pending_jobs_tx(&mut tx, "auto_release_reminder_24h", &locked.id).await?;
+    cancel_pending_jobs_tx(&mut tx, "auto_release_reminder_60h", &locked.id).await?;
     schedule_job_tx(&mut tx, "auto_release_escrow", &locked.id, deadline).await?;
+    schedule_job_tx(
+        &mut tx,
+        "auto_release_reminder_24h",
+        &locked.id,
+        now + Duration::hours(24),
+    )
+    .await?;
+    schedule_job_tx(
+        &mut tx,
+        "auto_release_reminder_60h",
+        &locked.id,
+        now + Duration::hours(60),
+    )
+    .await?;
 
     append_audit_log(
         &mut tx,
@@ -579,6 +778,8 @@ pub async fn request_revision(
     });
 
     cancel_pending_jobs_tx(&mut tx, "auto_release_escrow", &locked.id).await?;
+    cancel_pending_jobs_tx(&mut tx, "auto_release_reminder_24h", &locked.id).await?;
+    cancel_pending_jobs_tx(&mut tx, "auto_release_reminder_60h", &locked.id).await?;
 
     let escalate = should_escalate_revision_to_dispute(locked.revision_count);
     let business_name: String =
@@ -815,6 +1016,11 @@ pub async fn file_dispute(
     if locked.employer_id != auth.user_id && locked.talent_id != auth.user_id {
         return Err(AppError::forbidden("Tidak memiliki akses ke kontrak ini."));
     }
+    let actual_role = if locked.employer_id == auth.user_id {
+        "employer"
+    } else {
+        "talent"
+    };
 
     let status = EscrowStatus::from_str_status(&locked.escrow_status)
         .ok_or_else(|| AppError::internal("Invalid escrow status"))?;
@@ -826,7 +1032,25 @@ pub async fn file_dispute(
 
     let now = Utc::now();
     let conv_id: Option<String> = if let Some(ref cid) = req.conversation_id {
-        Some(cid.clone())
+        let cid_trimmed = cid.trim();
+        if cid_trimmed.is_empty() {
+            None
+        } else {
+            let found: Option<String> = sqlx::query_scalar(
+                "SELECT id FROM conversations WHERE id = $1 AND employer_id = $2 AND talent_id = $3",
+            )
+            .bind(cid_trimmed)
+            .bind(&locked.employer_id)
+            .bind(&locked.talent_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if found.is_none() {
+                return Err(AppError::forbidden(
+                    "Percakapan tidak terkait dengan kontrak ini.",
+                ));
+            }
+            found
+        }
     } else {
         sqlx::query_scalar("SELECT id FROM conversations WHERE contract_id = $1 LIMIT 1")
             .bind(&locked.id)
@@ -861,7 +1085,7 @@ pub async fn file_dispute(
     .bind(&locked.id)
     .bind(&locked.opportunity_id)
     .bind(&auth.user_id)
-    .bind(&req.reported_by_role)
+    .bind(actual_role)
     .bind(req.reason.trim())
     .bind(req.chronology.trim())
     .bind(&evidence_file_name)
@@ -890,6 +1114,8 @@ pub async fn file_dispute(
     }
 
     cancel_pending_jobs_tx(&mut tx, "auto_release_escrow", &locked.id).await?;
+    cancel_pending_jobs_tx(&mut tx, "auto_release_reminder_24h", &locked.id).await?;
+    cancel_pending_jobs_tx(&mut tx, "auto_release_reminder_60h", &locked.id).await?;
     schedule_job_tx(
         &mut tx,
         "dispute_sla_reminder",
@@ -902,7 +1128,7 @@ pub async fn file_dispute(
         &mut tx,
         AuditLogInput {
             actor_user_id: Some(&auth.user_id),
-            actor_role: Some(&req.reported_by_role),
+            actor_role: Some(actual_role),
             entity_type: "dispute",
             entity_id: &dsp_id,
             action: "DISPUTE_FREEZE",
@@ -919,7 +1145,7 @@ pub async fn file_dispute(
     let mut broadcast_msg: Option<(String, ChatMessage)> = None;
     if let Some(cid) = &conv_id {
         let msg_id = format!("msg_{}", &Uuid::new_v4().simple().to_string()[..8]);
-        let role_label = if req.reported_by_role == "employer" {
+        let role_label = if actual_role == "employer" {
             "UMKM"
         } else {
             "Talenta"
@@ -1028,17 +1254,41 @@ pub async fn release_contract(
         is_sandbox: state.payments.summary().is_sandbox,
         provider_intent_id: pre.provider_payment_intent_id.clone(),
         status: "released".to_string(),
-        provider_label: state.payments.resolve(currency).label(),
+        provider_label: state.payments.resolve(currency)?.label(),
         timestamp: Utc::now().to_rfc3339(),
         snap_token: None,
         redirect_url: None,
         payment_type: None,
     };
 
+    let compliance = ReleaseComplianceOptions {
+        enable_pmk37_pph22: state.config.enable_pmk37_pph22,
+        is_pkp_ppn_enabled: state.config.is_pkp_ppn_enabled,
+        direct_payout_mode: state.config.direct_payout_mode,
+        payout_provider_name: state.payments.payout.provider_name(),
+        payout_is_sandbox: state.payments.payout.is_sandbox(),
+    };
+
     let mut tx = begin_financial_tx(&state.db).await?;
-    let (certificate, badge, msg_opt, conv_id) =
-        execute_escrow_release_tx(&mut tx, &contract_id, Some(&auth.user_id), "employer").await?;
+    let (certificate, badge, msg_opt, conv_id, queued_ledger_opt) = execute_escrow_release_tx(
+        &mut tx,
+        &contract_id,
+        Some(&auth.user_id),
+        "employer",
+        compliance,
+    )
+    .await?;
     tx.commit().await?;
+
+    if let Some(ref ledger_id) = queued_ledger_opt {
+        dispatch_queued_payout(
+            &state.db,
+            &state.pii_cipher,
+            &state.payments.payout,
+            ledger_id,
+        )
+        .await?;
+    }
 
     let contract = fetch_contract_by_id(&state.db, &contract_id).await?;
     if let Some(msg) = msg_opt {

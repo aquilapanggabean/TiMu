@@ -26,18 +26,14 @@ fn short_tag(seed: &str, len: usize) -> String {
     hex_str.chars().take(len).collect()
 }
 
-/// Seeds static system SMEs, 5 blind discovery candidates, 3 demo preset login accounts,
-/// public opportunities, and the default `demo_user_1` workspace. Idempotent.
-pub async fn seed_static_entities(
-    pool: &PgPool,
-    cipher: &PiiCipher,
-    starter_tokens: i32,
-) -> Result<(), AppError> {
+/// Seeds non-login showcase UMKM merchants, blind discovery talents, public opportunities,
+/// and the sample public verification certificate. Safe for production (`auth_provider = 'system'`).
+pub async fn seed_marketplace_catalog(pool: &PgPool, cipher: &PiiCipher) -> Result<(), AppError> {
     let now = Utc::now();
     let days_ago = |d: i64| now - Duration::days(d);
     let hours_ago = |h: i64| now - Duration::hours(h);
 
-    // 1. System SMEs
+    // 1. System SMEs / Showcase Merchants (16 UMKM)
     let system_smes = [
         (
             "sme_keripik",
@@ -71,7 +67,7 @@ pub async fn seed_static_entities(
         ),
         (
             "sme_dapur_mama",
-            "Dapur Mama",
+            "Dapur Mama Catering",
             "sme.dapurmama@timu.internal",
             "Bandung",
         ),
@@ -99,15 +95,58 @@ pub async fn seed_static_entities(
             "sme.sambalroa@timu.internal",
             "Makassar",
         ),
+        (
+            "sme_tenun_bali",
+            "Tenun Bali Heritage",
+            "sme.tenunbali@timu.internal",
+            "Denpasar",
+        ),
+        (
+            "sme_kopi_malang",
+            "Roastery Apel Malang",
+            "sme.kopimalang@timu.internal",
+            "Malang",
+        ),
+        (
+            "sme_laundry_express",
+            "KlinExpress Laundry",
+            "sme.klinexpress@timu.internal",
+            "Surabaya",
+        ),
+        (
+            "sme_kue_medan",
+            "Bolu Meranti Kreatif",
+            "sme.bolumeranti@timu.internal",
+            "Medan",
+        ),
+        (
+            "sme_craft_jogja",
+            "Kayu Manis Craft",
+            "sme.kayumanis@timu.internal",
+            "Yogyakarta",
+        ),
+        (
+            "sme_tani_organik",
+            "Kebun Sehat Lembang",
+            "sme.kebunsehat@timu.internal",
+            "Bandung",
+        ),
     ];
 
     for (id, biz_name, email, city) in system_smes {
         let email_hash = hash_email(email);
         let email_enc = cipher.encrypt(id, email)?;
-        let (lat, lng) = if city == "Jakarta" {
-            (-6.2088, 106.8456)
-        } else {
-            (-6.9175, 107.6191)
+        let (lat, lng) = match city {
+            "Jakarta" => (-6.2088, 106.8456),
+            "Surabaya" => (-7.2575, 112.7521),
+            "Surakarta" => (-7.5755, 110.8243),
+            "Yogyakarta" => (-7.7956, 110.3695),
+            "Makassar" => (-5.1477, 119.4327),
+            "Denpasar" => (-8.6705, 115.2126),
+            "Malang" => (-7.9666, 112.6326),
+            "Medan" => (3.5952, 98.6722),
+            "Semarang" => (-6.9667, 110.4167),
+            _ => (-6.9175, 107.6191),
         };
         sqlx::query(
             r#"
@@ -456,6 +495,174 @@ pub async fn seed_static_entities(
             palette: "#0369A1",
             active_h: 5,
         },
+        CandSeed {
+            id: "cand_arief",
+            code: "TM-9512",
+            full_name: "Arief Darmawan",
+            email: "arief.d@timu.internal",
+            phone: "+6281195128899",
+            headline: "Spesialis Meta Ads & Host Live TikTok Shop",
+            category: "Fresh Graduate",
+            education: "Universitas Indonesia · Ilmu Komunikasi",
+            experience: "Mengelola iklan Meta Ads & siaran live TikTok Shop untuk 4 merek fesyen dan kecantikan lokal dengan ROAS > 3.5x.",
+            no_formal: false,
+            field: "Performance Marketing & Live Commerce",
+            interests: &["Fesyen & Kecantikan", "Konten Harian Medsos", "Kerja Part-Time Rutin"],
+            skills: &["Meta Ads", "TikTok Live Host", "Analisis ROAS & Funnel"],
+            work_modes: &["hybrid", "onsite", "remote"],
+            bootcamp: "RevoU Digital Marketing Intensive (2025)",
+            portfolio: "https://portfolio.example.com/tm-9512",
+            city: "Jakarta",
+            lat: -6.2297,
+            lng: 106.8295,
+            exp: 295,
+            tier: 2,
+            verified: true,
+            premium: true,
+            gigs: 4,
+            palette: "#1D4ED8",
+            active_h: 1,
+        },
+        CandSeed {
+            id: "cand_dina",
+            code: "TM-9624",
+            full_name: "Dina Kartika",
+            email: "dina.k@timu.internal",
+            phone: "+6281296247711",
+            headline: "Desainer Kemasan Makanan & Ilustrator Brand UMKM",
+            category: "Alumni Bootcamp",
+            education: "Universitas Negeri Malang · Desain Komunikasi Visual",
+            experience: "Merancang kemasan pouch, stiker label BPOM, dan karakter maskot untuk 5 produsen makanan ringan Jawa Timur.",
+            no_formal: false,
+            field: "Desain Kemasan & Ilustrasi Brand",
+            interests: &["UMKM Kuliner & F&B", "Proyek Desain & Website", "Proyek Jangka Pendek (1–7 Hari)"],
+            skills: &["Desain Kemasan & Menu", "Adobe Illustrator", "Desain Feed IG/Canva"],
+            work_modes: &["remote", "hybrid"],
+            bootcamp: "Skill Academy Packaging & Branding Lab (2025)",
+            portfolio: "https://portfolio.example.com/tm-9624",
+            city: "Malang",
+            lat: -7.9666,
+            lng: 112.6326,
+            exp: 265,
+            tier: 2,
+            verified: true,
+            premium: false,
+            gigs: 3,
+            palette: "#7C3AED",
+            active_h: 2,
+        },
+        CandSeed {
+            id: "cand_bima",
+            code: "TM-9738",
+            full_name: "Bima Sakti Putra",
+            email: "bima.sp@timu.internal",
+            phone: "+6281397385544",
+            headline: "Web Developer Toko Online & Integrasi Pembayaran",
+            category: "Alumni Bootcamp",
+            education: "ITS Surabaya · Teknik Informatika",
+            experience: "Membangun storefront UMKM cepat berbasis React/Next.js serta integrasi checkout QRIS & Midtrans untuk 6 toko lokal.",
+            no_formal: false,
+            field: "Web & Integrasi E-Commerce",
+            interests: &["Proyek Desain & Website", "Proyek Jangka Pendek (1–7 Hari)"],
+            skills: &["Pembuatan Website UMKM", "Integrasi Pembayaran QRIS", "SEO Teknis"],
+            work_modes: &["remote", "hybrid"],
+            bootcamp: "Hacktiv8 Fullstack Developer Cohort (2025)",
+            portfolio: "https://portfolio.example.com/tm-9738",
+            city: "Surabaya",
+            lat: -7.2756,
+            lng: 112.742,
+            exp: 540,
+            tier: 3,
+            verified: true,
+            premium: true,
+            gigs: 6,
+            palette: "#0F766E",
+            active_h: 1,
+        },
+        CandSeed {
+            id: "cand_citra",
+            code: "TM-9845",
+            full_name: "Citra Maharani",
+            email: "citra.m@timu.internal",
+            phone: "+6285298452299",
+            headline: "Admin Keuangan, Pajak UMKM & Rekonsiliasi Kas",
+            category: "Fresh Graduate",
+            education: "Universitas Diponegoro · Akuntansi Perpajakan",
+            experience: "Menyusun laporan laba-rugi bulanan, rekonsiliasi mutasi QRIS/ShopeePay, dan pelaporan PPh Final UMKM 0.5%.",
+            no_formal: false,
+            field: "Keuangan, Admin & Operasional",
+            interests: &["Kerja Part-Time Rutin", "Proyek Jangka Pendek (1–7 Hari)"],
+            skills: &["Pembukuan & Arus Kas", "Excel & Laporan Keuangan", "Administrasi Pajak UMKM"],
+            work_modes: &["remote", "onsite"],
+            bootcamp: "Brevet Pajak AB Terapan Semarang (2025)",
+            portfolio: "https://portfolio.example.com/tm-9845",
+            city: "Semarang",
+            lat: -6.9932,
+            lng: 110.4203,
+            exp: 270,
+            tier: 2,
+            verified: true,
+            premium: false,
+            gigs: 3,
+            palette: "#BE123C",
+            active_h: 3,
+        },
+        CandSeed {
+            id: "cand_hanif",
+            code: "TM-9901",
+            full_name: "Hanif Lubis",
+            email: "hanif.l@timu.internal",
+            phone: "+6281299016633",
+            headline: "Fotografer Menu & Videografer Konten Reels",
+            category: "Mahasiswa",
+            education: "Universitas Sumatera Utara · Ilmu Komunikasi",
+            experience: "Mengambil foto katalog produk oleh-oleh & video pendek 9:16 siap posting untuk kafe dan toko roti lokal.",
+            no_formal: true,
+            field: "Fotografi & Videografi Produk",
+            interests: &["UMKM Kuliner & F&B", "Konten Harian Medsos", "Event & Booth Akhir Pekan"],
+            skills: &["Foto Produk", "Edit Video TikTok/Reels", "Lighting Studio Dasar"],
+            work_modes: &["onsite", "hybrid"],
+            bootcamp: "Creator Media Medan Workshop (2025)",
+            portfolio: "https://portfolio.example.com/tm-9901",
+            city: "Medan",
+            lat: 3.5952,
+            lng: 98.6722,
+            exp: 120,
+            tier: 1,
+            verified: true,
+            premium: false,
+            gigs: 1,
+            palette: "#4338CA",
+            active_h: 4,
+        },
+        CandSeed {
+            id: "cand_tiara",
+            code: "TM-9952",
+            full_name: "Tiara Anindita",
+            email: "tiara.a@timu.internal",
+            phone: "+6285799524488",
+            headline: "Customer Service Chat & Admin WhatsApp Business",
+            category: "Mahasiswa",
+            education: "Universitas Pendidikan Indonesia · Manajemen Bisnis",
+            experience: "Menangani balasan cepat WhatsApp Business, input resi pengiriman harian, dan tindak lanjut testimoni pelanggan.",
+            no_formal: false,
+            field: "Admin Marketplace & Layanan Pelanggan",
+            interests: &["Kerja Part-Time Rutin", "UMKM Kuliner & F&B", "Fesyen & Kecantikan"],
+            skills: &["Customer Service Chat", "WhatsApp Business CRM", "Data Entry & Spreadsheet"],
+            work_modes: &["remote"],
+            bootcamp: "Pelatihan Layanan Pelanggan Digital Bandung",
+            portfolio: "https://portfolio.example.com/tm-9952",
+            city: "Bandung",
+            lat: -6.8611,
+            lng: 107.5939,
+            exp: 110,
+            tier: 1,
+            verified: true,
+            premium: false,
+            gigs: 1,
+            palette: "#0D9488",
+            active_h: 2,
+        },
     ];
 
     for c in &candidates {
@@ -535,7 +742,360 @@ pub async fn seed_static_entities(
         .await?;
     }
 
-    // 3. Three Demo Preset Auth Accounts (talenta@timu.demo, umkm@timu.demo, dual@timu.demo)
+    // 3. Shared Marketplace Opportunities (owned by system SMEs, 16 open gigs/roles)
+    let shared_opps = [
+        (
+            "opp_2",
+            "sme_keripik",
+            "escrow_gig",
+            "Logo & desain kemasan",
+            "Refresh logo dan desain stiker kemasan pouch 150g untuk 3 varian rasa Keripik Lembang agar siap masuk rak oleh-oleh.",
+            "Logo vektor, 3 desain stiker kemasan siap cetak, dan mockup tampilan produk.",
+            "Art, Desain & Kreatif",
+            "hybrid",
+            "Bandung",
+            -6.8898_f64,
+            107.6191_f64,
+            350_000_i64,
+            "2027-01-18",
+            1_i32,
+            3_i64,
+        ),
+        (
+            "opp_3",
+            "sme_dapur",
+            "part_time",
+            "Admin Konten & Reels Part-Time",
+            "Membantu pengambilan video singkat dan jadwal posting Instagram/TikTok Dapur Mama 12 jam per minggu.",
+            "3 video pendek per minggu, caption promo, dan laporan performa bulanan.",
+            "Marketing & Media Sosial",
+            "hybrid",
+            "Bandung",
+            -6.905_f64,
+            107.6098_f64,
+            1_500_000_i64,
+            "2027-01-25",
+            2_i32,
+            4_i64,
+        ),
+        (
+            "opp_4",
+            "sme_harbor",
+            "full_time",
+            "Web Katalog & Admin Marketplace Junior",
+            "Mengelola halaman katalog produk kopi, stok marketplace, dan integrasi tombol pemesanan WhatsApp langsung.",
+            "Pembaruan katalog mingguan, laporan pesanan, dan perawatan halaman web.",
+            "IT, Web & Digital",
+            "remote",
+            "Jakarta",
+            -6.2088_f64,
+            106.8456_f64,
+            3_200_000_i64,
+            "2027-02-10",
+            1_i32,
+            1_i64,
+        ),
+        (
+            "opp_5",
+            "sme_batik_sekar",
+            "escrow_gig",
+            "Foto Katalog 20 Motif Batik & Deskripsi Shopee",
+            "Pemotretan studio sederhana untuk 20 SKU kemeja dan outer batik beserta penulisan deskripsi produk siap unggah ke Shopee.",
+            "40 foto produk bersih (latar putih + lifestyle) dan file spreadsheet deskripsi 20 produk.",
+            "Art, Desain & Kreatif",
+            "hybrid",
+            "Surakarta",
+            -7.5755_f64,
+            110.8243_f64,
+            550_000_i64,
+            "2027-01-22",
+            1_i32,
+            2_i64,
+        ),
+        (
+            "opp_6",
+            "sme_glowlokal",
+            "escrow_gig",
+            "15 Desain Feed IG Edukasi & Copywriting Promo",
+            "Membuat 15 slide desain edukasi pemakaian serum & toner beserta caption persuasif yang ramah pelanggan baru.",
+            "15 link template Canva editable + dokumen caption & hashtag.",
+            "Marketing & Media Sosial",
+            "remote",
+            "Yogyakarta",
+            -7.7956_f64,
+            110.3695_f64,
+            420_000_i64,
+            "2027-01-20",
+            1_i32,
+            1_i64,
+        ),
+        (
+            "opp_7",
+            "sme_roti_braga",
+            "part_time",
+            "Pembukuan Harian & Rekap Stok Bahan Baku (Part-Time)",
+            "Menyusun catatan arus kas harian outlet, rekap nota pembelian tepung/mentega, dan laporan laba rugi mingguan di Excel.",
+            "Template Google Sheets otomatis + laporan mingguan setiap Minggu malam.",
+            "Keuangan, Admin & Operasional",
+            "remote",
+            "Bandung",
+            -6.9175_f64,
+            107.609_f64,
+            1_100_000_i64,
+            "2027-02-05",
+            1_i32,
+            2_i64,
+        ),
+        (
+            "opp_8",
+            "sme_sambal_roa",
+            "escrow_gig",
+            "Landing Page Reseller & Tombol Order WhatsApp",
+            "Membangun satu halaman landing page ringan untuk paket reseller Sambal Roa lengkap dengan kalkulator margin dan tombol WhatsApp.",
+            "Website live siap pakai + panduan ubah harga dan testimoni.",
+            "IT, Web & Digital",
+            "remote",
+            "Makassar",
+            -5.1477_f64,
+            119.4327_f64,
+            750_000_i64,
+            "2027-02-01",
+            1_i32,
+            1_i64,
+        ),
+        (
+            "opp_9",
+            "sme_tenun_bali",
+            "escrow_gig",
+            "Video Pendek Cerita Pengrajin & 8 Reels Produk Tenun",
+            "Mengedit video dokumentasi proses tenun menjadi 8 klip vertikal Reels/TikTok berdurasi 20–35 detik dengan subtitle dwibahasa.",
+            "8 file video MP4 siap unggah (rasio 9:16) + file subtitle SRT.",
+            "Marketing & Media Sosial",
+            "remote",
+            "Denpasar",
+            -8.6705_f64,
+            115.2126_f64,
+            480_000_i64,
+            "2027-01-28",
+            1_i32,
+            2_i64,
+        ),
+        (
+            "opp_10",
+            "sme_kopi_malang",
+            "escrow_gig",
+            "Desain Label Kopi Drip Bag & Kartu Panduan Seduh",
+            "Merancang stiker depan-belakang 4 varian single origin kopi Malang dan insert card cara seduh untuk pembeli marketplace.",
+            "File desain CMYK siap cetak PDF/AI + mockup 3D produk.",
+            "Art, Desain & Kreatif",
+            "remote",
+            "Malang",
+            -7.9666_f64,
+            112.6326_f64,
+            390_000_i64,
+            "2027-01-29",
+            1_i32,
+            1_i64,
+        ),
+        (
+            "opp_11",
+            "sme_laundry_express",
+            "part_time",
+            "Setup Meta Ads Lokal & WhatsApp Follow-Up Outlet",
+            "Menyiapkan 3 set iklan radius 5 km di Surabaya Timur dan template pesan follow-up antar-jemput pelanggan di WhatsApp Business.",
+            "Struktur kampanye Meta Ads aktif + laporan evaluasi mingguan selama 2 minggu.",
+            "Marketing & Media Sosial",
+            "hybrid",
+            "Surabaya",
+            -7.2575_f64,
+            112.7521_f64,
+            950_000_i64,
+            "2027-02-12",
+            1_i32,
+            3_i64,
+        ),
+        (
+            "opp_12",
+            "sme_kue_medan",
+            "escrow_gig",
+            "Optimasi Etalase Shopee & 25 Deskripsi Paket Oleh-Oleh",
+            "Merapikan judul produk ramah pencarian, menulis deskripsi lengkap kemasan tahan kirim, dan banner kategori toko Shopee.",
+            "25 deskripsi produk terstruktur + 3 banner etalase ukuran Shopee.",
+            "Keuangan, Admin & Operasional",
+            "remote",
+            "Medan",
+            3.5952_f64,
+            98.6722_f64,
+            325_000_i64,
+            "2027-01-24",
+            1_i32,
+            1_i64,
+        ),
+        (
+            "opp_13",
+            "sme_craft_jogja",
+            "full_time",
+            "Admin Toko Online & Customer Service Ekspor Craft",
+            "Mengelola chat pembeli Shopee/Tokopedia/WhatsApp, input resi pengiriman harian, dan pengarsipan invoice ekspor bulanan.",
+            "KPI respons chat < 10 menit jam kerja dan laporan order harian.",
+            "Keuangan, Admin & Operasional",
+            "onsite",
+            "Yogyakarta",
+            -7.7956_f64,
+            110.3695_f64,
+            2_600_000_i64,
+            "2027-02-20",
+            1_i32,
+            2_i64,
+        ),
+        (
+            "opp_14",
+            "sme_tani_organik",
+            "escrow_gig",
+            "Microsite Paket Langganan Sayur Mingguan & Form Order",
+            "Membuat halaman katalog mingguan sederhana agar pelanggan perumahan Bandung bisa memilih paket sayur dan checkout via WhatsApp.",
+            "Halaman web responsif terhubung ke daftar paket + panduan update harga.",
+            "IT, Web & Digital",
+            "remote",
+            "Bandung",
+            -6.8168_f64,
+            107.619_f64,
+            490_000_i64,
+            "2027-01-31",
+            1_i32,
+            1_i64,
+        ),
+        (
+            "opp_15",
+            "sme_kopi_senja",
+            "part_time",
+            "Barista & Kru Pop-Up Booth Akhir Pekan (Part-Time)",
+            "Membantu penyeduhan minuman signature, pencatatan transaksi kasir POS, dan menjaga kerapian booth di bazar akhir pekan Bandung.",
+            "Kehadiran shift Jumat–Minggu (12 jam/minggu) + laporan stok harian.",
+            "Hospitality, F&B & Event",
+            "onsite",
+            "Bandung",
+            -6.9147_f64,
+            107.6098_f64,
+            850_000_i64,
+            "2027-02-14",
+            2_i32,
+            2_i64,
+        ),
+        (
+            "opp_16",
+            "sme_berkah",
+            "escrow_gig",
+            "Rapikan Data Stok 200 SKU Sembako ke Excel Kasir",
+            "Menginput daftar barang, kode SKU, harga modal, dan harga jual grosir dari nota fisik ke template spreadsheet siap impor POS.",
+            "File Excel/CSV bersih terverifikasi untuk 200 SKU produk.",
+            "Keuangan, Admin & Operasional",
+            "hybrid",
+            "Bandung",
+            -6.9219_f64,
+            107.6071_f64,
+            275_000_i64,
+            "2027-01-21",
+            1_i32,
+            1_i64,
+        ),
+        (
+            "opp_17",
+            "sme_dapur_mama",
+            "escrow_gig",
+            "Desain Daftar Menu Catering Ramadhan & Flyer WhatsApp",
+            "Membuat 4 poster digital paket nasi box & prasmanan beserta template price list PDF yang mudah dibaca di layar HP.",
+            "4 gambar PNG siap sebar WhatsApp + PDF katalog 4 halaman.",
+            "Art, Desain & Kreatif",
+            "remote",
+            "Bandung",
+            -6.9012_f64,
+            107.6152_f64,
+            300_000_i64,
+            "2027-02-18",
+            1_i32,
+            1_i64,
+        ),
+    ];
+
+    for (id, emp, otype, title, desc, scope, field, wmode, city, lat, lng, budget, dl, qt, d_ago) in
+        shared_opps
+    {
+        let created_ts = days_ago(d_ago);
+        let (escrow_minor_opt, escrow_paid_opt) = if otype == "escrow_gig" {
+            (Some(budget), Some(created_ts))
+        } else {
+            (None, None)
+        };
+        sqlx::query(
+            r#"
+            INSERT INTO opportunities (
+                id, employer_id, opportunity_type, title, description, deliverable_scope,
+                career_field, work_mode, city, lat, lng, timezone, budget_minor, currency,
+                deadline, quota_total, quota_filled, is_priority, status, publish_token_cost,
+                escrow_funded_minor, escrow_paid_at, created_at
+            ) VALUES (
+                $1, $2, $3, $4, $5, $6,
+                $7, $8, $9, $10, $11, 'UTC+7', $12, 'IDR',
+                $13, $14, 0, false, 'open', 5,
+                $15, $16, $17
+            )
+            ON CONFLICT (id) DO NOTHING
+            "#,
+        )
+        .bind(id)
+        .bind(emp)
+        .bind(otype)
+        .bind(title)
+        .bind(desc)
+        .bind(scope)
+        .bind(field)
+        .bind(wmode)
+        .bind(city)
+        .bind(lat)
+        .bind(lng)
+        .bind(budget)
+        .bind(dl)
+        .bind(qt)
+        .bind(escrow_minor_opt)
+        .bind(escrow_paid_opt)
+        .bind(created_ts)
+        .execute(pool)
+        .await?;
+    }
+
+    // 4. Public sample certificate for Nadia (TIMU-2026-B91M7Q)
+    sqlx::query(
+        r#"
+        INSERT INTO verifiable_certificates (
+            id, verification_code, contract_id, talent_id, talent_name,
+            employer_id, business_name, project_title, skills_validated, audit_hash, issued_at
+        ) VALUES (
+            'cert_2', 'TIMU-2026-B91M7Q', 'ctr_sample_nadia', 'cand_nadia', 'Nadia Kusuma',
+            'sme_harbor', 'Harbor Roast Supply', 'Desain Menu & Copywriting Promo',
+            '["Desain Feed IG/Canva","Copywriting","Desain Kemasan & Menu"]'::jsonb,
+            'seed_audit_b91m7q_verified', $1
+        )
+        ON CONFLICT (verification_code) DO NOTHING
+        "#,
+    )
+    .bind(days_ago(9))
+    .execute(pool)
+    .await?;
+
+    Ok(())
+}
+
+/// Seeds the 3 demo preset login accounts (`talenta@timu.demo`, `umkm@timu.demo`, `dual@timu.demo`)
+/// and the default `demo_user_1` workspace. Strictly disabled in `production`.
+pub async fn seed_demo_accounts(
+    pool: &PgPool,
+    cipher: &PiiCipher,
+    starter_tokens: i32,
+) -> Result<(), AppError> {
+    let now = Utc::now();
+    let days_ago = |d: i64| now - Duration::days(d);
+
     let demo_pw_hash = hash_password("timu123")?;
     let demo_accounts = [
         (
@@ -637,188 +1197,18 @@ pub async fn seed_static_entities(
         .await?;
     }
 
-    // 4. Shared Marketplace Opportunities (owned by system SMEs)
-    let shared_opps = [
-        (
-            "opp_2",
-            "sme_keripik",
-            "escrow_gig",
-            "Logo & desain kemasan",
-            "Refresh logo dan desain stiker kemasan pouch 150g untuk 3 varian rasa Keripik Lembang agar siap masuk rak oleh-oleh.",
-            "Logo vektor, 3 desain stiker kemasan siap cetak, dan mockup tampilan produk.",
-            "Art, Desain & Kreatif",
-            "hybrid",
-            "Bandung",
-            -6.8898_f64,
-            107.6191_f64,
-            350_000_i64,
-            "2026-12-16",
-            1_i32,
-            3_i64,
-        ),
-        (
-            "opp_3",
-            "sme_dapur",
-            "part_time",
-            "Admin Konten & Reels Part-Time",
-            "Membantu pengambilan video singkat dan jadwal posting Instagram/TikTok Dapur Mama 12 jam per minggu.",
-            "3 video pendek per minggu, caption promo, dan laporan performa bulanan.",
-            "Marketing & Media Sosial",
-            "hybrid",
-            "Bandung",
-            -6.905_f64,
-            107.6098_f64,
-            1_500_000_i64,
-            "2026-12-20",
-            2_i32,
-            4_i64,
-        ),
-        (
-            "opp_4",
-            "sme_harbor",
-            "full_time",
-            "Web Katalog & Admin Marketplace Junior",
-            "Mengelola halaman katalog produk kopi, stok marketplace, dan integrasi tombol pemesanan WhatsApp langsung.",
-            "Pembaruan katalog mingguan, laporan pesanan, dan perawatan halaman web.",
-            "IT, Web & Digital",
-            "remote",
-            "Jakarta",
-            -6.2088_f64,
-            106.8456_f64,
-            3_200_000_i64,
-            "2026-12-28",
-            1_i32,
-            1_i64,
-        ),
-        (
-            "opp_5",
-            "sme_batik_sekar",
-            "escrow_gig",
-            "Foto Katalog 20 Motif Batik & Deskripsi Shopee",
-            "Pemotretan studio sederhana untuk 20 SKU kemeja dan outer batik beserta penulisan deskripsi produk siap unggah ke Shopee.",
-            "40 foto produk bersih (latar putih + lifestyle) dan file spreadsheet deskripsi 20 produk.",
-            "Art, Desain & Kreatif",
-            "hybrid",
-            "Surakarta",
-            -7.5755_f64,
-            110.8243_f64,
-            550_000_i64,
-            "2026-12-26",
-            1_i32,
-            2_i64,
-        ),
-        (
-            "opp_6",
-            "sme_glowlokal",
-            "escrow_gig",
-            "15 Desain Feed IG Edukasi & Copywriting Promo Akhir Tahun",
-            "Membuat 15 slide desain edukasi pemakaian serum & toner beserta caption persuasif yang ramah pelanggan baru.",
-            "15 link template Canva editable + dokumen caption & hashtag.",
-            "Marketing & Media Sosial",
-            "remote",
-            "Yogyakarta",
-            -7.7956_f64,
-            110.3695_f64,
-            420_000_i64,
-            "2026-12-24",
-            1_i32,
-            1_i64,
-        ),
-        (
-            "opp_7",
-            "sme_roti_braga",
-            "part_time",
-            "Pembukuan Harian & Rekap Stok Bahan Baku (Part-Time)",
-            "Menyusun catatan arus kas harian outlet, rekap nota pembelian tepung/mentega, dan laporan laba rugi mingguan di Excel.",
-            "Template Google Sheets otomatis + laporan mingguan setiap Minggu malam.",
-            "Keuangan, Admin & Operasional",
-            "remote",
-            "Bandung",
-            -6.9175_f64,
-            107.609_f64,
-            1_100_000_i64,
-            "2026-12-30",
-            1_i32,
-            2_i64,
-        ),
-        (
-            "opp_8",
-            "sme_sambal_roa",
-            "escrow_gig",
-            "Landing Page Reseller & Tombol Order WhatsApp",
-            "Membangun satu halaman landing page ringan untuk paket reseller Sambal Roa lengkap dengan kalkulator margin dan tombol WhatsApp.",
-            "Website live siap pakai + panduan ubah harga dan testimoni.",
-            "IT, Web & Digital",
-            "remote",
-            "Makassar",
-            -5.1477_f64,
-            119.4327_f64,
-            750_000_i64,
-            "2026-12-29",
-            1_i32,
-            1_i64,
-        ),
-    ];
-
-    for (id, emp, otype, title, desc, scope, field, wmode, city, lat, lng, budget, dl, qt, d_ago) in
-        shared_opps
-    {
-        sqlx::query(
-            r#"
-            INSERT INTO opportunities (
-                id, employer_id, opportunity_type, title, description, deliverable_scope,
-                career_field, work_mode, city, lat, lng, timezone, budget_minor, currency,
-                deadline, quota_total, quota_filled, is_priority, status, publish_token_cost,
-                escrow_funded_minor, escrow_paid_at, created_at
-            ) VALUES (
-                $1, $2, $3, $4, $5, $6,
-                $7, $8, $9, $10, $11, 'UTC+7', $12, 'IDR',
-                $13, $14, 0, false, 'open', 5,
-                $12, $15, $15
-            )
-            ON CONFLICT (id) DO NOTHING
-            "#,
-        )
-        .bind(id)
-        .bind(emp)
-        .bind(otype)
-        .bind(title)
-        .bind(desc)
-        .bind(scope)
-        .bind(field)
-        .bind(wmode)
-        .bind(city)
-        .bind(lat)
-        .bind(lng)
-        .bind(budget)
-        .bind(dl)
-        .bind(qt)
-        .bind(days_ago(d_ago))
-        .execute(pool)
-        .await?;
-    }
-
-    // 5. Public sample certificate for Nadia (TIMU-2026-B91M7Q)
-    sqlx::query(
-        r#"
-        INSERT INTO verifiable_certificates (
-            id, verification_code, contract_id, talent_id, talent_name,
-            employer_id, business_name, project_title, skills_validated, audit_hash, issued_at
-        ) VALUES (
-            'cert_2', 'TIMU-2026-B91M7Q', 'ctr_sample_nadia', 'cand_nadia', 'Nadia Kusuma',
-            'sme_harbor', 'Harbor Roast Supply', 'Desain Menu & Copywriting Promo',
-            '["Desain Feed IG/Canva","Copywriting","Desain Kemasan & Menu"]'::jsonb,
-            'seed_audit_b91m7q_verified', $1
-        )
-        ON CONFLICT (verification_code) DO NOTHING
-        "#,
-    )
-    .bind(days_ago(9))
-    .execute(pool)
-    .await?;
-
-    // Ensure default demo workspace exists for immediate certificate verification
     ensure_demo_workspace(pool, cipher, "demo_user_1", starter_tokens).await?;
+    Ok(())
+}
+
+/// Seeds both the showcase marketplace catalog and dev/demo login accounts. Idempotent.
+pub async fn seed_static_entities(
+    pool: &PgPool,
+    cipher: &PiiCipher,
+    starter_tokens: i32,
+) -> Result<(), AppError> {
+    seed_marketplace_catalog(pool, cipher).await?;
+    seed_demo_accounts(pool, cipher, starter_tokens).await?;
     Ok(())
 }
 
@@ -830,12 +1220,18 @@ pub async fn ensure_demo_workspace(
     user_id: &str,
     starter_tokens: i32,
 ) -> Result<(), AppError> {
-    let exists: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE id = $1")
-        .bind(user_id)
-        .fetch_optional(pool)
-        .await?;
+    let existing_provider: Option<String> =
+        sqlx::query_scalar("SELECT auth_provider FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await?;
 
-    if exists.is_some() {
+    if let Some(provider) = existing_provider {
+        if provider != "demo" {
+            return Err(AppError::forbidden(
+                "Sesi demo tidak dapat mengakses akun terdaftar.",
+            ));
+        }
         return Ok(());
     }
 

@@ -155,6 +155,10 @@ const withdrawSchema = z.object({
 });
 
 async function startServer() {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEV_MOCK_SERVER !== 'true') {
+    console.error('Refusing to start dev/mock server.ts in production without ALLOW_DEV_MOCK_SERVER=true');
+    process.exit(1);
+  }
   const app = express();
   app.use(express.json({ limit: '512kb' }));
 
@@ -324,6 +328,7 @@ async function startServer() {
       if (!d.businessName || !d.industry) {
         return res.status(400).json({ error: 'Nama usaha dan bidang usaha wajib diisi untuk mengaktifkan mode UMKM.' });
       }
+      const isFirstEmployerActivation = !ws.profile.hasEmployerProfile;
       ws.profile.hasEmployerProfile = true;
       ws.profile.activeMode = 'employer';
       ws.employerProfile = {
@@ -332,7 +337,9 @@ async function startServer() {
         industry: d.industry,
         city: d.city || ws.profile.city || ws.employerProfile.city,
         timezone: d.timezone || ws.profile.timezone || ws.employerProfile.timezone,
-        tokenBalance: Math.max(ws.employerProfile.tokenBalance, STARTER_EMPLOYER_TOKENS),
+        tokenBalance: isFirstEmployerActivation
+          ? Math.max(ws.employerProfile.tokenBalance, STARTER_EMPLOYER_TOKENS)
+          : ws.employerProfile.tokenBalance,
       };
       return res.json({
         ok: true,

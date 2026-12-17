@@ -30,6 +30,9 @@ impl FromRequestParts<AppState> for AuthContext {
                 let claims = state.decode_jwt_claims(token).ok_or_else(|| {
                     AppError::unauthorized("Token autentikasi tidak valid atau kedaluwarsa.")
                 })?;
+                state
+                    .verify_active_token_version(&claims.sub, Some(claims.ver))
+                    .await?;
                 return Ok(AuthContext {
                     user_id: claims.sub,
                     is_demo_session: false,
@@ -51,8 +54,10 @@ impl FromRequestParts<AppState> for AuthContext {
             let safe_key = sanitize_session_key(raw_session);
             let user_id = if safe_key == "demo_default" {
                 "demo_user_1".to_string()
-            } else {
+            } else if safe_key.starts_with("demo_") {
                 safe_key
+            } else {
+                format!("demo_sess_{safe_key}")
             };
 
             ensure_demo_workspace(
@@ -105,7 +110,7 @@ impl FromRequestParts<AppState> for AdminContext {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let auth = AuthContext::from_request_parts(parts, state).await?;
-        if auth.is_demo_session && state.config.app_env == "production" {
+        if auth.is_demo_session {
             return Err(AppError::forbidden(
                 "Akses konsol admin ditolak untuk sesi demo.",
             ));

@@ -12,12 +12,17 @@ use uuid::Uuid;
 use crate::config::AppConfig;
 use crate::infrastructure::{
     audit::worm_exporter::verify_and_export_audit_worm,
+    crypto::pii_cipher::PiiCipher,
     db::{
         audit_repo::{append_audit_log, AuditLogInput},
         begin_financial_tx,
-        repositories::{execute_escrow_release_tx, fetch_contract_by_id, settle_payment_intent_tx},
+        repositories::{
+            execute_escrow_release_tx, fetch_contract_by_id, settle_payment_intent_tx,
+            ReleaseComplianceOptions,
+        },
     },
     payment::{
+        payout::dispatch_queued_payout,
         resilience::{execute_with_full_jitter_backoff, RetryableError},
         PaymentRegistry,
     },
@@ -37,6 +42,7 @@ pub fn spawn_scheduler(
     ws_broker: Arc<dyn WsEventBroker>,
     payments: PaymentRegistry,
     s3: S3Storage,
+    cipher: PiiCipher,
     config: Arc<AppConfig>,
     shutting_down: Arc<AtomicBool>,
 ) {
@@ -51,7 +57,9 @@ pub fn spawn_scheduler(
             }
             tick_count = tick_count.wrapping_add(1);
 
-            if let Err(err) = process_due_jobs(&pool, &ws_broker, &s3).await {
+            if let Err(err) =
+                process_due_jobs(&pool, &ws_broker, &s3, &cipher, &payments, &config).await
+            {
                 tracing::error!(error = %err, "Scheduler tick error");
             }
             if let Err(err) = prune_expired_idempotency_keys(&pool).await {
@@ -106,6 +114,9 @@ pub async fn process_due_jobs(
     pool: &PgPool,
     ws_broker: &Arc<dyn WsEventBroker>,
     s3: &S3Storage,
+    cipher: &PiiCipher,
+    payments: &PaymentRegistry,
+    config: &AppConfig,
 ) -> Result<usize, String> {
     let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
     let jobs: Vec<ClaimedJob> = sqlx::query_as(
@@ -136,7 +147,15 @@ pub async fn process_due_jobs(
     let count = jobs.len();
     for job in jobs {
         let outcome = match job.job_type.as_str() {
-            "auto_release_escrow" => handle_auto_release(pool, ws_broker, &job.target_id).await,
+            "auto_release_escrow" => {
+                handle_auto_release(pool, ws_broker, cipher, payments, config, &job.target_id).await
+            }
+            "auto_release_reminder_24h" => {
+                handle_auto_release_reminder(pool, ws_broker, &job.target_id, 24).await
+            }
+            "auto_release_reminder_60h" => {
+                handle_auto_release_reminder(pool, ws_broker, &job.target_id, 60).await
+            }
             "auto_refund_unlock_token" => handle_auto_refund_unlock(pool, &job.target_id).await,
             "auto_refund_open_project" => handle_auto_refund_project(pool, &job.target_id).await,
             "dispute_sla_reminder" => handle_dispute_sla(pool, &job.target_id).await,
@@ -201,11 +220,12 @@ pub async fn reconcile_stale_pending_payments(
     struct StaleIntent {
         id: String,
         user_id: String,
+        amount_minor: i64,
     }
 
     let stale: Vec<StaleIntent> = sqlx::query_as(
         r#"
-        SELECT id, user_id
+        SELECT id, user_id, amount_minor
         FROM payment_intents
         WHERE status = 'pending'
           AND provider LIKE 'midtrans%'
@@ -247,15 +267,44 @@ pub async fn reconcile_stale_pending_payments(
                     || (remote.transaction_status == "capture"
                         && remote.fraud_status.as_deref().unwrap_or("accept") == "accept");
                 if is_settled {
-                    settle_payment_intent_tx(
-                        &mut tx,
-                        &item.id,
-                        remote.provider_transaction_id.as_deref(),
-                        remote.payment_type.as_deref(),
-                        None,
-                    )
-                    .await
-                    .map_err(|e| e.to_string())?;
+                    let amount_matches = remote.order_id == item.id
+                        && remote.gross_amount_minor == Some(item.amount_minor);
+                    if !amount_matches {
+                        sqlx::query(
+                            "UPDATE payment_intents SET last_reconciled_at = NOW(), reconcile_attempts = reconcile_attempts + 1 WHERE id = $1",
+                        )
+                        .bind(&item.id)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                        append_audit_log(
+                            &mut tx,
+                            AuditLogInput {
+                                actor_user_id: Some(&item.user_id),
+                                actor_role: Some("system_reconciler"),
+                                entity_type: "payment",
+                                entity_id: &item.id,
+                                action: "PAYMENT_RECONCILE_AMOUNT_MISMATCH",
+                                before_state: Some(json!({ "expectedMinor": item.amount_minor })),
+                                after_state: json!({
+                                    "remoteOrderId": remote.order_id,
+                                    "remoteGrossMinor": remote.gross_amount_minor,
+                                }),
+                            },
+                        )
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    } else {
+                        settle_payment_intent_tx(
+                            &mut tx,
+                            &item.id,
+                            remote.provider_transaction_id.as_deref(),
+                            remote.payment_type.as_deref(),
+                            None,
+                        )
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    }
                 } else if matches!(
                     remote.transaction_status.as_str(),
                     "expire" | "cancel" | "deny" | "failure"
@@ -329,26 +378,51 @@ pub async fn reconcile_stale_pending_payments(
 async fn handle_auto_release(
     pool: &PgPool,
     ws_broker: &Arc<dyn WsEventBroker>,
+    cipher: &PiiCipher,
+    payments: &PaymentRegistry,
+    config: &AppConfig,
     contract_id: &str,
 ) -> Result<(), String> {
     let mut tx = begin_financial_tx(pool).await.map_err(|e| e.to_string())?;
-    let status: Option<String> =
-        sqlx::query_scalar("SELECT escrow_status FROM escrow_contracts WHERE id = $1 FOR UPDATE")
-            .bind(contract_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|e| e.to_string())?;
+    let row: Option<(String, Option<chrono::DateTime<chrono::Utc>>)> = sqlx::query_as(
+        "SELECT escrow_status, review_deadline_at FROM escrow_contracts WHERE id = $1 FOR UPDATE",
+    )
+    .bind(contract_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
 
-    if status.as_deref() != Some("deliverable_submitted") {
+    let Some((status, review_deadline_at)) = row else {
+        tx.commit().await.map_err(|e| e.to_string())?;
+        return Ok(());
+    };
+
+    if status != "deliverable_submitted"
+        || !review_deadline_at.is_some_and(|d| d <= chrono::Utc::now())
+    {
         tx.commit().await.map_err(|e| e.to_string())?;
         return Ok(());
     }
 
-    let (cert, _badge, msg_opt, conv_id) =
-        execute_escrow_release_tx(&mut tx, contract_id, None, "system_scheduler")
+    let compliance = ReleaseComplianceOptions {
+        enable_pmk37_pph22: config.enable_pmk37_pph22,
+        is_pkp_ppn_enabled: config.is_pkp_ppn_enabled,
+        direct_payout_mode: config.direct_payout_mode,
+        payout_provider_name: payments.payout.provider_name(),
+        payout_is_sandbox: payments.payout.is_sandbox(),
+    };
+
+    let (cert, _badge, msg_opt, conv_id, queued_ledger_opt) =
+        execute_escrow_release_tx(&mut tx, contract_id, None, "system_scheduler", compliance)
             .await
             .map_err(|e| e.to_string())?;
     tx.commit().await.map_err(|e| e.to_string())?;
+
+    if let Some(ref ledger_id) = queued_ledger_opt {
+        if let Err(err) = dispatch_queued_payout(pool, cipher, &payments.payout, ledger_id).await {
+            tracing::warn!(ledger_id = %ledger_id, error = %err, "Queued direct payout dispatch warning");
+        }
+    }
 
     if let Some(msg) = msg_opt {
         if let Ok(contract) = fetch_contract_by_id(pool, contract_id).await {
@@ -363,6 +437,113 @@ async fn handle_auto_release(
                 .await;
         }
     }
+    Ok(())
+}
+
+async fn handle_auto_release_reminder(
+    pool: &PgPool,
+    ws_broker: &Arc<dyn WsEventBroker>,
+    contract_id: &str,
+    hours_elapsed: i32,
+) -> Result<(), String> {
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let row: Option<(String, String)> = sqlx::query_as(
+        "SELECT escrow_status, title FROM escrow_contracts WHERE id = $1 FOR UPDATE",
+    )
+    .bind(contract_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let Some((status, title)) = row else {
+        tx.commit().await.map_err(|e| e.to_string())?;
+        return Ok(());
+    };
+    if status != "deliverable_submitted" {
+        tx.commit().await.map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+
+    let now = chrono::Utc::now();
+    if hours_elapsed == 24 {
+        sqlx::query("UPDATE escrow_contracts SET review_reminder_24h_sent_at = $1 WHERE id = $2")
+            .bind(now)
+            .bind(contract_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+    } else {
+        sqlx::query("UPDATE escrow_contracts SET review_reminder_60h_sent_at = $1 WHERE id = $2")
+            .bind(now)
+            .bind(contract_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+
+    let conv_opt: Option<String> =
+        sqlx::query_scalar("SELECT id FROM conversations WHERE contract_id = $1 LIMIT 1")
+            .bind(contract_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+
+    let mut broadcast: Option<(String, crate::presentation::dto::ChatMessage)> = None;
+    if let Some(conv_id) = conv_opt {
+        let remaining_h = (72 - hours_elapsed).max(1);
+        let body = format!(
+            "[PENGINGAT TINJAUAN {remaining_h} JAM] Hasil kerja untuk \"{title}\" menunggu peninjauan UMKM. Anda berhak menyetujui, meminta revisi, atau mengajukan sengketa (ODR) sebelum jendela otomatis 72 jam berakhir. Catatan hak pengaduan cacat tersembunyi tetap tersedia."
+        );
+        let msg_id = format!("msg_{}", &Uuid::new_v4().simple().to_string()[..8]);
+        sqlx::query(
+            "INSERT INTO chat_messages (id, conversation_id, sender_id, sender_name, body, created_at) VALUES ($1, $2, 'system', 'TIMU', $3, $4)",
+        )
+        .bind(&msg_id)
+        .bind(&conv_id)
+        .bind(&body)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        let preview: String = body.chars().take(120).collect();
+        sqlx::query(
+            "UPDATE conversations SET last_message_preview = $1, last_message_at = $2 WHERE id = $3",
+        )
+        .bind(&preview)
+        .bind(now)
+        .bind(&conv_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        broadcast = Some((
+            conv_id,
+            crate::presentation::dto::ChatMessage {
+                id: msg_id,
+                conversation_id: String::new(),
+                sender_id: "system".to_string(),
+                sender_name: "TIMU".to_string(),
+                body,
+                attachment_url: None,
+                shared_contact_payload: None,
+                read_at: None,
+                created_at: now.to_rfc3339(),
+            },
+        ));
+    }
+
+    tx.commit().await.map_err(|e| e.to_string())?;
+
+    if let Some((cid, mut msg)) = broadcast {
+        msg.conversation_id = cid.clone();
+        let payload = json!({
+            "type": "message:created",
+            "message": msg,
+        });
+        ws_broker.broadcast_room(&cid, payload.to_string()).await;
+    }
+
     Ok(())
 }
 

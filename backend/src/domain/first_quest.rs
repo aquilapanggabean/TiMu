@@ -191,9 +191,17 @@ pub fn max_active_applications_for_tier(tier_level: i32) -> Option<usize> {
     }
 }
 
-/// In Release 1.0 strict mode, budgets > Rp500.000 require Tier >= 2 (Rising Lv 2+).
+/// In Release 1.0 strict mode, budgets > Rp500.000 (or equivalent) require Tier >= 2 (Rising Lv 2+).
 pub fn can_apply_to_budget_for_tier(tier_level: i32, currency: &str, budget_minor: i64) -> bool {
-    if currency.eq_ignore_ascii_case("IDR") && budget_minor > 500_000 {
+    let limit_minor = match currency.trim().to_ascii_uppercase().as_str() {
+        "IDR" => 500_000,
+        "USD" => 3_200,
+        "EUR" => 2_900,
+        "GBP" => 2_500,
+        "SGD" => 4_200,
+        _ => return false,
+    };
+    if budget_minor > limit_minor {
         tier_level >= 2
     } else {
         true
@@ -226,5 +234,12 @@ mod tests {
         assert_eq!(max_active_applications_for_tier(4), None);
         assert!(!can_apply_to_budget_for_tier(1, "IDR", 600_000));
         assert!(can_apply_to_budget_for_tier(2, "IDR", 600_000));
+        assert!(!can_apply_to_budget_for_tier(1, "USD", 5_000));
+        assert!(can_apply_to_budget_for_tier(2, "USD", 5_000));
+        assert!(!can_apply_to_budget_for_tier(1, "EUR", 3_500));
+        assert!(!can_apply_to_budget_for_tier(1, "GBP", 3_000));
+        assert!(!can_apply_to_budget_for_tier(1, "SGD", 5_000));
+        assert!(can_apply_to_budget_for_tier(1, "USD", 2_500));
+        assert!(!can_apply_to_budget_for_tier(4, "XYZ", 100));
     }
 }

@@ -2,6 +2,7 @@ use aes_gcm::{
     aead::{Aead, KeyInit, Payload},
     Aes256Gcm, Nonce,
 };
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, sync::Arc};
@@ -144,6 +145,80 @@ impl PiiCipher {
         String::from_utf8(plaintext)
             .map_err(|e| AppError::internal(format!("Decrypted PII is not valid UTF-8: {e}")))
     }
+
+    /// Generates a random 32-byte per-user DEK and wraps it with the platform master keyring.
+    /// Deleting the wrapped DEK permanently crypto-shreds all fields encrypted under it (UU PDP / PP 33/2026).
+    pub fn generate_and_wrap_user_dek(
+        &self,
+        user_id: &str,
+    ) -> Result<([u8; 32], Vec<u8>), AppError> {
+        let mut dek = [0u8; 32];
+        rand::rngs::OsRng.fill_bytes(&mut dek);
+        let aad_id = format!("dek:{user_id}");
+        let wrapped = self.encrypt(&aad_id, &STANDARD.encode(dek))?;
+        Ok((dek, wrapped))
+    }
+
+    /// Unwraps a per-user DEK using the platform master keyring.
+    pub fn unwrap_user_dek(&self, user_id: &str, wrapped: &[u8]) -> Result<[u8; 32], AppError> {
+        let aad_id = format!("dek:{user_id}");
+        let b64 = self.decrypt(&aad_id, wrapped)?;
+        let bytes = STANDARD
+            .decode(b64.trim())
+            .map_err(|e| AppError::internal(format!("Invalid wrapped DEK encoding: {e}")))?;
+        if bytes.len() != 32 {
+            return Err(AppError::internal("Invalid unwrapped DEK length"));
+        }
+        let mut dek = [0u8; 32];
+        dek.copy_from_slice(&bytes);
+        Ok(dek)
+    }
+
+    /// Encrypts plaintext under a per-user DEK using AES-256-GCM with contextual AAD.
+    pub fn encrypt_with_dek(
+        dek: &[u8; 32],
+        aad: &str,
+        plaintext: &str,
+    ) -> Result<Vec<u8>, AppError> {
+        let cipher = Aes256Gcm::new_from_slice(dek)
+            .map_err(|e| AppError::internal(format!("DEK cipher init error: {e}")))?;
+        let mut nonce_bytes = [0u8; NONCE_LEN];
+        rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
+        let ciphertext = cipher
+            .encrypt(
+                Nonce::from_slice(&nonce_bytes),
+                Payload {
+                    msg: plaintext.as_bytes(),
+                    aad: aad.as_bytes(),
+                },
+            )
+            .map_err(|e| AppError::internal(format!("DEK encrypt error: {e}")))?;
+        let mut out = Vec::with_capacity(NONCE_LEN + ciphertext.len());
+        out.extend_from_slice(&nonce_bytes);
+        out.extend_from_slice(&ciphertext);
+        Ok(out)
+    }
+
+    /// Decrypts ciphertext previously encrypted with `encrypt_with_dek`.
+    pub fn decrypt_with_dek(dek: &[u8; 32], aad: &str, blob: &[u8]) -> Result<String, AppError> {
+        if blob.len() <= NONCE_LEN {
+            return Err(AppError::internal("Invalid DEK-encrypted blob length"));
+        }
+        let cipher = Aes256Gcm::new_from_slice(dek)
+            .map_err(|e| AppError::internal(format!("DEK cipher init error: {e}")))?;
+        let (nonce_bytes, ciphertext) = blob.split_at(NONCE_LEN);
+        let plaintext = cipher
+            .decrypt(
+                Nonce::from_slice(nonce_bytes),
+                Payload {
+                    msg: ciphertext,
+                    aad: aad.as_bytes(),
+                },
+            )
+            .map_err(|_| AppError::internal("DEK decryption or AAD mismatch"))?;
+        String::from_utf8(plaintext)
+            .map_err(|e| AppError::internal(format!("DEK-decrypted text is not valid UTF-8: {e}")))
+    }
 }
 
 pub fn hash_email(email: &str) -> String {
@@ -232,5 +307,23 @@ mod tests {
             hash_email("Talenta@TiMu.demo "),
             hash_email("talenta@timu.demo")
         );
+    }
+
+    #[test]
+    fn test_per_user_dek_crypto_shredding_roundtrip_and_isolation() {
+        let master = PiiCipher::new([9u8; 32]);
+        let (dek, wrapped) = master.generate_and_wrap_user_dek("usr_a").unwrap();
+        let unwrapped = master.unwrap_user_dek("usr_a", &wrapped).unwrap();
+        assert_eq!(dek, unwrapped);
+        assert!(master.unwrap_user_dek("usr_b", &wrapped).is_err());
+
+        let enc = PiiCipher::encrypt_with_dek(&dek, "usr_a:nik", "3273010101010001").unwrap();
+        assert_eq!(
+            PiiCipher::decrypt_with_dek(&unwrapped, "usr_a:nik", &enc).unwrap(),
+            "3273010101010001"
+        );
+        assert!(PiiCipher::decrypt_with_dek(&unwrapped, "usr_a:bank", &enc).is_err());
+        let (other_dek, _) = master.generate_and_wrap_user_dek("usr_b").unwrap();
+        assert!(PiiCipher::decrypt_with_dek(&other_dek, "usr_a:nik", &enc).is_err());
     }
 }

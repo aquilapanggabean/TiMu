@@ -11,7 +11,10 @@ use timu_backend::{
     infrastructure::{
         auth::jwks_cache::GoogleJwksCache,
         crypto::{password_hasher::PasswordService, pii_cipher::PiiCipher},
-        db::{create_pool, run_migrations, seed::seed_static_entities},
+        db::{
+            create_pool, run_migrations,
+            seed::{seed_demo_accounts, seed_marketplace_catalog},
+        },
         payment::PaymentRegistry,
         scheduler::worker::spawn_scheduler,
         storage::s3_storage::S3Storage,
@@ -63,13 +66,20 @@ async fn main() {
     )
     .expect("Failed to initialize Argon2id PasswordService");
 
-    if config.seed_demo_data {
-        seed_static_entities(&db, &pii_cipher, config.starter_employer_tokens)
+    if config.seed_catalog_data || config.seed_demo_data {
+        seed_marketplace_catalog(&db, &pii_cipher)
             .await
-            .expect("Failed to seed initial static entities");
-        tracing::info!("Idempotent seed check completed");
+            .expect("Failed to seed marketplace showcase catalog");
+        tracing::info!("Marketplace catalog seed completed");
+    }
+
+    if config.seed_demo_data {
+        seed_demo_accounts(&db, &pii_cipher, config.starter_employer_tokens)
+            .await
+            .expect("Failed to seed demo accounts");
+        tracing::info!("Demo accounts seed completed");
     } else {
-        tracing::info!("SEED_DEMO_DATA=false; skipping demo seed");
+        tracing::info!("SEED_DEMO_DATA=false; skipping demo accounts seed");
     }
 
     let http_client = reqwest::Client::builder()
@@ -93,6 +103,7 @@ async fn main() {
         ws_broker.clone(),
         payments.clone(),
         s3.clone(),
+        pii_cipher.clone(),
         config.clone(),
         shutting_down.clone(),
     );
