@@ -72,8 +72,11 @@ export const TalentDashboardPage: React.FC = () => {
     submitDeliverable,
     reportDispute,
     withdrawWallet,
+    sandboxTopUpWallet,
     switchMode,
   } = useWorkspace();
+  const isTestingTopUpAccount =
+    (profile?.email || '').trim().toLowerCase() === 'alwansuryadi25@gmail.com';
 
   const [fieldFilter, setFieldFilter] = useState<'mine' | 'all' | 'remote'>('all');
 
@@ -344,6 +347,28 @@ export const TalentDashboardPage: React.FC = () => {
               <DownloadSimple className="h-4 w-4" weight="bold" aria-hidden="true" />
               <span>Tarik Dana</span>
             </Button>
+            {isTestingTopUpAccount && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={actionBusy}
+                onClick={() => {
+                  void (async () => {
+                    setActionBusy(true);
+                    const res = await sandboxTopUpWallet({ amountMinor: 1_000_000 });
+                    setActionBusy(false);
+                    if (res.ok) {
+                      toast.success('Saldo testing +Rp1.000.000 ditambahkan ke Dompet.');
+                    } else {
+                      toast.error(res.error || 'Gagal menambah saldo testing.');
+                    }
+                  })();
+                }}
+                className="border-emerald-300/40 bg-emerald-500/15 text-[#34D399] hover:bg-emerald-500/25 hover:text-white"
+              >
+                <span>+ Rp1 Jt (Testing)</span>
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"

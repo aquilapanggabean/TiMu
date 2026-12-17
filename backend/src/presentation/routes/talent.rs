@@ -3,7 +3,7 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::FromRow;
 use utoipa::ToSchema;
@@ -17,20 +17,20 @@ use crate::domain::first_quest::{
 use crate::domain::money::{CurrencyCode, MIN_WITHDRAW_IDR_MINOR};
 use crate::domain::validators::is_safe_external_url;
 use crate::error::AppError;
-use crate::infrastructure::crypto::pii_cipher::{hash_sha256_hex, mask_destination};
+use crate::infrastructure::crypto::pii_cipher::{hash_email, hash_sha256_hex, mask_destination};
 use crate::infrastructure::db::{
     audit_repo::{append_audit_log, AuditLogInput},
     begin_financial_tx,
     repositories::{
-        fetch_user_checkout_identity, fetch_user_wallet_transactions,
-        fetch_wallet_transactions_paginated, talent_row_to_dto, user_row_to_dto, TalentProfileRow,
-        UserRow,
+        employer_row_to_dto, fetch_user_checkout_identity, fetch_user_token_ledger,
+        fetch_user_wallet_transactions, fetch_wallet_transactions_paginated, talent_row_to_dto,
+        user_row_to_dto, EmployerProfileRow, TalentProfileRow, UserRow,
     },
 };
 use crate::infrastructure::payment::{CheckoutRequest, CheckoutResponse, PaymentProvider};
 use crate::presentation::dto::{
-    Application, ApplyOpportunityRequest, FirstQuestRequest, TalentPublicProfile,
-    UpdateTalentProfileRequest, UserProfile, WalletTransaction, WithdrawRequest,
+    Application, ApplyOpportunityRequest, EmployerProfile, FirstQuestRequest, TalentPublicProfile,
+    TokenLedgerEntry, UpdateTalentProfileRequest, UserProfile, WalletTransaction, WithdrawRequest,
 };
 use crate::presentation::middleware::auth::AuthContext;
 use crate::presentation::pagination::CursorQuery;
@@ -64,6 +64,29 @@ pub struct WithdrawResponse {
     pub transaction: WalletTransaction,
     pub payout: crate::infrastructure::payment::CheckoutResponse,
     pub wallet_transactions: Vec<WalletTransaction>,
+}
+
+const TESTING_TOPUP_EMAIL: &str = "alwansuryadi25@gmail.com";
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SandboxTopUpRequest {
+    #[serde(default)]
+    pub amount_minor: Option<i64>,
+    #[serde(default)]
+    pub add_tokens: Option<i32>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SandboxTopUpResponse {
+    pub credited_minor: i64,
+    pub credited_tokens: i32,
+    pub wallet_transactions: Vec<WalletTransaction>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub employer_profile: Option<EmployerProfile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token_ledger: Option<Vec<TokenLedgerEntry>>,
 }
 
 #[utoipa::path(
@@ -925,6 +948,138 @@ pub async fn withdraw_wallet(
             transaction,
             payout,
             wallet_transactions: all_wtx,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/wallet/sandbox-topup",
+    request_body = SandboxTopUpRequest,
+    responses((status = 201, body = SandboxTopUpResponse), (status = 403)),
+    tag = "Talent"
+)]
+pub async fn sandbox_topup_wallet(
+    auth: AuthContext,
+    State(state): State<AppState>,
+    Json(req): Json<SandboxTopUpRequest>,
+) -> Result<(StatusCode, Json<SandboxTopUpResponse>), AppError> {
+    state
+        .verify_active_token_version(&auth.user_id, auth.token_version)
+        .await?;
+
+    if !state.payments.payout.is_sandbox() {
+        return Err(AppError::forbidden(
+            "Fitur top-up testing hanya tersedia pada mode sandbox.",
+        ));
+    }
+
+    let user_email_hash: Option<String> =
+        sqlx::query_scalar("SELECT email_hash FROM users WHERE id = $1")
+            .bind(&auth.user_id)
+            .fetch_optional(&state.db)
+            .await?;
+
+    if user_email_hash.as_deref() != Some(hash_email(TESTING_TOPUP_EMAIL).as_str()) {
+        return Err(AppError::forbidden(
+            "Fitur top-up testing hanya diizinkan untuk akun testing yang terdaftar.",
+        ));
+    }
+
+    let mut credited_minor = req.amount_minor.unwrap_or(0).clamp(0, 10_000_000);
+    let credited_tokens = req.add_tokens.unwrap_or(0).clamp(0, 500);
+    if credited_minor == 0 && credited_tokens == 0 {
+        credited_minor = 1_000_000;
+    }
+
+    let now = chrono::Utc::now();
+    let mut tx = begin_financial_tx(&state.db).await?;
+
+    if credited_minor > 0 {
+        let wtx_id = format!("wtx_test_{}", &Uuid::new_v4().simple().to_string()[..8]);
+        sqlx::query(
+            r#"
+            INSERT INTO wallet_transactions (id, talent_id, contract_id, tx_type, description, amount_minor, currency, status, created_at)
+            VALUES ($1, $2, NULL, 'escrow_release', 'Top-Up Saldo Testing', $3, 'IDR', 'available', $4)
+            "#,
+        )
+        .bind(&wtx_id)
+        .bind(&auth.user_id)
+        .bind(credited_minor)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    if credited_tokens > 0 {
+        sqlx::query(
+            "UPDATE employer_profiles SET token_balance = token_balance + $1 WHERE user_id = $2",
+        )
+        .bind(credited_tokens)
+        .bind(&auth.user_id)
+        .execute(&mut *tx)
+        .await?;
+
+        let tok_id = format!("tok_test_{}", &Uuid::new_v4().simple().to_string()[..8]);
+        sqlx::query(
+            r#"
+            INSERT INTO token_ledger (id, employer_id, delta, reason, reference_id, created_at)
+            VALUES ($1, $2, $3, 'Top-Up Token Testing', 'sandbox_topup', $4)
+            "#,
+        )
+        .bind(&tok_id)
+        .bind(&auth.user_id)
+        .bind(credited_tokens)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    append_audit_log(
+        &mut tx,
+        AuditLogInput {
+            actor_user_id: Some(&auth.user_id),
+            actor_role: Some("talent"),
+            entity_type: "wallet",
+            entity_id: &auth.user_id,
+            action: "SANDBOX_TESTING_TOPUP",
+            before_state: None,
+            after_state: json!({
+                "creditedMinor": credited_minor,
+                "creditedTokens": credited_tokens
+            }),
+        },
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    let wallet_transactions = fetch_user_wallet_transactions(&state.db, &auth.user_id, 50).await?;
+    let (employer_profile, token_ledger) = if credited_tokens > 0 {
+        let emp_row: Option<EmployerProfileRow> = sqlx::query_as(
+            r#"
+            SELECT user_id, business_name, industry, city, country_code, timezone,
+                   token_balance, is_verified, is_premium, premium_expires_at
+            FROM employer_profiles WHERE user_id = $1
+            "#,
+        )
+        .bind(&auth.user_id)
+        .fetch_optional(&state.db)
+        .await?;
+        let ledger = fetch_user_token_ledger(&state.db, &auth.user_id, 50).await?;
+        (emp_row.as_ref().map(employer_row_to_dto), Some(ledger))
+    } else {
+        (None, None)
+    };
+
+    Ok((
+        StatusCode::CREATED,
+        Json(SandboxTopUpResponse {
+            credited_minor,
+            credited_tokens,
+            wallet_transactions,
+            employer_profile,
+            token_ledger,
         }),
     ))
 }

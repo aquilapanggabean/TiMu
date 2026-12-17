@@ -1101,6 +1101,57 @@ export const localWorkspaceEngine = {
     return { ok: true as const, walletTransactions: ws.walletTransactions };
   },
 
+  sandboxTopUpWallet(
+    sessionKey: string,
+    opts?: { amountMinor?: number; addTokens?: number }
+  ) {
+    const ws = loadState(sessionKey);
+    if ((ws.profile.email || '').trim().toLowerCase() !== 'alwansuryadi25@gmail.com') {
+      return {
+        ok: false as const,
+        error: 'Fitur top-up testing hanya diizinkan untuk akun testing yang terdaftar.',
+      };
+    }
+    const rawAmount = opts?.amountMinor ?? 0;
+    const addTokens = Math.max(0, Math.min(500, Math.floor(opts?.addTokens ?? 0)));
+    const creditedMinor =
+      rawAmount === 0 && addTokens === 0
+        ? 1_000_000
+        : Math.max(0, Math.min(10_000_000, Math.round(rawAmount)));
+    const nowIso = new Date().toISOString();
+
+    if (creditedMinor > 0) {
+      ws.walletTransactions.unshift({
+        id: randomId('wtx'),
+        talentId: ws.profile.id,
+        type: 'escrow_release',
+        description: 'Top-Up Saldo Testing',
+        amountMinor: creditedMinor,
+        currency: 'IDR',
+        status: 'available',
+        createdAt: nowIso,
+      });
+    }
+    if (addTokens > 0) {
+      ws.employerProfile.tokenBalance += addTokens;
+      ws.tokenLedger.unshift({
+        id: randomId('tok'),
+        employerId: ws.profile.id,
+        delta: addTokens,
+        reason: 'Top-Up Token Testing',
+        referenceId: 'sandbox_topup',
+        createdAt: nowIso,
+      });
+    }
+    saveState(sessionKey, ws);
+    return {
+      ok: true as const,
+      walletTransactions: ws.walletTransactions,
+      employerProfile: ws.employerProfile,
+      tokenLedger: ws.tokenLedger,
+    };
+  },
+
   buyTokenPack(sessionKey: string, packId: 'pack_1' | 'pack_5' | 'pack_15', currency: CurrencyCode) {
     const ws = loadState(sessionKey);
     const pack = TOKEN_PACKS.find((p) => p.id === packId);

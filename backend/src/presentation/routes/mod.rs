@@ -75,6 +75,7 @@ const LIMIT_WEBHOOK_JSON: usize = 256 * 1024;
         talent::apply_to_opportunity,
         talent::list_wallet_transactions,
         talent::withdraw_wallet,
+        talent::sandbox_topup_wallet,
         employer::update_employer_profile,
         employer::unlock_talent,
         employer::refund_unlock_no_deal,
@@ -268,6 +269,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/compliance/profile",
             post(compliance::update_compliance_profile),
+        )
+        .route(
+            "/api/wallet/sandbox-topup",
+            post(talent::sandbox_topup_wallet),
         )
         .route_layer(middleware::from_fn_with_state(
             general_api_limiter.clone(),

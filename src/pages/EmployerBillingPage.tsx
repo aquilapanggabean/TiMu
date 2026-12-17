@@ -38,6 +38,7 @@ export const EmployerBillingPage: React.FC = () => {
     isDemoWorkspace,
     tokenLedger,
     buyTokenPack,
+    sandboxTopUpWallet,
     activateSubscription,
     saveEmployerProfile,
     switchMode,
@@ -45,6 +46,8 @@ export const EmployerBillingPage: React.FC = () => {
   } = useWorkspace();
 
   const isId = locale === 'id';
+  const isTestingTopUpAccount =
+    (profile?.email || '').trim().toLowerCase() === 'alwansuryadi25@gmail.com';
   const [busy, setBusy] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [addRoleTarget, setAddRoleTarget] = useState<WorkspaceMode | null>(null);
@@ -312,14 +315,37 @@ export const EmployerBillingPage: React.FC = () => {
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => handleBuyPack('pack_5')}
-            className="min-h-[44px] rounded-xl bg-gold px-5 text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
-          >
-            {isId ? '+ Isi 5 Token' : '+ Top Up 5 Tokens'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {isTestingTopUpAccount && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  void (async () => {
+                    setBusy(true);
+                    const res = await sandboxTopUpWallet({ amountMinor: 0, addTokens: 50 });
+                    setBusy(false);
+                    if (res.ok) {
+                      toast.success('Saldo testing +50 Token UMKM ditambahkan.');
+                    } else {
+                      toast.error(res.error || 'Gagal menambah token testing.');
+                    }
+                  })();
+                }}
+                className="min-h-[44px] rounded-xl border border-brand/30 bg-brand-soft px-4 text-xs font-extrabold text-brand hover:bg-brand hover:text-brand-fg transition-colors"
+              >
+                +50 Token (Testing)
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => handleBuyPack('pack_5')}
+              className="min-h-[44px] rounded-xl bg-gold px-5 text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+            >
+              {isId ? '+ Isi 5 Token' : '+ Top Up 5 Tokens'}
+            </button>
+          </div>
         </div>
 
         {/* Token Usage Guide: 1 Token vs 5 Token vs 10 Token */}

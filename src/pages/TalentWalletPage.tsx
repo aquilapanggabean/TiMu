@@ -20,12 +20,16 @@ export const TalentWalletPage: React.FC = () => {
     loading,
     error,
     retryLoad,
+    profile,
     talentProfile,
     walletTransactions,
     skillBadges,
     certificates,
     withdrawWallet,
+    sandboxTopUpWallet,
   } = useWorkspace();
+  const isTestingTopUpAccount =
+    (profile?.email || '').trim().toLowerCase() === 'alwansuryadi25@gmail.com';
 
   const [amountMajor, setAmountMajor] = useState('100000');
   const [destination, setDestination] = useState('');
@@ -115,6 +119,17 @@ export const TalentWalletPage: React.FC = () => {
     }, 0);
   }, [walletTransactions]);
 
+  const handleSandboxTopUp = async () => {
+    setSubmitting(true);
+    const res = await sandboxTopUpWallet({ amountMinor: 1_000_000 });
+    setSubmitting(false);
+    if (res.ok) {
+      toast.success('Saldo testing +Rp1.000.000 ditambahkan ke Dompet.');
+    } else {
+      toast.error(res.error || 'Gagal menambah saldo testing.');
+    }
+  };
+
   const tierInfo = getTierFromExp(talentProfile?.expPoints ?? 0);
 
   const handleWithdraw = async (e: React.FormEvent) => {
@@ -173,19 +188,29 @@ export const TalentWalletPage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Saldo Bersih 90% & Form Penarikan */}
         <div className="lg:col-span-5 space-y-5">
-          <div className="rounded-2xl border border-[#86EFAC] dark:border-[#166534] bg-[#ECFDF5] dark:bg-[#052E16] p-6 space-y-2">
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-[#047857] dark:text-[#A3E635]">
+              <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">
                 Saldo Bersih 90% Tersedia
               </span>
-              <Wallet className="h-5 w-5 text-[#047857] dark:text-[#A3E635]" aria-hidden="true" />
+              <Wallet className="h-5 w-5 text-emerald-800" aria-hidden="true" />
             </div>
-            <p className="font-mono-num text-3xl font-extrabold text-[#0F172A] dark:text-[#F8FAFC]">
+            <p className="font-mono-num text-3xl font-extrabold text-ink">
               {formatMoney(availableMinor, currency, locale)}
             </p>
-            <p className="text-xs text-[#475569] dark:text-[#CBD5E1]">
+            <p className="text-xs text-muted">
               Semua nominal sudah dipotong biaya platform 10%.
             </p>
+            {isTestingTopUpAccount && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleSandboxTopUp()}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition-colors"
+              >
+                + Rp1 Jt (Testing)
+              </button>
+            )}
           </div>
 
           <form

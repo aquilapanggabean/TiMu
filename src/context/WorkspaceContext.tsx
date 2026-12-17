@@ -236,6 +236,10 @@ interface WorkspaceContextValue {
     currency: CurrencyCode,
     payoutDestination: string
   ) => Promise<{ ok: boolean; error?: string }>;
+  sandboxTopUpWallet: (opts?: {
+    amountMinor?: number;
+    addTokens?: number;
+  }) => Promise<{ ok: boolean; error?: string }>;
   buyTokenPack: (
     packId: 'pack_1' | 'pack_5' | 'pack_15',
     currency: CurrencyCode
@@ -2237,6 +2241,52 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [activeSessionKey, apiCall]
   );
 
+  const sandboxTopUpWallet = useCallback(
+    async (opts?: { amountMinor?: number; addTokens?: number }) => {
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const localEngine = await loadLocalEngine();
+        if (!localEngine) return { ok: false, error: 'Mode demo lokal tidak tersedia.' };
+        const localRes = localEngine.sandboxTopUpWallet(activeSessionKey, opts);
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        setWalletTransactions(localRes.walletTransactions);
+        setEmployerProfile(localRes.employerProfile);
+        setTokenLedger(localRes.tokenLedger);
+        return { ok: true };
+      }
+      try {
+        const res = await apiCall('/api/wallet/sandbox-topup', {
+          method: 'POST',
+          body: opts ?? { amountMinor: 1_000_000 },
+        });
+        if (!res.isJson) {
+          const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+          if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+          const localRes = localEngine.sandboxTopUpWallet(activeSessionKey, opts);
+          if (!localRes.ok) return { ok: false, error: localRes.error };
+          setWalletTransactions(localRes.walletTransactions);
+          setEmployerProfile(localRes.employerProfile);
+          setTokenLedger(localRes.tokenLedger);
+          return { ok: true };
+        }
+        if (!res.ok) return { ok: false, error: res.data?.error || 'Top-up testing gagal.' };
+        setWalletTransactions(res.data.walletTransactions);
+        if (res.data.employerProfile) setEmployerProfile(res.data.employerProfile);
+        if (res.data.tokenLedger) setTokenLedger(res.data.tokenLedger);
+        return { ok: true };
+      } catch {
+        const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
+        if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+        const localRes = localEngine.sandboxTopUpWallet(activeSessionKey, opts);
+        if (!localRes.ok) return { ok: false, error: localRes.error };
+        setWalletTransactions(localRes.walletTransactions);
+        setEmployerProfile(localRes.employerProfile);
+        setTokenLedger(localRes.tokenLedger);
+        return { ok: true };
+      }
+    },
+    [activeSessionKey, apiCall]
+  );
+
   const buyTokenPack = useCallback(
     async (packId: 'pack_1' | 'pack_5' | 'pack_15', currencyCode: CurrencyCode) => {
       if (IS_DEMO_MODE && backendModeRef.current === 'local') {
@@ -2632,6 +2682,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     releaseContract,
     submitContractReview,
     withdrawWallet,
+    sandboxTopUpWallet,
     buyTokenPack,
     activateSubscription,
     sendMessage,

@@ -1223,7 +1223,7 @@ pub async fn fetch_wallet_transactions_paginated(
     ))
 }
 
-async fn fetch_user_token_ledger(
+pub async fn fetch_user_token_ledger(
     pool: &PgPool,
     user_id: &str,
     limit: i64,
