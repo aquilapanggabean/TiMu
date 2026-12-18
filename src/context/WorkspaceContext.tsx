@@ -10,6 +10,7 @@ import {
 } from '../lib/domain';
 import { IS_DEMO_MODE } from '../lib/env';
 import { runMidtransCheckout } from '../lib/midtransSnap';
+import type { HumanVerificationPayload } from '../components/HumanVerificationBox';
 
 type LocalWorkspaceEngine = typeof import('../lib/localWorkspaceEngine')['localWorkspaceEngine'];
 let cachedLocalEngine: LocalWorkspaceEngine | null = null;
@@ -119,7 +120,25 @@ interface WorkspaceContextValue {
     birthYear?: number;
     businessName?: string;
     industry?: string;
-  }) => Promise<{ ok: boolean; activeMode?: WorkspaceMode; isDualMode?: boolean; error?: string }>;
+    humanVerification?: HumanVerificationPayload | null;
+  }) => Promise<{
+    ok: boolean;
+    activeMode?: WorkspaceMode;
+    isDualMode?: boolean;
+    requiresEmailVerification?: boolean;
+    email?: string;
+    message?: string;
+    devOtpCode?: string;
+    error?: string;
+  }>;
+  verifyEmailOtp: (
+    email: string,
+    code: string,
+    preferredMode?: WorkspaceMode
+  ) => Promise<{ ok: boolean; activeMode?: WorkspaceMode; isDualMode?: boolean; error?: string }>;
+  resendEmailOtp: (
+    email: string
+  ) => Promise<{ ok: boolean; message?: string; devOtpCode?: string; error?: string }>;
   demoPresets: readonly DemoPresetAccount[];
   signInWithDemoPreset: (
     presetId: DemoPresetId,
@@ -127,6 +146,7 @@ interface WorkspaceContextValue {
   ) => Promise<{ ok: boolean; activeMode: WorkspaceMode; isDualMode: boolean; error?: string }>;
   enterDemoWorkspace: (mode: WorkspaceMode) => Promise<void>;
   logout: () => Promise<void>;
+  deleteAccount: () => Promise<{ ok: boolean; message?: string; error?: string }>;
 
   completeFirstQuest: (draft: FirstQuestDraft) => Promise<{ ok: boolean; error?: string }>;
   saveTalentProfile: (payload: {
@@ -193,7 +213,7 @@ interface WorkspaceContextValue {
   updateApplicationStatus: (
     applicationId: string,
     status: ApplicationStatus
-  ) => Promise<{ ok: boolean; error?: string }>;
+  ) => Promise<{ ok: boolean; conversationId?: string; error?: string }>;
   fundContract: (payload: {
     conversationId?: string;
     opportunityId?: string;
@@ -985,6 +1005,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       birthYear?: number;
       businessName?: string;
       industry?: string;
+      humanVerification?: HumanVerificationPayload | null;
     }) => {
       const normalizedEmail = payload.email.trim().toLowerCase();
       if (!normalizedEmail.includes('@')) {
@@ -1005,6 +1026,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // 1. Attempt real Rust backend authentication first (/api/auth/register or /api/auth/login)
       if (payload.password) {
         const endpoint = payload.isSignup ? '/api/auth/register' : '/api/auth/login';
+        const hv = payload.humanVerification || undefined;
         const body = payload.isSignup
           ? {
               fullName: resolvedName,
@@ -1014,10 +1036,12 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               birthYear: payload.birthYear,
               businessName: payload.businessName,
               industry: payload.industry,
+              ...(hv || {}),
             }
           : {
               email: normalizedEmail,
               password: payload.password,
+              ...(hv || {}),
             };
 
         const authRes = await fetchJsonSafe(endpoint, {
@@ -1025,6 +1049,18 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         });
+
+        if (authRes.ok && authRes.isJson && authRes.data?.requiresEmailVerification) {
+          return {
+            ok: false,
+            requiresEmailVerification: true,
+            email: authRes.data?.profile?.email || normalizedEmail,
+            message:
+              authRes.data?.message ||
+              'Kode OTP 6 digit telah dikirim ke email Anda. Masukkan kode untuk mengaktifkan akun.',
+            devOtpCode: authRes.data?.devOtpCode,
+          };
+        }
 
         if (authRes.ok && authRes.isJson && authRes.data?.token && authRes.data?.profile) {
           return finalizeSignedInProfile(
@@ -1108,6 +1144,47 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     },
     [activeSessionKey, finalizeSignedInProfile, persistRoleFlagsForEmail, readSavedRoleFlagsForEmail]
   );
+
+  const verifyEmailOtp = useCallback(
+    async (email: string, code: string, preferredMode?: WorkspaceMode) => {
+      const res = await fetchJsonSafe('/api/auth/verify-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim().toLowerCase(), code: code.trim() }),
+      });
+      if (res.ok && res.isJson && res.data?.token && res.data?.profile) {
+        return finalizeSignedInProfile(
+          res.data.token,
+          res.data.profile as UserProfile,
+          preferredMode
+        );
+      }
+      return {
+        ok: false,
+        error: res.data?.error || 'Kode OTP tidak valid atau sudah kedaluwarsa.',
+      };
+    },
+    [finalizeSignedInProfile]
+  );
+
+  const resendEmailOtp = useCallback(async (email: string) => {
+    const res = await fetchJsonSafe('/api/auth/resend-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email.trim().toLowerCase() }),
+    });
+    if (res.ok && res.isJson) {
+      return {
+        ok: true,
+        message: res.data?.message || 'Kode OTP baru telah dikirim ke email Anda.',
+        devOtpCode: res.data?.devOtpCode as string | undefined,
+      };
+    }
+    return {
+      ok: false,
+      error: res.data?.error || 'Gagal mengirim ulang kode OTP. Tunggu sebentar lalu coba lagi.',
+    };
+  }, []);
 
   const signInWithDemoPreset = useCallback(
     async (presetId: DemoPresetId, preferredMode?: WorkspaceMode) => {
@@ -1196,6 +1273,37 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
     setAccountEmail(null);
   }, [storeAccessToken]);
+
+  const deleteAccount = useCallback(async () => {
+    try {
+      const res = await apiCall('/api/account/erasure', { method: 'POST' });
+      if (!res.isJson) {
+        return { ok: false, error: 'Gagal menghubungi server database TiMu untuk menghapus akun.' };
+      }
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: res.data?.error || 'Akun belum dapat dihapus saat ini. Periksa syarat penghapusan.',
+        };
+      }
+      storeAccessToken(null);
+      try {
+        localStorage.removeItem(ACCOUNT_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+      setAccountEmail(null);
+      setProfile(null);
+      setTalentProfile(null);
+      setEmployerProfile(null);
+      return {
+        ok: true,
+        message: res.data?.message || 'Akun dan data pribadi Anda telah dihapus permanen dari database.',
+      };
+    } catch {
+      return { ok: false, error: 'Koneksi ke server terputus saat menghapus akun.' };
+    }
+  }, [apiCall, storeAccessToken]);
 
   const completeFirstQuest = useCallback(
     async (draft: FirstQuestDraft) => {
@@ -1860,7 +1968,30 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
         if (!res.ok) return { ok: false, error: res.data?.error || 'Gagal memperbarui status lamaran.' };
         setApplications((prev) => prev.map((a) => (a.id === applicationId ? res.data.application : a)));
-        return { ok: true };
+        let convId: string | undefined;
+        if (res.data.conversation) {
+          const conv: Conversation = res.data.conversation;
+          convId = conv.id;
+          setConversations((prev) => {
+            const exists = prev.some((c) => c.id === conv.id);
+            return exists ? prev.map((c) => (c.id === conv.id ? conv : c)) : [conv, ...prev];
+          });
+          if (Array.isArray(res.data.messages)) {
+            setMessagesByConversation((prev) => ({
+              ...prev,
+              [conv.id]: res.data.messages,
+            }));
+          }
+          // Mark talent card unlocked for free so Discover/Chat never asks for 1 Token
+          setBlindTalents((prev) =>
+            prev.map((card) =>
+              card.talent.userId === conv.talentId
+                ? { ...card, isUnlocked: true, conversationId: conv.id }
+                : card
+            )
+          );
+        }
+        return { ok: true, conversationId: convId };
       } catch {
         const localEngine = IS_DEMO_MODE ? await loadLocalEngine() : null;
         if (!localEngine) return { ok: false, error: 'Gagal menghubungi server TiMu.' };
@@ -2660,10 +2791,13 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     switchMode,
     activateRole,
     signInWithAccount,
+    verifyEmailOtp,
+    resendEmailOtp,
     demoPresets: IS_DEMO_MODE ? DEMO_PRESET_ACCOUNTS : [],
     signInWithDemoPreset,
     enterDemoWorkspace,
     logout,
+    deleteAccount,
     completeFirstQuest,
     saveTalentProfile,
     saveEmployerProfile,

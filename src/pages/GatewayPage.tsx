@@ -64,10 +64,123 @@ function formatIdr(amount: number): string {
 }
 
 const NAV_LINKS = [
+  { href: '#katalog-publik', label: 'Jelajah Publik' },
   { href: '#alur-kerja', label: 'Cara Kerja' },
   { href: '#dua-peran', label: 'UMKM & Talenta' },
   { href: '#biaya-token', label: 'Transparansi Biaya' },
 ] as const;
+
+interface PublicOpportunityPreview {
+  id: string;
+  title: string;
+  businessName: string;
+  careerField: string;
+  opportunityType: string;
+  workMode: string;
+  city: string;
+  budgetMinor: number;
+  currency: string;
+  isPriority: boolean;
+  quotaTotal: number;
+}
+
+interface PublicTalentPreview {
+  candidateCode: string;
+  careerField: string;
+  category: string;
+  city: string;
+  topSkills: string[];
+  tierLevel: number;
+  isVerified: boolean;
+  completedGigsCount: number;
+}
+
+interface PublicShowcaseData {
+  openProjectsCount: number;
+  activeTalentsCount: number;
+  completedContractsCount: number;
+  opportunities: PublicOpportunityPreview[];
+  talents: PublicTalentPreview[];
+}
+
+const FALLBACK_PUBLIC_SHOWCASE: PublicShowcaseData = {
+  openProjectsCount: 12,
+  activeTalentsCount: 28,
+  completedContractsCount: 19,
+  opportunities: [
+    {
+      id: 'pub_1',
+      title: 'Desain Menu Cetak & QR Table Tent Kedai Kopi',
+      businessName: 'Kopi Senja Bandung',
+      careerField: 'Art, Desain & Kreatif',
+      opportunityType: 'escrow_gig',
+      workMode: 'hybrid',
+      city: 'Bandung',
+      budgetMinor: 350000,
+      currency: 'IDR',
+      isPriority: true,
+      quotaTotal: 1,
+    },
+    {
+      id: 'pub_2',
+      title: 'Produksi 12 Konten Feed IG & Video Reels UMKM Kuliner',
+      businessName: 'Dapur Nusantara',
+      careerField: 'Marketing & Media Sosial',
+      opportunityType: 'escrow_gig',
+      workMode: 'remote',
+      city: 'Jakarta',
+      budgetMinor: 600000,
+      currency: 'IDR',
+      isPriority: false,
+      quotaTotal: 1,
+    },
+    {
+      id: 'pub_3',
+      title: 'Landing Page Katalog Produk Terhubung WhatsApp',
+      businessName: 'Tenun Lokal Studio',
+      careerField: 'IT, Web & Digital',
+      opportunityType: 'escrow_gig',
+      workMode: 'remote',
+      city: 'Yogyakarta',
+      budgetMinor: 900000,
+      currency: 'IDR',
+      isPriority: true,
+      quotaTotal: 1,
+    },
+  ],
+  talents: [
+    {
+      candidateCode: 'TM-5190',
+      careerField: 'Art, Desain & Kreatif',
+      category: 'Mahasiswa',
+      city: 'Bandung',
+      topSkills: ['Desain Kemasan & Menu', 'Canva', 'Foto Produk'],
+      tierLevel: 3,
+      isVerified: true,
+      completedGigsCount: 4,
+    },
+    {
+      candidateCode: 'TM-2841',
+      careerField: 'Marketing & Media Sosial',
+      category: 'Fresh Graduate',
+      city: 'Jakarta',
+      topSkills: ['Edit Video TikTok/Reels', 'Copywriting', 'Meta Ads'],
+      tierLevel: 2,
+      isVerified: true,
+      completedGigsCount: 2,
+    },
+    {
+      candidateCode: 'TM-7312',
+      careerField: 'IT, Web & Digital',
+      category: 'Mahasiswa',
+      city: 'Surabaya',
+      topSkills: ['Pembuatan Website UMKM', 'React / TypeScript', 'Integrasi WhatsApp Web'],
+      tierLevel: 4,
+      isVerified: true,
+      completedGigsCount: 6,
+    },
+  ],
+};
 
 const PROJECT_TYPES = ['Desain Grafis', 'Foto Produk', 'Konten Media Sosial', 'Penulisan Copy', 'Admin & Data', 'Web Sederhana', 'Terjemahan', 'Video Pendek', 'Katalog Digital', 'Riset Pasar'] as const;
 
@@ -130,8 +243,37 @@ export const GatewayPage: React.FC = () => {
   const talentEntryPath = accountEmail ? '/talent/dashboard' : '/login?role=talent';
 
   const [roleTab, setRoleTab] = useState<'umkm' | 'talent'>('umkm');
+  const [showcaseTab, setShowcaseTab] = useState<'projects' | 'talents'>('projects');
+  const [publicShowcase, setPublicShowcase] = useState<PublicShowcaseData>(FALLBACK_PUBLIC_SHOWCASE);
   const [menuOpen, setMenuOpen] = useState(false);
   const [simAmount, setSimAmount] = useState<number>(250000);
+
+  useEffect(() => {
+    let active = true;
+    void fetch('/api/public/showcase')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: PublicShowcaseData | null) => {
+        if (!active || !data) return;
+        setPublicShowcase({
+          openProjectsCount: data.openProjectsCount || FALLBACK_PUBLIC_SHOWCASE.openProjectsCount,
+          activeTalentsCount: data.activeTalentsCount || FALLBACK_PUBLIC_SHOWCASE.activeTalentsCount,
+          completedContractsCount:
+            data.completedContractsCount || FALLBACK_PUBLIC_SHOWCASE.completedContractsCount,
+          opportunities:
+            Array.isArray(data.opportunities) && data.opportunities.length > 0
+              ? data.opportunities
+              : FALLBACK_PUBLIC_SHOWCASE.opportunities,
+          talents:
+            Array.isArray(data.talents) && data.talents.length > 0
+              ? data.talents
+              : FALLBACK_PUBLIC_SHOWCASE.talents,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const safeSimAmount =
     Number.isFinite(simAmount) && simAmount >= 10000 ? simAmount : 250000;
@@ -355,13 +497,13 @@ export const GatewayPage: React.FC = () => {
 
               <div data-hero-item className="flex flex-wrap gap-3">
                 <Button asChild variant="brand" size="lg" className="w-full sm:w-auto">
-                  <Link to={accountEmail ? workspaceHomePath : '/login'}>
-                    {accountEmail ? 'Buka Ruang Kerja' : 'Coba Ruang Kerja'}
+                  <Link to={accountEmail ? workspaceHomePath : '/signup'}>
+                    {accountEmail ? 'Buka Ruang Kerja' : 'Mulai Gratis Sekarang'}
                     <ArrowRight className="h-4 w-4" weight="bold" aria-hidden="true" />
                   </Link>
                 </Button>
                 <Button asChild variant="outline" size="lg" className="w-full sm:w-auto">
-                  <a href="#alur-kerja">Pelajari Alur Escrow</a>
+                  <a href="#katalog-publik">Lihat Proyek &amp; Talenta</a>
                 </Button>
               </div>
 
@@ -475,6 +617,250 @@ export const GatewayPage: React.FC = () => {
                 </CardContent>
               </Card>
             </div>
+          </div>
+        </section>
+
+        {/* Orientasi Cepat Pengunjung Baru: Anda Masuk Sebagai Siapa? */}
+        <section className="mx-auto max-w-[1200px] px-5 pt-12 sm:px-8 lg:px-6 lg:pt-16">
+          <div className="mb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div className="space-y-1.5">
+              <Badge variant="brand">Panduan Cepat Pengunjung Baru</Badge>
+              <h2 className="font-display text-2xl font-extrabold tracking-tight sm:text-3xl">
+                Baru masuk ke TiMu? Pilih peran Anda dalam 10 detik.
+              </h2>
+            </div>
+            <p className="text-sm text-muted-foreground max-w-md">
+              Satu akun email dapat digunakan untuk kedua peran kapan saja. Pilih jalur yang paling
+              sesuai dengan kebutuhan Anda hari ini.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <Card className="border-brand/30 bg-surface shadow-card">
+              <CardHeader className="gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                    <Briefcase className="h-5 w-5" weight="duotone" aria-hidden="true" />
+                  </span>
+                  <Badge variant="gold">0% Biaya Escrow UMKM</Badge>
+                </div>
+                <CardTitle className="text-xl">Saya Pemilik UMKM / Pemberi Kerja</CardTitle>
+                <CardDescription>
+                  Butuh desain, konten medsos, foto produk, web, atau kru event yang aman dan jelas.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <ol className="space-y-2 text-sm text-muted-foreground">
+                  <li className="flex items-start gap-2">
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand" weight="bold" />
+                    <span>
+                      <strong className="text-foreground">Posting proyek atau swipe talenta:</strong>{' '}
+                      pilih berdasarkan keahlian &amp; portofolio nyata (kode anonim TM-XXXX).
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand" weight="bold" />
+                    <span>
+                      <strong className="text-foreground">Chat gratis saat ACC pelamar:</strong>{' '}
+                      begitu Anda ACC pelamar proyek, ruang chat langsung terbuka (0 Token tambahan).
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand" weight="bold" />
+                    <span>
+                      <strong className="text-foreground">Dana aman sampai hasil sesuai:</strong>{' '}
+                      setor 100% anggaran ke Escrow, periksa hasil 3×24 jam, baru cairkan.
+                    </span>
+                  </li>
+                </ol>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <Button asChild variant="brand" size="sm">
+                    <Link to={employerEntryPath}>
+                      Masuk / Daftar sebagai UMKM
+                      <ArrowRight className="h-4 w-4" weight="bold" aria-hidden="true" />
+                    </Link>
+                  </Button>
+                  <Button asChild variant="outline" size="sm">
+                    <a href="#katalog-publik" onClick={() => setShowcaseTab('talents')}>
+                      Intip Talenta Anonim
+                    </a>
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="border-emerald-accent/35 bg-surface shadow-card">
+              <CardHeader className="gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-soft text-emerald-accent">
+                    <UserCircle className="h-5 w-5" weight="duotone" aria-hidden="true" />
+                  </span>
+                  <Badge variant="emerald">Gratis Daftar · Hak 90% Upah</Badge>
+                </div>
+                <CardTitle className="text-xl">Saya Talenta Muda / Mahasiswa</CardTitle>
+                <CardDescription>
+                  Ingin dapat proyek nyata UMKM, kepastian bayaran, dan sertifikat portofolio QR.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <ol className="space-y-2 text-sm text-muted-foreground">
+                  <li className="flex items-start gap-2">
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-accent" weight="bold" />
+                    <span>
+                      <strong className="text-foreground">Seleksi adil tanpa bias:</strong> UMKM
+                      menilai dari skill &amp; karya Anda, lengkap dengan 30% kuota rotasi pemula.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-accent" weight="bold" />
+                    <span>
+                      <strong className="text-foreground">Upah dikunci sebelum mulai kerja:</strong>{' '}
+                      tidak ada lagi kerja dulu lalu di-ghosting; otomatis cair jika UMKM diam 3×24 jam.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-accent" weight="bold" />
+                    <span>
+                      <strong className="text-foreground">Bangun CV terverifikasi:</strong> setiap
+                      proyek selesai otomatis menerbitkan sertifikat QR +75 EXP.
+                    </span>
+                  </li>
+                </ol>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <Button asChild variant="emerald" size="sm">
+                    <Link to={talentEntryPath}>
+                      Masuk / Daftar sebagai Talenta
+                      <ArrowRight className="h-4 w-4" weight="bold" aria-hidden="true" />
+                    </Link>
+                  </Button>
+                  <Button asChild variant="outline" size="sm">
+                    <a href="#katalog-publik" onClick={() => setShowcaseTab('projects')}>
+                      Lihat Proyek Terbuka
+                    </a>
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </section>
+
+        {/* Pratinjau Katalog Publik Live (Tanpa Harus Login Dulu) */}
+        <section
+          id="katalog-publik"
+          className="mx-auto max-w-[1200px] px-5 pt-14 pb-4 sm:px-8 lg:px-6 lg:pt-20"
+        >
+          <div className="rounded-[24px] border border-border bg-subtle/70 p-6 sm:p-8 space-y-6">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="emerald">Pratinjau Katalog Publik</Badge>
+                  <span className="font-mono-num text-xs font-semibold text-muted-foreground">
+                    {publicShowcase.openProjectsCount} proyek terbuka · {publicShowcase.activeTalentsCount}{' '}
+                    talenta aktif
+                  </span>
+                </div>
+                <h2 className="font-display text-2xl font-extrabold tracking-tight sm:text-3xl">
+                  Lihat langsung proyek nyata &amp; talenta anonim di TiMu.
+                </h2>
+                <p className="text-sm text-muted-foreground max-w-2xl">
+                  Tidak perlu menebak-nebak isi platform. Intip proyek ber-Escrow yang sedang dibuka
+                  UMKM dan kartu keahlian talenta muda sebelum Anda mendaftar.
+                </p>
+              </div>
+
+              <Tabs
+                value={showcaseTab}
+                onValueChange={(v) => setShowcaseTab(v as 'projects' | 'talents')}
+                className="shrink-0"
+              >
+                <TabsList>
+                  <TabsTrigger value="projects">Proyek Terbuka</TabsTrigger>
+                  <TabsTrigger value="talents">Talenta Anonim (TM-XXXX)</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </div>
+
+            {showcaseTab === 'projects' ? (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                {publicShowcase.opportunities.slice(0, 3).map((opp) => (
+                  <Card key={opp.id} className="flex flex-col justify-between bg-surface shadow-card">
+                    <CardHeader className="gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Badge variant={opp.opportunityType === 'escrow_gig' ? 'emerald' : 'brand'}>
+                          {opp.opportunityType === 'escrow_gig'
+                            ? 'Escrow Terkunci'
+                            : opp.opportunityType === 'part_time'
+                            ? 'Part-Time'
+                            : 'Full-Time'}
+                        </Badge>
+                        {opp.isPriority && <Badge variant="gold">Prioritas</Badge>}
+                      </div>
+                      <CardTitle className="text-base leading-snug">{opp.title}</CardTitle>
+                      <CardDescription>
+                        {opp.businessName} · {opp.city} · {opp.workMode}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <div className="flex items-baseline justify-between border-t border-border pt-3">
+                        <span className="text-xs text-muted-foreground">Anggaran Proyek</span>
+                        <span className="font-mono-num text-base font-extrabold text-brand">
+                          {formatIdr(opp.budgetMinor)}
+                        </span>
+                      </div>
+                      <Button asChild variant="outline" size="sm" className="w-full">
+                        <Link to={talentEntryPath}>
+                          Lamar Proyek Ini
+                          <ArrowRight className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
+                        </Link>
+                      </Button>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                {publicShowcase.talents.slice(0, 3).map((tal) => (
+                  <Card
+                    key={tal.candidateCode}
+                    className="flex flex-col justify-between bg-surface shadow-card"
+                  >
+                    <CardHeader className="gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge variant="brand" className="font-mono-num">
+                          {tal.candidateCode}
+                        </Badge>
+                        <Badge variant="emerald">
+                          Lv. {tal.tierLevel}
+                          {tal.isVerified ? ' · Terverifikasi' : ''}
+                        </Badge>
+                      </div>
+                      <CardTitle className="text-base">{tal.careerField}</CardTitle>
+                      <CardDescription>
+                        {tal.category} · {tal.city} · {tal.completedGigsCount} proyek selesai
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {tal.topSkills.slice(0, 3).map((sk) => (
+                          <span
+                            key={sk}
+                            className="rounded-md bg-brand-soft px-2.5 py-1 text-[11px] font-bold text-brand"
+                          >
+                            {sk}
+                          </span>
+                        ))}
+                      </div>
+                      <Button asChild variant="outline" size="sm" className="w-full">
+                        <Link to={employerTalentPath}>
+                          Jelajahi &amp; Buka Kontak
+                          <ArrowRight className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
+                        </Link>
+                      </Button>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
           </div>
         </section>
 

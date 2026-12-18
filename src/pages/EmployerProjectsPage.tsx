@@ -40,6 +40,7 @@ import {
   TOKEN_PACKS,
 } from '../lib/domain';
 import { EscrowDummyModal } from '../components/EscrowDummyModal';
+import { preloadMidtransSnapScript } from '../lib/midtransSnap';
 import { Modal } from '../components/Modal';
 import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
 import {
@@ -202,6 +203,12 @@ export const EmployerProjectsPage: React.FC = () => {
     !isDemoWorkspace &&
     currency === 'IDR';
 
+  useEffect(() => {
+    if (useMidtransSnap && paymentProviders?.midtransClientKey) {
+      preloadMidtransSnapScript(paymentProviders.midtransClientKey, paymentProviders.isSandbox);
+    }
+  }, [useMidtransSnap, paymentProviders?.midtransClientKey, paymentProviders?.isSandbox]);
+
   const handleConfirmPrePublishEscrow = () => {
     if (!pendingEscrowOpp || !prePublishChecked) return;
     const targetOpp = pendingEscrowOpp;
@@ -331,6 +338,26 @@ export const EmployerProjectsPage: React.FC = () => {
         ? 'Calon pilihan berhasil dibatalkan dan dikembalikan ke daftar pelamar.'
         : 'Shortlist berhasil dibatalkan sebelum kontrak Escrow dimulai.',
     });
+  };
+
+  const handleAcceptApplicantAndChat = async (app: Application) => {
+    setBusy(true);
+    setFeedback(null);
+    const res = await updateApplicationStatus(app.id, 'shortlisted');
+    setBusy(false);
+    if (!res.ok) {
+      setFeedback({ type: 'error', text: res.error || 'Gagal menyetujui pelamar.' });
+      return;
+    }
+    toast.success(
+      `${getApplicantName(app)} di-ACC! Ruang chat langsung terbuka GRATIS (0 Token tambahan).`
+    );
+    if (res.conversationId) {
+      setSelectedOppId(null);
+      navigate(`/employer/chat?conv=${encodeURIComponent(res.conversationId)}`);
+    } else {
+      await handleOpenApplicantChat(app);
+    }
   };
 
   const handleOpenApplicantChat = async (app: Application) => {
@@ -1435,7 +1462,9 @@ export const EmployerProjectsPage: React.FC = () => {
                           className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-brand/35 bg-surface px-3 text-xs font-bold text-brand hover:bg-subtle"
                         >
                           <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>{easyMode ? 'Kirim Pesan (Gratis)' : 'Chat Pelamar (Gratis)'}</span>
+                          <span>
+                            {easyMode ? 'Kirim Pesan (Gratis · 0 Token)' : 'Chat Pelamar (Gratis · 0 Token)'}
+                          </span>
                         </button>
                       </div>
 
@@ -1445,10 +1474,10 @@ export const EmployerProjectsPage: React.FC = () => {
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => updateApplicationStatus(app.id, 'shortlisted')}
-                            className="flex-1 min-h-[42px] rounded-xl border border-line-strong text-xs font-bold text-ink hover:bg-subtle"
+                            onClick={() => void handleAcceptApplicantAndChat(app)}
+                            className="flex-1 min-h-[42px] rounded-xl border border-brand/40 bg-brand-soft/60 px-3 text-xs font-bold text-brand hover:bg-brand-soft transition-colors"
                           >
-                            {easyMode ? 'Simpan Calon Pilihan' : 'Shortlist'}
+                            {easyMode ? 'ACC & Buka Pesan (Gratis)' : 'ACC Pelamar & Buka Chat (0 Token)'}
                           </button>
                         )}
                         {canCancelThisShortlist && (

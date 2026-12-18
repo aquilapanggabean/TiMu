@@ -412,6 +412,22 @@ pub struct RegisterRequest {
     pub birth_year: Option<i32>,
     pub city: Option<String>,
     pub timezone: Option<String>,
+    #[serde(default)]
+    pub captcha_token: Option<String>,
+    #[serde(default)]
+    pub challenge_id: Option<String>,
+    #[serde(default)]
+    pub challenge_nonce: Option<String>,
+    #[serde(default)]
+    pub challenge_issued_at_ms: Option<i64>,
+    #[serde(default)]
+    pub challenge_expires_at_ms: Option<i64>,
+    #[serde(default)]
+    pub challenge_signature: Option<String>,
+    #[serde(default)]
+    pub pow_nonce: Option<String>,
+    #[serde(default)]
+    pub website: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -419,6 +435,22 @@ pub struct RegisterRequest {
 pub struct LoginRequest {
     pub email: String,
     pub password: String,
+    #[serde(default)]
+    pub captcha_token: Option<String>,
+    #[serde(default)]
+    pub challenge_id: Option<String>,
+    #[serde(default)]
+    pub challenge_nonce: Option<String>,
+    #[serde(default)]
+    pub challenge_issued_at_ms: Option<i64>,
+    #[serde(default)]
+    pub challenge_expires_at_ms: Option<i64>,
+    #[serde(default)]
+    pub challenge_signature: Option<String>,
+    #[serde(default)]
+    pub pow_nonce: Option<String>,
+    #[serde(default)]
+    pub website: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -432,11 +464,30 @@ pub struct GoogleAuthRequest {
     pub birth_year: Option<i32>,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifyEmailOtpRequest {
+    pub email: String,
+    pub code: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ResendEmailOtpRequest {
+    pub email: String,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthResponse {
     pub token: String,
     pub profile: UserProfile,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub requires_email_verification: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dev_otp_code: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

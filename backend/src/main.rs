@@ -9,7 +9,10 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilte
 use timu_backend::{
     config::AppConfig,
     infrastructure::{
-        auth::jwks_cache::GoogleJwksCache,
+        auth::{
+            email_otp::EmailOtpService, human_check::HumanVerificationService,
+            jwks_cache::GoogleJwksCache,
+        },
         crypto::{password_hasher::PasswordService, pii_cipher::PiiCipher},
         db::{
             create_pool, run_migrations,
@@ -85,11 +88,32 @@ async fn main() {
     let http_client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(3))
         .timeout(Duration::from_secs(15))
+        .tcp_nodelay(true)
         .pool_idle_timeout(Duration::from_secs(90))
         .pool_max_idle_per_host(8)
         .build()
         .expect("Failed to build shared reqwest::Client");
 
+    let human_check = HumanVerificationService::new(
+        &config.jwt_secret,
+        config.turnstile_secret_key.clone(),
+        config.turnstile_site_key.clone(),
+        http_client.clone(),
+    );
+    let email_otp = EmailOtpService::new(
+        config.resend_api_key.clone(),
+        config.brevo_api_key.clone(),
+        config.email_from.clone(),
+        config.require_email_otp,
+        config.app_env == "production",
+        http_client.clone(),
+    );
+    tracing::info!(
+        turnstile_enabled = human_check.is_turnstile_enabled(),
+        email_otp_required = email_otp.is_required(),
+        email_provider_configured = email_otp.has_provider(),
+        "Auth anti-bot and Email OTP protections initialized"
+    );
     let google_jwks = GoogleJwksCache::new(http_client.clone());
     let s3 = S3Storage::from_config_async(&config).await;
     let payments = PaymentRegistry::from_config(&config, http_client.clone());
@@ -114,6 +138,8 @@ async fn main() {
         http_client,
         pii_cipher,
         password_service,
+        human_check,
+        email_otp,
         google_jwks,
         s3,
         payments,

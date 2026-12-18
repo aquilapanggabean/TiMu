@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Coins, Crown, ShieldCheck } from '@phosphor-icons/react';
+import { ArrowLeft, CircleNotch, Coins, Crown, Plus, ShieldCheck } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { useWorkspace } from '../context/WorkspaceContext';
 import {
+  calculateEscrowBreakdown,
   CAREER_FIELD_OPTIONS,
   formatMoney,
   getOpportunityPostTokenCost,
@@ -11,9 +12,11 @@ import {
   POST_PROJECT_TOKEN_COST,
   POST_TEAM_OR_HIRE_TOKEN_COST,
 } from '../lib/domain';
+import { preloadMidtransSnapScript } from '../lib/midtransSnap';
 import type { OpportunityType, WorkMode } from '../types/timu';
 import { EscrowBreakdownBox } from '../components/EscrowBreakdownBox';
 import { EscrowDummyModal, type DummyPaymentChannel } from '../components/EscrowDummyModal';
+import { QuickTokenTopUpModal } from '../components/QuickTokenTopUpModal';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
@@ -106,12 +109,22 @@ export const UmkmNewProjectPage: React.FC = () => {
   const [confirmChecked, setConfirmChecked] = useState(false);
 
   const [dummyEscrowOpen, setDummyEscrowOpen] = useState(false);
+  const [quickTopUpOpen, setQuickTopUpOpen] = useState(false);
   const [submittingPayment, setSubmittingPayment] = useState(false);
+  const [checkoutStage, setCheckoutStage] = useState<string | null>(null);
+  const [draftOpportunityId, setDraftOpportunityId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [insufficientTokens, setInsufficientTokens] = useState(false);
 
   const useMidtransSnap =
     Boolean(paymentProviders?.midtransClientKey && paymentProviders?.asyncSnap) && !isDemoWorkspace;
+
+  // Warm up Midtrans Snap JS as soon as the wizard opens so checkout feels instant
+  useEffect(() => {
+    if (useMidtransSnap && paymentProviders?.midtransClientKey) {
+      preloadMidtransSnapScript(paymentProviders.midtransClientKey, paymentProviders.isSandbox);
+    }
+  }, [useMidtransSnap, paymentProviders?.midtransClientKey, paymentProviders?.isSandbox]);
 
   const effectiveQuota =
     opportunityType !== 'escrow_gig' || projectTier === 'solo' ? 1 : Math.max(2, quotaTotal);
@@ -212,29 +225,44 @@ export const UmkmNewProjectPage: React.FC = () => {
   };
 
   const handleConfirmDummyPayment = async (): Promise<{ ok: boolean; error?: string }> => {
-    const created = await publishOpportunity({
-      opportunityType,
-      title: title.trim(),
-      description: description.trim(),
-      deliverableScope: deliverableScope.trim(),
-      careerField,
-      workMode,
-      city: city.trim() || 'Bandung',
-      timezone: employerProfile?.timezone || 'UTC+7',
-      budgetMinor: grossMinor,
-      currency: 'IDR',
-      deadline,
-      quotaTotal: effectiveQuota,
-      isPriority,
-    });
+    let targetOppId = draftOpportunityId;
 
-    if (!created.ok || !created.opportunity) {
-      const msg = created.error || 'Gagal menyimpan draf proyek.';
-      setErrorMsg(msg);
-      return { ok: false, error: msg };
+    if (!targetOppId) {
+      setCheckoutStage('1/2 Menyimpan draf proyek ke server TiMu...');
+      const created = await publishOpportunity({
+        opportunityType,
+        title: title.trim(),
+        description: description.trim(),
+        deliverableScope: deliverableScope.trim(),
+        careerField,
+        workMode,
+        city: city.trim() || 'Bandung',
+        timezone: employerProfile?.timezone || 'UTC+7',
+        budgetMinor: grossMinor,
+        currency: 'IDR',
+        deadline,
+        quotaTotal: effectiveQuota,
+        isPriority,
+      });
+
+      if (!created.ok || !created.opportunity) {
+        setCheckoutStage(null);
+        const msg = created.error || 'Gagal menyimpan draf proyek.';
+        setErrorMsg(msg);
+        return { ok: false, error: msg };
+      }
+      targetOppId = created.opportunity.id;
+      setDraftOpportunityId(targetOppId);
     }
 
-    const confirmed = await confirmOpportunityEscrow(created.opportunity.id);
+    setCheckoutStage(
+      useMidtransSnap
+        ? '2/2 Menghubungi Midtrans Snap & membuka jendela pembayaran...'
+        : '2/2 Mengunci dana Escrow pra-tayang...'
+    );
+    const confirmed = await confirmOpportunityEscrow(targetOppId);
+    setCheckoutStage(null);
+
     if (!confirmed.ok) {
       if (confirmed.insufficientTokens) {
         setInsufficientTokens(true);
@@ -244,6 +272,7 @@ export const UmkmNewProjectPage: React.FC = () => {
       return { ok: false, error: msg };
     }
 
+    setDraftOpportunityId(null);
     toast.success('Proyek resmi ditayangkan dengan Escrow terkunci.');
     navigate('/employer/projects');
     return { ok: true };
@@ -259,9 +288,21 @@ export const UmkmNewProjectPage: React.FC = () => {
           <ArrowLeft className="h-4 w-4" weight="bold" aria-hidden="true" />
           Kembali ke Dasbor
         </Link>
-        <Badge variant="gold" className="font-mono-num">
-          Saldo Token: {tokenBalance}
-        </Badge>
+        <div className="flex items-center gap-2">
+          <Badge variant="gold" className="font-mono-num">
+            Saldo: {tokenBalance} Token
+          </Badge>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setQuickTopUpOpen(true)}
+            className="border-gold/50 bg-gold-soft/60 text-gold-ink hover:bg-gold-soft"
+          >
+            <Plus className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
+            <span>Beli Token</span>
+          </Button>
+        </div>
       </div>
 
       <Card className="shadow-card">
@@ -336,9 +377,20 @@ export const UmkmNewProjectPage: React.FC = () => {
             >
               <p>{errorMsg}</p>
               {insufficientTokens && (
-                <Button asChild variant="brand" size="sm">
-                  <Link to="/umkm/billing">Isi Saldo Token Sekarang</Link>
-                </Button>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="brand"
+                    size="sm"
+                    onClick={() => setQuickTopUpOpen(true)}
+                  >
+                    <Coins className="h-4 w-4" weight="bold" aria-hidden="true" />
+                    Beli Token Cepat Sekarang
+                  </Button>
+                  <Button asChild variant="outline" size="sm">
+                    <Link to="/umkm/billing">Buka Halaman Billing</Link>
+                  </Button>
+                </div>
               )}
             </div>
           )}
@@ -649,6 +701,7 @@ export const UmkmNewProjectPage: React.FC = () => {
                 <EscrowBreakdownBox
                   grossAmountMinor={grossMinor}
                   currency="IDR"
+                  tokenCost={tokenCost}
                   providerLabel="Direct Settlement PJP Berizin Bank Indonesia"
                 />
               ) : (
@@ -697,13 +750,33 @@ export const UmkmNewProjectPage: React.FC = () => {
 
                 <div className="space-y-2 border-t border-white/15 pt-3 text-sm">
                   <div className="flex items-center justify-between">
-                    <span className="text-white/75">Biaya Token Tayang</span>
-                    <span className="font-mono-num font-bold text-white">{tokenCost} Token</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-white/75">Dana Escrow Dikunci (100%)</span>
+                    <span className="text-white/75">Dana Escrow Dikunci UMKM (100%)</span>
                     <span className="font-mono-num font-bold text-white">
                       {formatMoney(grossMinor, 'IDR', 'id')}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-white/75">Biaya Layanan Escrow untuk UMKM</span>
+                    <span className="font-mono-num font-bold text-[#34D399]">Rp0 (Gratis)</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-white/65">
+                      Potongan Admin Platform 10% (saat cair ke Talenta)
+                    </span>
+                    <span className="font-mono-num text-white/80">
+                      {formatMoney(calculateEscrowBreakdown(grossMinor).platformFeeMinor, 'IDR', 'id')}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-white/65">Hak Bersih Talenta (90%)</span>
+                    <span className="font-mono-num font-semibold text-[#34D399]">
+                      {formatMoney(calculateEscrowBreakdown(grossMinor).netTalentMinor, 'IDR', 'id')}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-white/15 pt-2">
+                    <span className="text-white/75">Biaya Tayang Proyek (Token)</span>
+                    <span className="font-mono-num font-bold text-amber-300">
+                      {tokenCost} Token (Saldo: {tokenBalance})
                     </span>
                   </div>
                 </div>
@@ -760,8 +833,18 @@ export const UmkmNewProjectPage: React.FC = () => {
                 </span>
               </label>
 
+              {checkoutStage && (
+                <div
+                  role="status"
+                  className="flex items-center gap-3 rounded-xl border border-brand/35 bg-brand-soft/70 px-4 py-3 text-xs sm:text-sm font-semibold text-brand"
+                >
+                  <CircleNotch className="h-4 w-4 shrink-0 animate-spin" weight="bold" aria-hidden="true" />
+                  <span>{checkoutStage}</span>
+                </div>
+              )}
+
               <div className="flex items-center justify-between gap-3 pt-2">
-                <Button type="button" variant="outline" onClick={() => setStep(2)}>
+                <Button type="button" variant="outline" disabled={submittingPayment} onClick={() => setStep(2)}>
                   Kembali
                 </Button>
                 <Button
@@ -772,9 +855,13 @@ export const UmkmNewProjectPage: React.FC = () => {
                   data-testid="submit-create-project-btn"
                   onClick={handleOpenDummyCheckout}
                 >
-                  <Coins className="h-4 w-4" weight="bold" aria-hidden="true" />
+                  {submittingPayment ? (
+                    <CircleNotch className="h-4 w-4 animate-spin" weight="bold" aria-hidden="true" />
+                  ) : (
+                    <Coins className="h-4 w-4" weight="bold" aria-hidden="true" />
+                  )}
                   {submittingPayment
-                    ? 'Memproses Setoran Escrow...'
+                    ? 'Memproses Pembayaran...'
                     : 'Kunci Dana & Tayangkan Proyek'}
                 </Button>
               </div>
@@ -791,6 +878,15 @@ export const UmkmNewProjectPage: React.FC = () => {
         amountMinor={grossMinor}
         defaultChannel={paymentChannel}
         onConfirm={handleConfirmDummyPayment}
+      />
+
+      <QuickTokenTopUpModal
+        open={quickTopUpOpen}
+        onClose={() => {
+          setQuickTopUpOpen(false);
+          setInsufficientTokens(false);
+        }}
+        neededTokens={tokenCost}
       />
     </div>
   );

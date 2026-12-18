@@ -23,6 +23,7 @@ import {
   PROFILE_COMPLETION_EXP_REWARD,
 } from '../lib/domain';
 import { CareerFieldCombobox } from '../components/CareerFieldCombobox';
+import { DeleteAccountSection } from '../components/DeleteAccountSection';
 import { DualModeSwitcher } from '../components/DualModeSwitcher';
 import { Modal } from '../components/Modal';
 import { RoleActivationModal } from '../components/RoleActivationModal';
@@ -393,6 +394,8 @@ export const TalentProfilePage: React.FC = () => {
           </button>
         </div>
       </section>
+
+      <DeleteAccountSection />
 
       {/* Edit Talent Profile Modal (Synced cleanly on open + Custom Skills + 7 Career Fields + Interests) */}
       <Modal

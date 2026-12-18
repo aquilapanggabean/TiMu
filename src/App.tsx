@@ -60,8 +60,14 @@ const TalentWalletPage = lazy(() =>
   import('./pages/TalentWalletPage').then((m) => ({ default: m.TalentWalletPage }))
 );
 
+const WorkspaceHubPage = lazy(() =>
+  import('./pages/WorkspaceHubPage').then((m) => ({ default: m.WorkspaceHubPage }))
+);
 const WorkspaceProjectPage = lazy(() =>
   import('./pages/WorkspaceProjectPage').then((m) => ({ default: m.WorkspaceProjectPage }))
+);
+const WorkspaceBoardPage = lazy(() =>
+  import('./pages/WorkspaceBoardPage').then((m) => ({ default: m.WorkspaceBoardPage }))
 );
 const WorkspaceDisputePage = lazy(() =>
   import('./pages/WorkspaceDisputePage').then((m) => ({ default: m.WorkspaceDisputePage }))
@@ -127,8 +133,10 @@ export default function App() {
               <Route path="/talent/chat" element={withAppShell(<TalentMyProjectsPage initialTab="chat" />)} />
               <Route path="/talent/profile" element={withAppShell(<TalentProfilePage />)} />
 
-              {/* Spec Release 1.0 Shared Project Workspace & Dispute */}
+              {/* Spec Release 1.0 Shared Project Workspace & Full-Screen Monitoring Mode */}
+              <Route path="/workspace" element={withAppShell(<WorkspaceHubPage />)} />
               <Route path="/workspace/:id" element={withAppShell(<WorkspaceProjectPage />)} />
+              <Route path="/workspace/:id/board" element={<WorkspaceBoardPage />} />
               <Route path="/workspace/:id/dispute" element={withAppShell(<WorkspaceDisputePage />)} />
 
               {/* Lazy-loaded Operations & Dispute Mediation Admin Console */}

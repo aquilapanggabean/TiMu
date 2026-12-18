@@ -24,6 +24,17 @@ declare global {
 let snapLoadPromise: Promise<MidtransSnapGlobal> | null = null;
 let loadedSnapKey = '';
 
+/**
+ * Warms up Midtrans Snap JS in the background before the user clicks Pay,
+ * eliminating cold script download latency during checkout.
+ */
+export function preloadMidtransSnapScript(clientKey?: string, isSandbox = true): void {
+  if (!clientKey || typeof window === 'undefined' || typeof document === 'undefined') return;
+  void loadMidtransSnapScript(clientKey, isSandbox).catch(() => {
+    // Silent warm-up failure; actual checkout will surface any actionable error
+  });
+}
+
 function loadMidtransSnapScript(
   clientKey: string,
   isSandbox: boolean
@@ -116,7 +127,8 @@ async function pollPaymentSettlement(
       // retry until attempts exhausted
     }
     if (attempt < maxAttempts - 1) {
-      await new Promise((r) => window.setTimeout(r, intervalMs));
+      const delayMs = attempt === 0 ? Math.min(600, intervalMs) : attempt === 1 ? Math.min(900, intervalMs) : intervalMs;
+      await new Promise((r) => window.setTimeout(r, delayMs));
     }
   }
 
@@ -190,7 +202,7 @@ export async function runMidtransCheckout(params: {
           if (!hasSnapDom()) {
             finish('fallback');
           }
-        }, 6000);
+        }, 5000);
 
         try {
           snap.pay(snapToken, {

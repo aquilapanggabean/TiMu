@@ -118,6 +118,10 @@ pub struct OpenChatResponse {
 #[serde(rename_all = "camelCase")]
 pub struct ApplicationStatusResponse {
     pub application: Application,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<Conversation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub messages: Option<Vec<ChatMessage>>,
 }
 
 #[utoipa::path(
@@ -251,8 +255,27 @@ pub async fn unlock_talent(
     .fetch_optional(&mut *tx)
     .await?;
 
+    let has_free_access: bool = existing_unlock.is_some()
+        || sqlx::query_scalar::<_, bool>(
+            r#"
+            SELECT EXISTS(
+                SELECT 1 FROM conversations WHERE employer_id = $1 AND talent_id = $2
+            ) OR EXISTS(
+                SELECT 1 FROM applications
+                WHERE employer_id = $1 AND talent_id = $2 AND status IN ('shortlisted', 'hired')
+            ) OR EXISTS(
+                SELECT 1 FROM escrow_contracts
+                WHERE employer_id = $1 AND talent_id = $2
+            )
+            "#,
+        )
+        .bind(&auth.user_id)
+        .bind(&cand.user_id)
+        .fetch_one(&mut *tx)
+        .await?;
+
     let now = Utc::now();
-    if existing_unlock.is_none() {
+    if !has_free_access {
         deduct_tokens_tx(
             &mut tx,
             &auth.user_id,
@@ -1550,6 +1573,144 @@ pub async fn update_application_status(
         .execute(&mut *tx)
         .await?;
 
+    // Auto-open free chat conversation (0 Token) whenever UMKM ACCs (shortlists/hires) an applicant
+    let mut unlocked_conversation: Option<Conversation> = None;
+    let mut unlocked_messages: Option<Vec<ChatMessage>> = None;
+
+    if matches!(
+        next_status,
+        ApplicationStatus::Shortlisted | ApplicationStatus::Hired
+    ) {
+        #[derive(FromRow)]
+        struct AccMeta {
+            opportunity_title: String,
+            business_name: String,
+            talent_name: String,
+            talent_avatar_url: String,
+            candidate_code: String,
+        }
+        let meta: Option<AccMeta> = sqlx::query_as(
+            r#"
+            SELECT o.title AS opportunity_title, ep.business_name,
+                   u.full_name AS talent_name, u.avatar_url AS talent_avatar_url, tp.candidate_code
+            FROM opportunities o
+            JOIN employer_profiles ep ON ep.user_id = o.employer_id
+            JOIN users u ON u.id = $2
+            JOIN talent_profiles tp ON tp.user_id = $2
+            WHERE o.id = $1
+            "#,
+        )
+        .bind(&app_rec.opportunity_id)
+        .bind(&app_rec.talent_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        if let Some(m) = meta {
+            let now = Utc::now();
+            let existing_conv: Option<(String, Option<String>, String, chrono::DateTime<Utc>)> =
+                sqlx::query_as(
+                    "SELECT id, contract_id, last_message_preview, last_message_at FROM conversations WHERE employer_id = $1 AND talent_id = $2 LIMIT 1",
+                )
+                .bind(&auth.user_id)
+                .bind(&app_rec.talent_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+
+            let conv = if let Some((cid, contract_id, preview, last_at)) = existing_conv {
+                Conversation {
+                    id: cid,
+                    employer_id: auth.user_id.clone(),
+                    business_name: m.business_name,
+                    talent_id: app_rec.talent_id.clone(),
+                    talent_name: m.talent_name,
+                    talent_avatar_url: m.talent_avatar_url,
+                    talent_candidate_code: m.candidate_code,
+                    contract_id,
+                    last_message_preview: preview,
+                    last_message_at: last_at.to_rfc3339(),
+                }
+            } else {
+                let conv_id = format!("conv_{}_{}", auth.user_id, app_rec.talent_id);
+                let preview = format!(
+                    "Pelamar disetujui untuk \"{}\". Ruang chat terbuka gratis tanpa Token.",
+                    m.opportunity_title
+                );
+                sqlx::query(
+                    "INSERT INTO conversations (id, employer_id, talent_id, last_message_preview, last_message_at, created_at) VALUES ($1, $2, $3, $4, $5, $5)",
+                )
+                .bind(&conv_id)
+                .bind(&auth.user_id)
+                .bind(&app_rec.talent_id)
+                .bind(&preview)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+
+                let msg_id = format!("msg_{}", &Uuid::new_v4().simple().to_string()[..8]);
+                let sys_body = format!(
+                    "UMKM telah menyetujui lamaran {} untuk \"{}\". Ruang chat langsung terbuka GRATIS (0 Token tambahan).",
+                    m.talent_name, m.opportunity_title
+                );
+                sqlx::query(
+                    "INSERT INTO chat_messages (id, conversation_id, sender_id, sender_name, body, created_at) VALUES ($1, $2, 'system', 'Sistem TiMu', $3, $4)",
+                )
+                .bind(&msg_id)
+                .bind(&conv_id)
+                .bind(&sys_body)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+
+                Conversation {
+                    id: conv_id,
+                    employer_id: auth.user_id.clone(),
+                    business_name: m.business_name,
+                    talent_id: app_rec.talent_id.clone(),
+                    talent_name: m.talent_name,
+                    talent_avatar_url: m.talent_avatar_url,
+                    talent_candidate_code: m.candidate_code,
+                    contract_id: None,
+                    last_message_preview: preview,
+                    last_message_at: now.to_rfc3339(),
+                }
+            };
+
+            #[derive(FromRow)]
+            struct AccMsgRow {
+                id: String,
+                conversation_id: String,
+                sender_id: String,
+                sender_name: String,
+                body: String,
+                attachment_url: Option<String>,
+                read_at: Option<chrono::DateTime<Utc>>,
+                created_at: chrono::DateTime<Utc>,
+            }
+            let msgs: Vec<ChatMessage> = sqlx::query_as::<_, AccMsgRow>(
+                "SELECT id, conversation_id, sender_id, sender_name, body, attachment_url, read_at, created_at FROM chat_messages WHERE conversation_id = $1 ORDER BY created_at ASC",
+            )
+            .bind(&conv.id)
+            .fetch_all(&mut *tx)
+            .await?
+            .into_iter()
+            .map(|r| ChatMessage {
+                id: r.id,
+                conversation_id: r.conversation_id,
+                sender_id: r.sender_id,
+                sender_name: r.sender_name,
+                body: r.body,
+                attachment_url: r.attachment_url,
+                shared_contact_payload: None,
+                read_at: r.read_at.map(|t| t.to_rfc3339()),
+                created_at: r.created_at.to_rfc3339(),
+            })
+            .collect();
+
+            unlocked_conversation = Some(conv);
+            unlocked_messages = Some(msgs);
+        }
+    }
+
     tx.commit().await?;
 
     let all_apps = fetch_user_applications(&state.db, &auth.user_id).await?;
@@ -1558,7 +1719,11 @@ pub async fn update_application_status(
         .find(|a| a.id == app_id)
         .ok_or_else(|| AppError::not_found("Lamaran tidak ditemukan."))?;
 
-    Ok(Json(ApplicationStatusResponse { application }))
+    Ok(Json(ApplicationStatusResponse {
+        application,
+        conversation: unlocked_conversation,
+        messages: unlocked_messages,
+    }))
 }
 
 async fn fetch_user_applications(

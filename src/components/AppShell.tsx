@@ -4,12 +4,15 @@ import {
   ArrowsLeftRight,
   Briefcase,
   ChatCircle,
+  Coins,
   Compass,
   Eye,
+  FolderOpen,
   House,
   List,
   Lock,
   MagnifyingGlass,
+  Plus,
   PlusCircle,
   ShieldCheck,
   SignOut,
@@ -28,6 +31,7 @@ import {
 } from '../lib/domain';
 import type { WorkspaceMode } from '../types/timu';
 import { TimuLogo } from './TimuLogo';
+import { QuickTokenTopUpModal } from './QuickTokenTopUpModal';
 import { RoleActivationModal } from './RoleActivationModal';
 import {
   DropdownMenu,
@@ -78,6 +82,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     employerProfile,
     walletTransactions,
     blindTalents,
+    conversations,
     contracts,
     switchMode,
     logout,
@@ -85,6 +90,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
   const [addRoleTarget, setAddRoleTarget] = useState<WorkspaceMode | null>(null);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [quickTopUpOpen, setQuickTopUpOpen] = useState(false);
 
   // Support Figma P5 deep link (/umkm/dashboard?easy=1)
   useEffect(() => {
@@ -114,6 +120,22 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const unlockedEmployerCount = useMemo(
     () => blindTalents.filter((c) => c.isUnlocked).length,
     [blindTalents]
+  );
+
+  const employerConversationCount = useMemo(
+    () => conversations.filter((c) => c.employerId === profile?.id).length,
+    [conversations, profile?.id]
+  );
+
+  const employerActiveWorkspaceCount = useMemo(
+    () =>
+      contracts.filter(
+        (c) =>
+          c.employerId === profile?.id &&
+          c.escrowStatus !== 'released' &&
+          c.escrowStatus !== 'refunded'
+      ).length,
+    [contracts, profile?.id]
   );
 
   const pendingApprovalCount = useMemo(
@@ -223,8 +245,16 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           label: isId ? 'Pesan' : 'Chat',
           mobileLabel: isId ? 'Pesan' : 'Chat',
           icon: ChatCircle,
-          lockedBadge: unlockedEmployerCount === 0,
+          lockedBadge: unlockedEmployerCount === 0 && employerConversationCount === 0,
           countBadge: 0,
+        },
+        {
+          to: '/workspace',
+          label: isId ? 'Ruang Kerja' : 'Workspace',
+          mobileLabel: isId ? 'Kerja' : 'Work',
+          icon: FolderOpen,
+          lockedBadge: false,
+          countBadge: employerActiveWorkspaceCount,
         },
       ]
     : [
@@ -250,6 +280,22 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           mobileLabel: isId ? 'Proyek' : 'Projects',
           icon: Briefcase,
           lockedBadge: false,
+          countBadge: 0,
+        },
+        {
+          to: '/talent/chat',
+          label: isId ? 'Pesan' : 'Chat',
+          mobileLabel: isId ? 'Pesan' : 'Chat',
+          icon: ChatCircle,
+          lockedBadge: false,
+          countBadge: 0,
+        },
+        {
+          to: '/workspace',
+          label: isId ? 'Ruang Kerja' : 'Workspace',
+          mobileLabel: isId ? 'Kerja' : 'Work',
+          icon: FolderOpen,
+          lockedBadge: false,
           countBadge: talentActiveContractCount,
         },
         {
@@ -262,35 +308,131 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         },
       ];
 
+  const mobileNavItems = effectiveIsEmployerNav ? navItems : navItems.slice(0, 5);
+
   const isNavActive = (to: string) => {
     if (pathname === to) return true;
     if (to === '/umkm/talents' && pathname === '/employer/discover') return true;
-    if (
-      to === '/employer/projects' &&
-      (pathname === '/umkm/projects/new' ||
-        (pathname.startsWith('/workspace') && effectiveIsEmployerNav))
-    ) {
+    if (to === '/employer/projects' && pathname === '/umkm/projects/new') {
+      return true;
+    }
+    if (to === '/workspace' && pathname.startsWith('/workspace')) {
       return true;
     }
     if (to === '/talent/opportunities' && pathname === '/talent/projects') return true;
-    if (
-      to === '/talent/my-projects' &&
-      (pathname === '/talent/chat' ||
-        (pathname.startsWith('/workspace') && !effectiveIsEmployerNav))
-    ) {
-      return true;
-    }
     return false;
   };
 
   return (
     <TooltipProvider delayDuration={200}>
     <div className="min-h-screen w-full bg-canvas text-ink flex flex-col">
-      {/* Sticky Topbar (z-40 so Radix Dialog/Sheet z-50 always overlays cleanly) */}
+      {/* Sticky Topbar: Completely transforms in Mode Sederhana into a clean, spacious 2-tier guided shell */}
+      {easyMode ? (
+        <header
+          data-testid="easy-mode-helper-bar"
+          className="no-print sticky top-0 z-40 w-full border-b-2 border-brand/25 bg-surface shadow-card safe-top animate-fade-slide"
+        >
+          <div className="mx-auto max-w-[960px] px-4 sm:px-6 py-3 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <Link
+                  to={effectiveIsEmployerNav ? '/umkm/dashboard' : '/talent/dashboard'}
+                  aria-label="TiMu Beranda Mode Sederhana"
+                  className="shrink-0"
+                >
+                  <TimuLogo size="sm" showTagline={false} />
+                </Link>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1 text-xs font-extrabold text-brand-fg shadow-xs">
+                  <Eye className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
+                  Mode Sederhana
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {effectiveIsEmployerNav ? (
+                  <button
+                    type="button"
+                    data-testid="topbar-buy-token-btn"
+                    onClick={() => setQuickTopUpOpen(true)}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border-2 border-gold/50 bg-gold-soft px-3.5 py-2 text-xs font-extrabold text-gold-ink hover:bg-gold hover:text-gold-fg transition-colors"
+                  >
+                    <Coins className="h-4 w-4" weight="duotone" aria-hidden="true" />
+                    <span className="font-mono-num">{employerProfile?.tokenBalance ?? 0} Token</span>
+                    <span className="rounded-md bg-gold px-1.5 py-0.5 text-[10px] text-gold-fg">
+                      + Beli
+                    </span>
+                  </button>
+                ) : (
+                  <Link
+                    to="/talent/wallet"
+                    className="inline-flex min-h-[44px] items-center rounded-xl border-2 border-emerald-accent/30 bg-emerald-soft px-3.5 py-2 text-xs font-extrabold text-emerald-ink"
+                  >
+                    Saldo: {formatMoney(Math.max(0, availableWalletMinor), currency, locale)}
+                  </Link>
+                )}
+
+                <button
+                  type="button"
+                  onClick={toggleEasyMode}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border-2 border-line-strong bg-canvas px-3.5 py-2 text-xs font-extrabold text-ink hover:border-brand hover:text-brand transition-colors"
+                >
+                  <span>Mode Normal</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Big, Unmistakable 4-Button Navigation for Mode Sederhana */}
+            <nav
+              aria-label="Navigasi Mode Sederhana"
+              className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+            >
+              {(effectiveIsEmployerNav
+                ? [
+                    { to: '/umkm/dashboard', label: 'Beranda', icon: House, badge: 0 },
+                    { to: '/employer/projects', label: 'Pekerjaan', icon: Briefcase, badge: pendingApprovalCount },
+                    { to: '/employer/chat', label: 'Pesan', icon: ChatCircle, badge: 0 },
+                    { to: '/workspace', label: 'Ruang Kerja', icon: FolderOpen, badge: employerActiveWorkspaceCount },
+                  ]
+                : [
+                    { to: '/talent/dashboard', label: 'Beranda', icon: House, badge: 0 },
+                    { to: '/talent/opportunities', label: 'Cari Kerja', icon: MagnifyingGlass, badge: 0 },
+                    { to: '/talent/chat', label: 'Pesan', icon: ChatCircle, badge: 0 },
+                    { to: '/workspace', label: 'Ruang Kerja', icon: FolderOpen, badge: talentActiveContractCount },
+                  ]
+              ).map((item) => {
+                const active = isNavActive(item.to);
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    aria-current={active ? 'page' : undefined}
+                    className={`timu-card-interactive flex min-h-[50px] items-center justify-center gap-2 rounded-2xl border-2 px-3 py-2 text-sm font-extrabold transition-all ${
+                      active
+                        ? 'border-brand bg-brand text-brand-fg shadow-xs'
+                        : 'border-line bg-canvas text-ink hover:border-brand/50 hover:bg-brand-soft/40'
+                    }`}
+                  >
+                    <Icon className="h-5 w-5 shrink-0" weight={active ? 'fill' : 'duotone'} aria-hidden="true" />
+                    <span>{item.label}</span>
+                    {item.badge > 0 && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 font-mono-num text-xs font-extrabold ${
+                          active ? 'bg-surface text-brand' : 'bg-brand text-brand-fg'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+        </header>
+      ) : (
       <header
-        className={`sticky top-0 z-40 w-full border-b border-line-subtle bg-surface safe-top transition-colors ${
-          easyMode ? 'min-h-[72px]' : 'min-h-[64px]'
-        }`}
+        className="sticky top-0 z-40 w-full border-b border-line-subtle bg-surface safe-top transition-colors min-h-[64px]"
       >
         <div className="mx-auto flex h-full min-h-[inherit] max-w-[1280px] items-center justify-between gap-1.5 sm:gap-4 px-3 sm:px-6 lg:px-8">
           {/* Left: Brand Logo + Primary Navigation */}
@@ -405,18 +547,25 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* Balance Chip: Gold Token for UMKM / Emerald Dompet for Talenta */}
+            {/* Balance Chip: Prominent Buy Token button for UMKM / Emerald Dompet for Talenta */}
             {effectiveIsEmployerNav ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Link
-                    to="/umkm/billing"
-                    className="hidden sm:inline-flex min-h-[44px] items-center rounded-[var(--radius-sm)] bg-gold-soft px-3 py-2 font-mono-num text-[12px] font-bold text-gold-ink hover:opacity-90 transition-opacity whitespace-nowrap"
+                  <button
+                    type="button"
+                    data-testid="topbar-buy-token-btn"
+                    onClick={() => setQuickTopUpOpen(true)}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-sm)] border border-gold/40 bg-gold-soft px-3 py-2 text-[12px] font-bold text-gold-ink hover:bg-gold hover:text-gold-fg transition-colors whitespace-nowrap"
                   >
-                    {employerProfile?.tokenBalance ?? 0} Token
-                  </Link>
+                    <Coins className="h-4 w-4 shrink-0" weight="duotone" aria-hidden="true" />
+                    <span className="font-mono-num">{employerProfile?.tokenBalance ?? 0} Token</span>
+                    <span className="hidden sm:inline-flex items-center gap-0.5 rounded-md bg-gold px-1.5 py-0.5 text-[10px] font-extrabold text-gold-fg">
+                      <Plus className="h-2.5 w-2.5" weight="bold" aria-hidden="true" />
+                      Beli
+                    </span>
+                  </button>
                 </TooltipTrigger>
-                <TooltipContent>Lihat saldo &amp; beli paket Token UMKM</TooltipContent>
+                <TooltipContent>Isi cepat paket Token UMKM dari mana saja</TooltipContent>
               </Tooltip>
             ) : (
               <Tooltip>
@@ -481,6 +630,20 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                     );
                   })}
                   <div className="my-2 border-t border-line-subtle pt-3 space-y-2">
+                    {effectiveIsEmployerNav && (
+                      <Button
+                        type="button"
+                        variant="brand"
+                        className="w-full justify-start"
+                        onClick={() => {
+                          setMobileSheetOpen(false);
+                          setQuickTopUpOpen(true);
+                        }}
+                      >
+                        <Coins className="h-4 w-4" weight="bold" aria-hidden="true" />
+                        Beli Paket Token ({employerProfile?.tokenBalance ?? 0} Token)
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       variant="outline"
@@ -584,6 +747,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           </div>
         </div>
       </header>
+      )}
 
       {/* PWA Offline Banner */}
       {!isOnline && (
@@ -601,8 +765,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
       {/* Main Content Container */}
       <main
-        className={`mx-auto w-full max-w-[1200px] flex-1 px-4 pb-24 md:pb-12 sm:px-6 lg:px-6 ${
-          easyMode ? 'py-7 lg:py-9 space-y-6' : 'py-6 lg:py-8'
+        className={`mx-auto w-full flex-1 px-4 pb-24 md:pb-12 sm:px-6 lg:px-6 ${
+          easyMode ? 'max-w-[960px] py-7 lg:py-9 space-y-6 animate-fade-slide' : 'max-w-[1200px] py-6 lg:py-8'
         }`}
       >
         {lacksRouteRole ? (
@@ -669,6 +833,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         onActivated={handleRoleActivated}
       />
 
+      <QuickTokenTopUpModal
+        open={quickTopUpOpen}
+        onClose={() => setQuickTopUpOpen(false)}
+      />
+
       {/* Floating LMS-style Mode Sederhana pill at bottom-left */}
       <Tooltip>
         <TooltipTrigger asChild>
@@ -698,8 +867,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         aria-label={isId ? 'Navigasi Mobile' : 'Mobile Navigation'}
         className="md:hidden fixed right-0 bottom-0 left-0 z-40 h-[64px] border-t border-line-subtle bg-surface px-2 pb-[env(safe-area-inset-bottom)] shadow-nav"
       >
-        <div className="grid h-full grid-cols-4 gap-1">
-          {navItems.map((item) => {
+        <div className="grid h-full grid-cols-5 gap-1">
+          {mobileNavItems.map((item) => {
             const active = isNavActive(item.to);
             const Icon = item.icon;
             return (

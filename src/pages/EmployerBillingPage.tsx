@@ -19,7 +19,9 @@ import {
   isDualModeAccount,
 } from '../lib/domain';
 import { DualModeSwitcher } from '../components/DualModeSwitcher';
+import { DeleteAccountSection } from '../components/DeleteAccountSection';
 import { EscrowDummyModal } from '../components/EscrowDummyModal';
+import { preloadMidtransSnapScript } from '../lib/midtransSnap';
 import { Modal } from '../components/Modal';
 import { RoleActivationModal } from '../components/RoleActivationModal';
 import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
@@ -106,6 +108,12 @@ export const EmployerBillingPage: React.FC = () => {
     Boolean(paymentProviders?.midtransClientKey && paymentProviders?.asyncSnap) &&
     !isDemoWorkspace &&
     currency === 'IDR';
+
+  useEffect(() => {
+    if (useMidtransSnap && paymentProviders?.midtransClientKey) {
+      preloadMidtransSnapScript(paymentProviders.midtransClientKey, paymentProviders.isSandbox);
+    }
+  }, [useMidtransSnap, paymentProviders?.midtransClientKey, paymentProviders?.isSandbox]);
 
   const handleBuyPack = (packId: 'pack_1' | 'pack_5' | 'pack_15') => {
     const pack = TOKEN_PACKS.find((p) => p.id === packId) || TOKEN_PACKS[0];
@@ -617,6 +625,8 @@ export const EmployerBillingPage: React.FC = () => {
           </button>
         </div>
       </section>
+
+      <DeleteAccountSection />
 
       {/* Edit Business Profile Modal */}
       <Modal

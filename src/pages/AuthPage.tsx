@@ -4,8 +4,10 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Briefcase,
+  EnvelopeSimple,
   Eye,
   EyeSlash,
+  ShieldCheck,
   Stack,
   User,
 } from '@phosphor-icons/react';
@@ -13,6 +15,10 @@ import { useWorkspace } from '../context/WorkspaceContext';
 import { type DemoPresetId } from '../lib/domain';
 import { IS_DEMO_MODE } from '../lib/env';
 import { TimuLogo } from '../components/TimuLogo';
+import {
+  HumanVerificationBox,
+  type HumanVerificationPayload,
+} from '../components/HumanVerificationBox';
 import { Button } from '../components/ui/button';
 import { InputField } from '../components/ui/input';
 import { Badge } from '../components/ui/badge';
@@ -32,6 +38,8 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
   useEntrance('aside > *, main > *', [mode], { staggerMs: 90 });
   const {
     signInWithAccount,
+    verifyEmailOtp,
+    resendEmailOtp,
     demoPresets,
     signInWithDemoPreset,
   } = useWorkspace();
@@ -51,6 +59,26 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [humanPayload, setHumanPayload] = useState<HumanVerificationPayload | null>(null);
+  const [captchaResetNonce, setCaptchaResetNonce] = useState(0);
+
+  // Email OTP verification step state
+  const [otpPendingEmail, setOtpPendingEmail] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpInfoMsg, setOtpInfoMsg] = useState<string | null>(null);
+  const [devOtpPreview, setDevOtpPreview] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = window.setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [resendCooldown]);
+
+  const hasMinLen = password.length >= 8;
+  const hasLetter = /[A-Za-z]/.test(password);
+  const hasNumber = /\d/.test(password);
+  const passwordStrongEnough = hasMinLen && hasLetter && hasNumber;
 
   useEffect(() => {
     const param = searchParams.get('role');
@@ -107,11 +135,33 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
       return;
     }
 
-    if (!email.includes('@') || password.length < 6) {
-      setStatusMessage(
-        'Masukkan alamat email terdaftar yang valid dan kata sandi minimal 6 karakter.'
-      );
+    if (!email.includes('@') || !email.includes('.')) {
+      setStatusMessage('Masukkan alamat email yang valid (contoh: nama@email.com).');
       return;
+    }
+
+    if (mode === 'signup') {
+      if (!passwordStrongEnough) {
+        setStatusMessage(
+          'Kata sandi pendaftaran wajib minimal 8 karakter dengan kombinasi huruf dan angka.'
+        );
+        return;
+      }
+      if (!humanPayload) {
+        setStatusMessage(
+          'Harap centang verifikasi "Saya bukan robot" terlebih dahulu sebelum mendaftar.'
+        );
+        return;
+      }
+    } else {
+      if (password.length < 6) {
+        setStatusMessage('Masukkan kata sandi minimal 6 karakter.');
+        return;
+      }
+      if (!IS_DEMO_MODE && !humanPayload) {
+        setStatusMessage('Harap centang verifikasi "Saya bukan robot" terlebih dahulu.');
+        return;
+      }
     }
 
     submittingRef.current = true;
@@ -124,11 +174,24 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
         password,
         role: targetRole,
         isSignup: mode === 'signup',
+        humanVerification: humanPayload,
       });
 
       if (res.ok) {
         navigateAfterAuth(res.activeMode, res.isDualMode);
+      } else if (res.requiresEmailVerification) {
+        setOtpPendingEmail(res.email || email.trim().toLowerCase());
+        setOtpCode('');
+        setOtpInfoMsg(
+          res.message ||
+            'Kode OTP 6 digit telah dikirim ke email Anda. Masukkan kode untuk mengaktifkan akun.'
+        );
+        setDevOtpPreview(res.devOtpCode || null);
+        setResendCooldown(60);
+        setStatusMessage(null);
       } else {
+        setCaptchaResetNonce((n) => n + 1);
+        setHumanPayload(null);
         setStatusMessage(
           res.error || 'Gagal memproses akun. Periksa kembali email dan kata sandi Anda.'
         );
@@ -136,6 +199,45 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
+    }
+  };
+
+  const handleVerifyOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otpPendingEmail || submittingRef.current) return;
+    const cleanCode = otpCode.replace(/\D/g, '').slice(0, 6);
+    if (cleanCode.length !== 6) {
+      setStatusMessage('Masukkan 6 digit angka kode OTP dari email Anda.');
+      return;
+    }
+    submittingRef.current = true;
+    setSubmitting(true);
+    setStatusMessage(null);
+    try {
+      const res = await verifyEmailOtp(otpPendingEmail, cleanCode, selectedRole);
+      if (res.ok) {
+        navigateAfterAuth(res.activeMode, res.isDualMode);
+      } else {
+        setStatusMessage(res.error || 'Kode OTP tidak valid atau kedaluwarsa.');
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!otpPendingEmail || resendCooldown > 0 || submitting) return;
+    setSubmitting(true);
+    setStatusMessage(null);
+    const res = await resendEmailOtp(otpPendingEmail);
+    setSubmitting(false);
+    if (res.ok) {
+      setOtpInfoMsg(res.message || 'Kode OTP baru telah dikirim ke email Anda.');
+      if (res.devOtpCode) setDevOtpPreview(res.devOtpCode);
+      setResendCooldown(60);
+    } else {
+      setStatusMessage(res.error || 'Gagal mengirim ulang kode OTP.');
     }
   };
 
@@ -243,14 +345,99 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
 
             <div className="space-y-1.5">
               <h1 className="type-h2 text-ink">
-                {mode === 'signup' ? 'Buat Akun TiMu' : 'Masuk ke Ruang Kerja TiMu'}
+                {otpPendingEmail
+                  ? 'Verifikasi Email Anda'
+                  : mode === 'signup'
+                  ? 'Buat Akun TiMu'
+                  : 'Masuk ke Ruang Kerja TiMu'}
               </h1>
               <p className="type-body-sm text-caption">
-                {mode === 'signup'
+                {otpPendingEmail
+                  ? `Masukkan kode OTP 6 digit yang dikirim ke ${otpPendingEmail} untuk mengaktifkan akun & bonus Token awal.`
+                  : mode === 'signup'
                   ? 'Pilih peran akun Anda (Talenta atau UMKM). Peran lainnya dapat ditambahkan kapan saja di ruang kerja.'
                   : 'Pilih masuk sebagai pemilik UMKM atau beralih ke mode Talenta.'}
               </p>
             </div>
+
+            {otpPendingEmail ? (
+              <form onSubmit={handleVerifyOtpSubmit} noValidate className="space-y-4">
+                <div className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-brand/30 bg-brand-soft/70 p-3.5 text-xs text-ink">
+                  <EnvelopeSimple className="mt-0.5 h-4 w-4 shrink-0 text-brand" weight="duotone" aria-hidden="true" />
+                  <p>{otpInfoMsg || 'Periksa kotak masuk atau folder Spam pada email Anda.'}</p>
+                </div>
+
+                {devOtpPreview && (
+                  <div className="rounded-[var(--radius-md)] border border-emerald-accent/40 bg-emerald-soft p-3 text-xs text-emerald-ink">
+                    <strong>Mode Dev Lokal (tanpa API key email):</strong> Kode OTP Anda:{' '}
+                    <span className="font-mono-num text-sm font-extrabold tracking-widest">
+                      {devOtpPreview}
+                    </span>
+                  </div>
+                )}
+
+                <InputField
+                  id="auth-otp-code"
+                  label="Kode OTP 6 Digit"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="000000"
+                  className="font-mono-num text-center text-xl font-extrabold tracking-[0.4em]"
+                />
+
+                {statusMessage && (
+                  <div
+                    role="alert"
+                    className="rounded-[var(--radius-md)] bg-status-error-bg px-3.5 py-2.5 type-body-sm font-semibold text-status-error-text"
+                  >
+                    {statusMessage}
+                  </div>
+                )}
+
+                <Button
+                  type="submit"
+                  variant="brand"
+                  disabled={submitting || otpCode.length !== 6}
+                  data-testid="verify-otp-submit-btn"
+                  className="w-full"
+                >
+                  <ShieldCheck className="h-4 w-4" weight="bold" aria-hidden="true" />
+                  <span>{submitting ? 'Memverifikasi...' : 'Verifikasi & Aktifkan Akun'}</span>
+                </Button>
+
+                <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+                  <button
+                    type="button"
+                    disabled={submitting || resendCooldown > 0}
+                    onClick={() => void handleResendOtp()}
+                    className="font-bold text-brand hover:underline disabled:opacity-50"
+                  >
+                    {resendCooldown > 0
+                      ? `Kirim ulang dalam ${resendCooldown}d`
+                      : 'Kirim Ulang Kode OTP'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => {
+                      setOtpPendingEmail(null);
+                      setOtpCode('');
+                      setStatusMessage(null);
+                      setCaptchaResetNonce((n) => n + 1);
+                      setHumanPayload(null);
+                    }}
+                    className="font-semibold text-muted hover:text-ink"
+                  >
+                    Ganti Email
+                  </button>
+                </div>
+              </form>
+            ) : (
+            <>
 
             {nextPath?.startsWith('/admin') && (
               <div className="rounded-[var(--radius-md)] bg-brand-soft p-3.5 type-body-sm font-semibold text-brand">
@@ -308,7 +495,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
               </div>
             )}
 
-            <form onSubmit={handleFormSubmit} className="space-y-4">
+            <form onSubmit={handleFormSubmit} noValidate className="space-y-4">
               {mode === 'signup' && (
                 <>
                   <InputField
@@ -349,10 +536,12 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                 label="Kata sandi"
                 type={showPassword ? 'text' : 'password'}
                 required={!IS_DEMO_MODE || mode === 'signup'}
-                minLength={6}
+                minLength={mode === 'signup' ? 8 : 6}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimal 6 karakter"
+                placeholder={
+                  mode === 'signup' ? 'Minimal 8 karakter (huruf & angka)' : 'Masukkan kata sandi'
+                }
                 rightSlot={
                   <button
                     type="button"
@@ -367,6 +556,43 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                     )}
                   </button>
                 }
+              />
+
+              {mode === 'signup' && (
+                <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 ${
+                      hasMinLen
+                        ? 'bg-emerald-soft text-emerald-ink'
+                        : 'bg-subtle text-muted'
+                    }`}
+                  >
+                    {hasMinLen ? '✓' : '•'} Minimal 8 karakter
+                  </span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 ${
+                      hasLetter
+                        ? 'bg-emerald-soft text-emerald-ink'
+                        : 'bg-subtle text-muted'
+                    }`}
+                  >
+                    {hasLetter ? '✓' : '•'} Mengandung huruf
+                  </span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 ${
+                      hasNumber
+                        ? 'bg-emerald-soft text-emerald-ink'
+                        : 'bg-subtle text-muted'
+                    }`}
+                  >
+                    {hasNumber ? '✓' : '•'} Mengandung angka
+                  </span>
+                </div>
+              )}
+
+              <HumanVerificationBox
+                resetNonce={captchaResetNonce}
+                onChange={setHumanPayload}
               />
 
               {statusMessage && (
@@ -414,6 +640,8 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                 </Button>
               )}
             </form>
+            </>
+            )}
 
             {IS_DEMO_MODE && (
               <div className="space-y-2.5 pt-3 border-t border-line-subtle">

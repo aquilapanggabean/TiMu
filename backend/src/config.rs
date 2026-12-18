@@ -21,6 +21,12 @@ pub struct AppConfig {
     pub jwt_secret: String,
     pub jwt_access_ttl_secs: i64,
     pub google_client_id: Option<String>,
+    pub turnstile_secret_key: Option<String>,
+    pub turnstile_site_key: Option<String>,
+    pub resend_api_key: Option<String>,
+    pub brevo_api_key: Option<String>,
+    pub email_from: String,
+    pub require_email_otp: bool,
     pub admin_bootstrap_emails: Vec<String>,
     pub allow_demo_session: bool,
     pub seed_demo_data: bool,
@@ -158,6 +164,14 @@ impl AppConfig {
 
         // Fail-closed defaults: demo session and demo seed data are disabled in production unless explicitly requested
         let google_client_id = non_empty_env("GOOGLE_CLIENT_ID");
+        let turnstile_secret_key = non_empty_env("TURNSTILE_SECRET_KEY");
+        let turnstile_site_key = non_empty_env("TURNSTILE_SITE_KEY");
+        let resend_api_key = non_empty_env("RESEND_API_KEY");
+        let brevo_api_key = non_empty_env("BREVO_API_KEY");
+        let email_from = non_empty_env("EMAIL_FROM")
+            .unwrap_or_else(|| "TiMu Security <onboarding@resend.dev>".to_string());
+        let has_email_provider = resend_api_key.is_some() || brevo_api_key.is_some();
+        let require_email_otp = parse_bool_env("REQUIRE_EMAIL_OTP", has_email_provider);
         let admin_bootstrap_emails = env::var("ADMIN_BOOTSTRAP_EMAILS")
             .map(|raw| {
                 raw.split(',')
@@ -258,6 +272,12 @@ impl AppConfig {
             jwt_secret,
             jwt_access_ttl_secs,
             google_client_id,
+            turnstile_secret_key,
+            turnstile_site_key,
+            resend_api_key,
+            brevo_api_key,
+            email_from,
+            require_email_otp,
             admin_bootstrap_emails,
             allow_demo_session,
             seed_demo_data,
@@ -424,6 +444,12 @@ mod tests {
             jwt_secret: "super-secret-jwt-key-for-testing".to_string(),
             jwt_access_ttl_secs: 900,
             google_client_id: None,
+            turnstile_secret_key: None,
+            turnstile_site_key: None,
+            resend_api_key: None,
+            brevo_api_key: None,
+            email_from: "TiMu Security <onboarding@resend.dev>".to_string(),
+            require_email_otp: false,
             admin_bootstrap_emails: Vec::new(),
             allow_demo_session: false,
             seed_demo_data: false,

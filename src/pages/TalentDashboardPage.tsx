@@ -2,18 +2,23 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useEntrance, useBarSweep } from '../lib/motion';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  ArrowRight,
   ArrowSquareOut,
+  Briefcase,
   Certificate,
   ChatCircleText,
   Check,
   Circle,
   Crown,
   DownloadSimple,
+  FolderOpen,
+  MagnifyingGlass,
   MapPin,
   Receipt,
   ShieldWarning,
   UploadSimple,
   Users,
+  Wallet,
 } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { useWorkspace } from '../context/WorkspaceContext';
@@ -314,6 +319,165 @@ export const TalentDashboardPage: React.FC = () => {
         </div>
       )}
 
+      {/* MODE SEDERHANA: Total Transformation for Talent Dashboard (No Dark Hero / No EXP / No Clutter) */}
+      {easyMode ? (
+        <div className="space-y-6 animate-fade-slide" data-testid="talent-easy-dashboard">
+          {/* Bright Friendly Greeting & Wallet Card */}
+          <Card className="p-6 sm:p-8 border-2 border-brand/30 bg-surface shadow-card space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1.5">
+                <Badge variant="emerald">Mode Sederhana Aktif · Tampilan Ringkas</Badge>
+                <h1 className="type-h1 text-ink">
+                  Halo, {profile?.fullName || 'Talenta TiMu'}!
+                </h1>
+                <p className="text-base text-muted">
+                  Pilih salah satu menu besar di bawah untuk bekerja, balas pesan UMKM, atau tarik uang.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border-2 border-emerald-accent/35 bg-emerald-soft/60 p-5">
+              <div>
+                <p className="text-sm font-bold text-emerald-ink">Uang Anda Siap Ditarik</p>
+                <p className="font-mono-num text-3xl font-extrabold text-ink mt-1">
+                  {formatMoney(Math.max(0, availableWalletMinor), 'IDR', locale)}
+                </p>
+                {pendingEscrowMinor > 0 && (
+                  <p className="text-xs font-bold text-emerald-ink/80 mt-1">
+                    + {formatMoney(pendingEscrowMinor, 'IDR', locale)} sedang aman ditahan untuk proyek aktif
+                  </p>
+                )}
+              </div>
+              <Button
+                type="button"
+                variant="emerald"
+                size="lg"
+                className="font-extrabold text-base shrink-0"
+                onClick={() => {
+                  setWithdrawError(null);
+                  setWithdrawOpen(true);
+                }}
+              >
+                <DownloadSimple className="h-5 w-5" weight="bold" aria-hidden="true" />
+                <span>Tarik Uang ke Rekening</span>
+              </Button>
+            </div>
+          </Card>
+
+          {/* Active Project Spotlight (if any) */}
+          {activeContract && (
+            <Card className="p-6 border-2 border-brand bg-brand-soft/45 shadow-card space-y-4 animate-pop-in">
+              <div className="space-y-1">
+                <p className="text-xs font-extrabold uppercase tracking-wide text-brand">
+                  Pekerjaan Anda Yang Sedang Berjalan
+                </p>
+                <h2 className="type-h2 text-ink">{activeContract.title}</h2>
+                <p className="text-sm font-semibold text-muted">
+                  Dari UMKM: <strong className="text-ink">{activeContract.businessName}</strong> ·
+                  Bayaran bersih Anda:{' '}
+                  <strong className="font-mono-num text-emerald-ink">
+                    {formatMoney(activeContract.netTalentMinor, activeContract.currency, locale)}
+                  </strong>
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-3">
+                <Button asChild variant="brand" size="lg" className="flex-1 font-extrabold">
+                  <Link to={`/workspace/${activeContract.id}`}>
+                    <FolderOpen className="h-5 w-5" weight="bold" />
+                    <span>Buka Ruang Kerja &amp; Ceklis</span>
+                    <ArrowRight className="h-5 w-5" weight="bold" />
+                  </Link>
+                </Button>
+                {canSubmitNow && (
+                  <Button
+                    type="button"
+                    variant="emerald"
+                    size="lg"
+                    className="flex-1 font-extrabold"
+                    onClick={() => {
+                      setDeliverableUrl(activeContract.deliverableUrl || '');
+                      setDeliverableNote(activeContract.deliverableNote || '');
+                      setDeliverableOpen(true);
+                    }}
+                  >
+                    <UploadSimple className="h-5 w-5" weight="bold" />
+                    <span>Kirim Hasil Kerja</span>
+                  </Button>
+                )}
+              </div>
+            </Card>
+          )}
+
+          {/* 4 Giant Menu Cards */}
+          <section
+            aria-label="Menu Utama Talenta Mode Sederhana"
+            className="grid grid-cols-1 gap-4 md:grid-cols-2"
+          >
+            <Link
+              to="/talent/opportunities"
+              className="timu-card-interactive flex min-h-[112px] items-center gap-4 rounded-2xl border-2 border-line-strong bg-surface p-6 shadow-card hover:border-brand"
+            >
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+                <MagnifyingGlass className="h-7 w-7" weight="duotone" aria-hidden="true" />
+              </span>
+              <div className="space-y-1">
+                <h2 className="type-h2 text-ink">Cari Kerja Baru</h2>
+                <p className="text-sm text-muted">
+                  Lihat daftar pekerjaan UMKM yang sudah aman &amp; langsung lamar.
+                </p>
+              </div>
+            </Link>
+
+            <Link
+              to={activeContract ? `/workspace/${activeContract.id}` : '/workspace'}
+              className="timu-card-interactive flex min-h-[112px] items-center gap-4 rounded-2xl border-2 border-line-strong bg-surface p-6 shadow-card hover:border-brand"
+            >
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-emerald-soft text-emerald-accent">
+                <Briefcase className="h-7 w-7" weight="duotone" aria-hidden="true" />
+              </span>
+              <div className="space-y-1">
+                <h2 className="type-h2 text-ink">Ruang Kerja Saya</h2>
+                <p className="text-sm text-muted">
+                  {activeContract
+                    ? `1 proyek aktif: ${activeContract.title}`
+                    : 'Pantau ceklis tugas dan kirim hasil kerja Anda.'}
+                </p>
+              </div>
+            </Link>
+
+            <Link
+              to="/talent/chat"
+              className="timu-card-interactive flex min-h-[112px] items-center gap-4 rounded-2xl border-2 border-line-strong bg-surface p-6 shadow-card hover:border-brand"
+            >
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+                <ChatCircleText className="h-7 w-7" weight="duotone" aria-hidden="true" />
+              </span>
+              <div className="space-y-1">
+                <h2 className="type-h2 text-ink">Pesan dengan UMKM</h2>
+                <p className="text-sm text-muted">
+                  Balas chat pemilik usaha dengan tombol balas cepat 1-klik.
+                </p>
+              </div>
+            </Link>
+
+            <Link
+              to="/talent/wallet"
+              className="timu-card-interactive flex min-h-[112px] items-center gap-4 rounded-2xl border-2 border-line-strong bg-surface p-6 shadow-card hover:border-brand"
+            >
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gold-soft text-gold">
+                <Wallet className="h-7 w-7" weight="duotone" aria-hidden="true" />
+              </span>
+              <div className="space-y-1">
+                <h2 className="type-h2 text-ink">Dompet &amp; Riwayat Uang</h2>
+                <p className="text-sm text-muted">
+                  Cek uang masuk dan riwayat penarikan ke rekening Anda.
+                </p>
+              </div>
+            </Link>
+          </section>
+        </div>
+      ) : (
+      <>
       {/* Deep Navy Dompet & EXP Hero Panel */}
       <section
         aria-label="Ringkasan Dompet dan Progres Talenta"
@@ -817,6 +981,8 @@ export const TalentDashboardPage: React.FC = () => {
           )}
         </div>
       </div>
+      </>
+      )}
 
       {/* Submit Deliverable Modal */}
       <Modal

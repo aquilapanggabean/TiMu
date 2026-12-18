@@ -3,9 +3,9 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use chrono::{Duration, Utc};
-use serde::Serialize;
-use serde_json::json;
+use chrono::{DateTime, Duration, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use sqlx::FromRow;
 use std::collections::HashMap;
 use utoipa::ToSchema;
@@ -1398,4 +1398,140 @@ pub async fn create_review(
             },
         }),
     ))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ContractBoardResponse {
+    pub contract_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub board: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_by: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveContractBoardRequest {
+    pub board: Value,
+}
+
+#[derive(FromRow)]
+struct ContractBoardRow {
+    board_json: Value,
+    updated_by: Option<String>,
+    updated_at: DateTime<Utc>,
+}
+
+fn ensure_board_participant(
+    auth: &AuthContext,
+    employer_id: &str,
+    talent_id: &str,
+) -> Result<(), AppError> {
+    if auth.user_id == employer_id || auth.user_id == talent_id {
+        return Ok(());
+    }
+    Err(AppError::forbidden(
+        "Anda bukan peserta dalam ruang kerja proyek ini.",
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/contracts/{id}/board",
+    params(("id" = String, Path, description = "Contract ID")),
+    responses((status = 200, body = ContractBoardResponse), (status = 403), (status = 404)),
+    tag = "Workspace"
+)]
+pub async fn get_contract_board(
+    auth: AuthContext,
+    Path(contract_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<ContractBoardResponse>, AppError> {
+    let contract = fetch_contract_by_id(&state.db, &contract_id).await?;
+    ensure_board_participant(&auth, &contract.employer_id, &contract.talent_id)?;
+
+    let row: Option<ContractBoardRow> = sqlx::query_as(
+        "SELECT board_json, updated_by, updated_at FROM workspace_task_boards WHERE contract_id = $1",
+    )
+    .bind(&contract.id)
+    .fetch_optional(&state.db)
+    .await?;
+
+    Ok(Json(match row {
+        Some(r) => ContractBoardResponse {
+            contract_id: contract.id,
+            board: Some(r.board_json),
+            updated_by: r.updated_by,
+            updated_at: Some(r.updated_at.to_rfc3339()),
+        },
+        None => ContractBoardResponse {
+            contract_id: contract.id,
+            board: None,
+            updated_by: None,
+            updated_at: None,
+        },
+    }))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/contracts/{id}/board",
+    params(("id" = String, Path, description = "Contract ID")),
+    request_body = SaveContractBoardRequest,
+    responses((status = 200, body = ContractBoardResponse), (status = 400), (status = 403), (status = 404)),
+    tag = "Workspace"
+)]
+pub async fn save_contract_board(
+    auth: AuthContext,
+    Path(contract_id): Path<String>,
+    State(state): State<AppState>,
+    Json(req): Json<SaveContractBoardRequest>,
+) -> Result<Json<ContractBoardResponse>, AppError> {
+    let contract = fetch_contract_by_id(&state.db, &contract_id).await?;
+    ensure_board_participant(&auth, &contract.employer_id, &contract.talent_id)?;
+
+    let obj = req
+        .board
+        .as_object()
+        .ok_or_else(|| AppError::bad_request("Format papan tugas tidak valid."))?;
+
+    let tasks_len = obj
+        .get("tasks")
+        .and_then(|v| v.as_array())
+        .map(|a| a.len())
+        .ok_or_else(|| AppError::bad_request("Daftar tugas (tasks) wajib berupa array."))?;
+    if tasks_len > 120 {
+        return Err(AppError::bad_request(
+            "Maksimal 120 tugas kecil per ruang kerja proyek.",
+        ));
+    }
+
+    let now = Utc::now();
+    sqlx::query(
+        r#"
+        INSERT INTO workspace_task_boards (contract_id, board_json, updated_by, updated_at)
+        VALUES ($1, $2, $3, $4)
+        ON CONFLICT (contract_id)
+        DO UPDATE SET
+            board_json = EXCLUDED.board_json,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at
+        "#,
+    )
+    .bind(&contract.id)
+    .bind(&req.board)
+    .bind(&auth.user_id)
+    .bind(now)
+    .execute(&state.db)
+    .await?;
+
+    Ok(Json(ContractBoardResponse {
+        contract_id: contract.id,
+        board: Some(req.board),
+        updated_by: Some(auth.user_id),
+        updated_at: Some(now.to_rfc3339()),
+    }))
 }

@@ -11,17 +11,29 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::AppError;
-use crate::infrastructure::auth::refresh_tokens::{
-    issue_refresh_token_tx, revoke_all_user_sessions_tx, revoke_single_token_family_tx,
-    rotate_refresh_token_tx,
+use crate::infrastructure::auth::{
+    email_otp::EmailOtpService,
+    human_check::{
+        is_disposable_email, validate_registration_password, AuthChallengeResponse,
+        HumanVerificationInput,
+    },
+    refresh_tokens::{
+        issue_refresh_token_tx, revoke_all_user_sessions_tx, revoke_single_token_family_tx,
+        rotate_refresh_token_tx,
+    },
 };
-use crate::infrastructure::crypto::pii_cipher::{hash_email, hash_sha256_hex};
+use crate::infrastructure::crypto::pii_cipher::{
+    hash_canonical_email, hash_email, hash_sha256_hex,
+};
 use crate::infrastructure::db::{
     audit_repo::{append_audit_log, AuditLogInput},
     begin_financial_tx,
     repositories::{fetch_user_profile, schedule_job_tx, user_row_to_dto, UserRow},
 };
-use crate::presentation::dto::{AuthResponse, GoogleAuthRequest, LoginRequest, RegisterRequest};
+use crate::presentation::dto::{
+    AuthResponse, GoogleAuthRequest, LoginRequest, RegisterRequest, ResendEmailOtpRequest,
+    VerifyEmailOtpRequest,
+};
 use crate::presentation::middleware::auth::AuthContext;
 use crate::presentation::middleware::rate_limit::extract_client_ip_from_parts;
 use crate::presentation::state::AppState;
@@ -146,10 +158,22 @@ async fn verify_google_id_token(
 }
 
 #[utoipa::path(
+    get,
+    path = "/api/auth/challenge",
+    responses((status = 200, body = AuthChallengeResponse)),
+    tag = "Auth"
+)]
+pub async fn get_auth_challenge(
+    State(state): State<AppState>,
+) -> Result<Json<AuthChallengeResponse>, AppError> {
+    Ok(Json(state.human_check.issue_challenge()))
+}
+
+#[utoipa::path(
     post,
     path = "/api/auth/register",
     request_body = RegisterRequest,
-    responses((status = 201, body = AuthResponse), (status = 400), (status = 409)),
+    responses((status = 201, body = AuthResponse), (status = 400), (status = 403), (status = 409), (status = 429)),
     tag = "Auth"
 )]
 pub async fn register(
@@ -157,25 +181,54 @@ pub async fn register(
     headers: HeaderMap,
     Json(req): Json<RegisterRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<AuthResponse>), AppError> {
+    let client_ip =
+        extract_client_ip_from_parts(&headers, None, state.config.trust_cdn_ip_headers);
+    state
+        .human_check
+        .verify_human(
+            HumanVerificationInput {
+                captcha_token: req.captcha_token.as_deref(),
+                challenge_id: req.challenge_id.as_deref(),
+                challenge_nonce: req.challenge_nonce.as_deref(),
+                challenge_issued_at_ms: req.challenge_issued_at_ms,
+                challenge_expires_at_ms: req.challenge_expires_at_ms,
+                challenge_signature: req.challenge_signature.as_deref(),
+                pow_nonce: req.pow_nonce.as_deref(),
+                website_honeypot: req.website.as_deref(),
+                remote_ip: Some(&client_ip),
+            },
+            true,
+        )
+        .await?;
+
     let full_name = req.full_name.trim();
     let email = req.email.trim().to_lowercase();
     if full_name.chars().count() < 2 {
         return Err(AppError::bad_request("Nama lengkap minimal 2 karakter."));
     }
-    if !email.contains('@') || email.len() < 5 {
+    if !email.contains('@') || email.len() < 5 || !email.contains('.') {
         return Err(AppError::bad_request("Format email tidak valid."));
     }
-    if req.password.len() < 6 {
-        return Err(AppError::bad_request("Kata sandi minimal 6 karakter."));
+    if is_disposable_email(&email) {
+        return Err(AppError::bad_request(
+            "Email sementara (disposable) tidak diizinkan. Gunakan alamat email permanen Anda.",
+        ));
     }
+    validate_registration_password(&req.password)?;
 
     let email_hash = hash_email(&email);
-    let existing: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE email_hash = $1")
-        .bind(&email_hash)
-        .fetch_optional(&state.db)
-        .await?;
+    let canonical_email_hash = hash_canonical_email(&email);
+    let existing: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM users WHERE (email_hash = $1 OR canonical_email_hash = $2) AND erased_at IS NULL",
+    )
+    .bind(&email_hash)
+    .bind(&canonical_email_hash)
+    .fetch_optional(&state.db)
+    .await?;
     if existing.is_some() {
-        return Err(AppError::conflict("Email sudah terdaftar."));
+        return Err(AppError::conflict(
+            "Email atau alias email ini sudah terdaftar. Gunakan akun yang sudah ada.",
+        ));
     }
 
     let role = match req.role.as_deref() {
@@ -219,18 +272,20 @@ pub async fn register(
 
     let (ua_hash, ip_prefix) =
         extract_client_telemetry(&headers, state.config.trust_cdn_ip_headers);
+    let require_otp = state.email_otp.is_required();
     let mut tx = begin_financial_tx(&state.db).await?;
     sqlx::query(
         r#"
         INSERT INTO users (
-            id, email_hash, email_enc, password_hash, auth_provider, email_verified,
+            id, email_hash, canonical_email_hash, email_enc, password_hash, auth_provider, email_verified,
             full_name, active_mode, has_talent_profile, has_employer_profile,
             easy_mode, birth_year, city, timezone, pii_key_version
-        ) VALUES ($1, $2, $3, $4, 'local', false, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        ) VALUES ($1, $2, $3, $4, $5, 'local', false, $6, $7, $8, $9, $10, $11, $12, $13, $14)
         "#,
     )
     .bind(&user_id)
     .bind(&email_hash)
+    .bind(&canonical_email_hash)
     .bind(&email_enc)
     .bind(&pw_hash)
     .bind(full_name)
@@ -278,7 +333,12 @@ pub async fn register(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("UMKM Lokal");
-    let starter = state.config.starter_employer_tokens;
+    // Withhold free starter tokens until Email OTP is verified when OTP mode is active
+    let initial_tokens = if require_otp {
+        0
+    } else {
+        state.config.starter_employer_tokens
+    };
 
     sqlx::query(
         r#"
@@ -291,20 +351,58 @@ pub async fn register(
     .bind(industry)
     .bind(city)
     .bind(tz)
-    .bind(starter)
+    .bind(initial_tokens)
     .execute(&mut *tx)
     .await?;
 
-    if has_employer && starter > 0 {
+    if has_employer && initial_tokens > 0 {
         let tl_id = format!("tl_{}", &Uuid::new_v4().simple().to_string()[..8]);
         sqlx::query(
             "INSERT INTO token_ledger (id, employer_id, delta, reason, reference_id) VALUES ($1, $2, $3, 'Bonus Token UMKM Baru', 'starter_grant')",
         )
         .bind(&tl_id)
         .bind(&user_id)
-        .bind(starter)
+        .bind(initial_tokens)
         .execute(&mut *tx)
         .await?;
+    }
+
+    if require_otp {
+        let (otp_code, _expires) = EmailOtpService::create_otp_tx(&mut tx, &user_id).await?;
+        append_audit_log(
+            &mut tx,
+            AuditLogInput {
+                actor_user_id: Some(&user_id),
+                actor_role: Some(role),
+                entity_type: "user",
+                entity_id: &user_id,
+                action: "AUTH_REGISTER_PENDING_OTP",
+                before_state: None,
+                after_state: json!({ "role": role, "easyMode": easy_mode }),
+            },
+        )
+        .await?;
+        tx.commit().await?;
+
+        let dev_otp_code = state
+            .email_otp
+            .send_otp_email(&email, full_name, &otp_code)
+            .await?;
+        let profile = fetch_user_profile(&state.db, &state.pii_cipher, &user_id).await?;
+        return Ok((
+            StatusCode::CREATED,
+            HeaderMap::new(),
+            Json(AuthResponse {
+                token: String::new(),
+                profile,
+                requires_email_verification: true,
+                message: Some(
+                    "Kode verifikasi 6 digit telah dikirim ke email Anda. Masukkan kode untuk mengaktifkan akun & bonus Token."
+                        .to_string(),
+                ),
+                dev_otp_code,
+            }),
+        ));
     }
 
     let (refresh_raw, family_id) =
@@ -336,7 +434,13 @@ pub async fn register(
     Ok((
         StatusCode::CREATED,
         resp_headers,
-        Json(AuthResponse { token, profile }),
+        Json(AuthResponse {
+            token,
+            profile,
+            requires_email_verification: false,
+            message: None,
+            dev_otp_code: None,
+        }),
     ))
 }
 
@@ -352,14 +456,43 @@ pub async fn login(
     headers: HeaderMap,
     Json(req): Json<LoginRequest>,
 ) -> Result<(HeaderMap, Json<AuthResponse>), AppError> {
+    let client_ip =
+        extract_client_ip_from_parts(&headers, None, state.config.trust_cdn_ip_headers);
+    let has_human_payload = req.captcha_token.is_some()
+        || req.challenge_id.is_some()
+        || req.pow_nonce.is_some()
+        || req.website.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false);
+    if has_human_payload || state.config.app_env == "production" {
+        state
+            .human_check
+            .verify_human(
+                HumanVerificationInput {
+                    captcha_token: req.captcha_token.as_deref(),
+                    challenge_id: req.challenge_id.as_deref(),
+                    challenge_nonce: req.challenge_nonce.as_deref(),
+                    challenge_issued_at_ms: req.challenge_issued_at_ms,
+                    challenge_expires_at_ms: req.challenge_expires_at_ms,
+                    challenge_signature: req.challenge_signature.as_deref(),
+                    pow_nonce: req.pow_nonce.as_deref(),
+                    website_honeypot: req.website.as_deref(),
+                    remote_ip: Some(&client_ip),
+                },
+                false,
+            )
+            .await?;
+    }
+
     let email_hash = hash_email(&req.email);
-    let user_opt: Option<(UserRow, i32, Option<chrono::DateTime<chrono::Utc>>)> = {
+    let canonical_email_hash = hash_canonical_email(&req.email);
+    state.human_check.check_login_lockout(&canonical_email_hash).await?;
+    let user_opt: Option<(UserRow, i32, bool, Option<chrono::DateTime<chrono::Utc>>)> = {
         #[derive(sqlx::FromRow)]
         struct LoginUserRow {
             id: String,
             email_enc: Vec<u8>,
             password_hash: Option<String>,
             auth_provider: String,
+            email_verified: bool,
             full_name: String,
             avatar_url: String,
             active_mode: String,
@@ -382,19 +515,24 @@ pub async fn login(
 
         let r: Option<LoginUserRow> = sqlx::query_as(
             r#"
-            SELECT id, email_enc, password_hash, auth_provider, full_name, avatar_url,
+            SELECT id, email_enc, password_hash, auth_provider, email_verified, full_name, avatar_url,
                    active_mode, platform_role, has_talent_profile, has_employer_profile, easy_mode,
                    country_code, city, lat, lng, timezone, preferred_currency,
                    preferred_locale, theme_preference, created_at, token_version, erased_at
-            FROM users WHERE email_hash = $1
+            FROM users
+            WHERE email_hash = $1 OR canonical_email_hash = $2
+            ORDER BY (email_hash = $1) DESC
+            LIMIT 1
             "#,
         )
         .bind(&email_hash)
+        .bind(&canonical_email_hash)
         .fetch_optional(&state.db)
         .await?;
 
         r.map(|row| {
             let tv = row.token_version;
+            let ev = row.email_verified;
             let er = row.erased_at;
             (
                 UserRow {
@@ -420,33 +558,80 @@ pub async fn login(
                     created_at: row.created_at,
                 },
                 tv,
+                ev,
                 er,
             )
         })
     };
 
-    if let Some((_, _, Some(_))) = &user_opt {
+    if let Some((_, _, _, Some(_))) = &user_opt {
         return Err(AppError::unauthorized("Akun ini telah dihapus."));
     }
 
     let stored_pw = user_opt
         .as_ref()
-        .and_then(|(u, _, _)| u.password_hash.clone());
+        .and_then(|(u, _, _, _)| u.password_hash.clone());
     let (valid, needs_rehash) = state
         .password_service
         .verify_password(req.password.clone(), stored_pw)
         .await?;
 
-    let Some((user, token_version, _)) = user_opt else {
+    let Some((user, token_version, email_verified, _)) = user_opt else {
+        state
+            .human_check
+            .record_login_failure(&canonical_email_hash)
+            .await;
         return Err(AppError::unauthorized("Email atau kata sandi salah."));
     };
 
     if user.password_hash.is_none() {
+        state
+            .human_check
+            .record_login_failure(&canonical_email_hash)
+            .await;
         return Err(AppError::unauthorized("Email atau kata sandi salah."));
     }
 
     if !valid {
+        state
+            .human_check
+            .record_login_failure(&canonical_email_hash)
+            .await;
         return Err(AppError::unauthorized("Email atau kata sandi salah."));
+    }
+
+    state
+        .human_check
+        .clear_login_failures(&canonical_email_hash)
+        .await;
+
+    // Require verified email before issuing session when Email OTP is active
+    if state.email_otp.is_required() && !email_verified && user.auth_provider == "local" {
+        let profile = user_row_to_dto(&user, &state.pii_cipher)?;
+        let mut dev_otp_code = None;
+        let mut tx = begin_financial_tx(&state.db).await?;
+        if let Ok((code, _)) = EmailOtpService::create_otp_tx(&mut tx, &user.id).await {
+            tx.commit().await?;
+            dev_otp_code = state
+                .email_otp
+                .send_otp_email(&profile.email, &profile.full_name, &code)
+                .await
+                .ok()
+                .flatten();
+        }
+        return Ok((
+            HeaderMap::new(),
+            Json(AuthResponse {
+                token: String::new(),
+                profile,
+                requires_email_verification: true,
+                message: Some(
+                    "Email akun Anda belum diverifikasi. Masukkan kode OTP 6 digit yang dikirim ke email Anda."
+                        .to_string(),
+                ),
+                dev_otp_code,
+            }),
+        ));
     }
 
     // Transparent async rehash if cost parameters increased
@@ -491,7 +676,280 @@ pub async fn login(
         header::SET_COOKIE,
         build_refresh_cookie(&refresh_raw, state.config.app_env == "production")?,
     );
-    Ok((resp_headers, Json(AuthResponse { token, profile })))
+    Ok((
+        resp_headers,
+        Json(AuthResponse {
+            token,
+            profile,
+            requires_email_verification: false,
+            message: None,
+            dev_otp_code: None,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/auth/verify-email",
+    request_body = VerifyEmailOtpRequest,
+    responses((status = 200, body = AuthResponse), (status = 400), (status = 429)),
+    tag = "Auth"
+)]
+pub async fn verify_email_otp(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<VerifyEmailOtpRequest>,
+) -> Result<(HeaderMap, Json<AuthResponse>), AppError> {
+    let email = req.email.trim().to_lowercase();
+    let code = req.code.trim();
+    if !email.contains('@') || code.len() != 6 || !code.chars().all(|c| c.is_ascii_digit()) {
+        return Err(AppError::bad_request(
+            "Masukkan email valid dan kode OTP 6 digit angka.",
+        ));
+    }
+
+    let email_hash = hash_email(&email);
+    let canonical_hash = hash_canonical_email(&email);
+    let (ua_hash, ip_prefix) =
+        extract_client_telemetry(&headers, state.config.trust_cdn_ip_headers);
+
+    let mut tx = begin_financial_tx(&state.db).await?;
+    let user_row: Option<(String, bool, bool, i32)> = sqlx::query_as(
+        r#"
+        SELECT id, email_verified, has_employer_profile, token_version
+        FROM users
+        WHERE (email_hash = $1 OR canonical_email_hash = $2) AND erased_at IS NULL
+        ORDER BY (email_hash = $1) DESC
+        LIMIT 1
+        FOR UPDATE
+        "#,
+    )
+    .bind(&email_hash)
+    .bind(&canonical_hash)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let Some((user_id, already_verified, has_employer, token_version)) = user_row else {
+        return Err(AppError::bad_request(
+            "Kode OTP tidak valid atau sudah kedaluwarsa.",
+        ));
+    };
+
+    if !already_verified {
+        #[derive(sqlx::FromRow)]
+        struct OtpRow {
+            id: String,
+            otp_hash: String,
+            attempts: i32,
+            max_attempts: i32,
+            expires_at: chrono::DateTime<Utc>,
+        }
+
+        let otp_opt: Option<OtpRow> = sqlx::query_as(
+            r#"
+            SELECT id, otp_hash, attempts, max_attempts, expires_at
+            FROM email_verification_otps
+            WHERE user_id = $1 AND consumed_at IS NULL
+            ORDER BY created_at DESC
+            LIMIT 1
+            FOR UPDATE
+            "#,
+        )
+        .bind(&user_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        let Some(otp) = otp_opt else {
+            return Err(AppError::bad_request(
+                "Tidak ada kode OTP aktif. Klik 'Kirim Ulang Kode' untuk mendapatkan kode baru.",
+            ));
+        };
+
+        if Utc::now() > otp.expires_at {
+            sqlx::query("UPDATE email_verification_otps SET consumed_at = NOW() WHERE id = $1")
+                .bind(&otp.id)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            return Err(AppError::bad_request(
+                "Kode OTP telah kedaluwarsa (lebih dari 10 menit). Silakan minta kode baru.",
+            ));
+        }
+
+        if otp.attempts >= otp.max_attempts {
+            return Err(AppError::too_many_requests(
+                "Terlalu banyak salah memasukkan kode OTP. Klik 'Kirim Ulang Kode' untuk kode baru.",
+            ));
+        }
+
+        if !EmailOtpService::verify_otp_hash(&user_id, code, &otp.otp_hash) {
+            sqlx::query("UPDATE email_verification_otps SET attempts = attempts + 1 WHERE id = $1")
+                .bind(&otp.id)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            let remaining = (otp.max_attempts - (otp.attempts + 1)).max(0);
+            return Err(AppError::bad_request(format!(
+                "Kode OTP salah. Sisa percobaan: {remaining} kali."
+            )));
+        }
+
+        sqlx::query("UPDATE email_verification_otps SET consumed_at = NOW() WHERE id = $1")
+            .bind(&otp.id)
+            .execute(&mut *tx)
+            .await?;
+
+        sqlx::query("UPDATE users SET email_verified = true, updated_at = NOW() WHERE id = $1")
+            .bind(&user_id)
+            .execute(&mut *tx)
+            .await?;
+
+        // Grant starter employer tokens ONLY after real email ownership is verified (idempotent)
+        let starter = state.config.starter_employer_tokens;
+        if has_employer && starter > 0 {
+            let already_granted: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM token_ledger WHERE employer_id = $1 AND reference_id = 'starter_grant')",
+            )
+            .bind(&user_id)
+            .fetch_one(&mut *tx)
+            .await?;
+
+            if !already_granted {
+                sqlx::query(
+                    "UPDATE employer_profiles SET token_balance = token_balance + $1 WHERE user_id = $2",
+                )
+                .bind(starter)
+                .bind(&user_id)
+                .execute(&mut *tx)
+                .await?;
+
+                let tl_id = format!("tl_{}", &Uuid::new_v4().simple().to_string()[..8]);
+                sqlx::query(
+                    "INSERT INTO token_ledger (id, employer_id, delta, reason, reference_id) VALUES ($1, $2, $3, 'Bonus Token UMKM Baru (Email Terverifikasi)', 'starter_grant')",
+                )
+                .bind(&tl_id)
+                .bind(&user_id)
+                .bind(starter)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+
+        append_audit_log(
+            &mut tx,
+            AuditLogInput {
+                actor_user_id: Some(&user_id),
+                actor_role: Some("user"),
+                entity_type: "user",
+                entity_id: &user_id,
+                action: "AUTH_EMAIL_VERIFIED_OTP",
+                before_state: Some(json!({ "emailVerified": false })),
+                after_state: json!({ "emailVerified": true }),
+            },
+        )
+        .await?;
+    }
+
+    let (refresh_raw, family_id) =
+        issue_refresh_token_tx(&mut tx, &user_id, ua_hash.as_deref(), ip_prefix.as_deref()).await?;
+    tx.commit().await?;
+
+    let profile = fetch_user_profile(&state.db, &state.pii_cipher, &user_id).await?;
+    let token = state.issue_jwt(&user_id, true, token_version, family_id)?;
+    let mut resp_headers = HeaderMap::new();
+    resp_headers.insert(
+        header::SET_COOKIE,
+        build_refresh_cookie(&refresh_raw, state.config.app_env == "production")?,
+    );
+    Ok((
+        resp_headers,
+        Json(AuthResponse {
+            token,
+            profile,
+            requires_email_verification: false,
+            message: Some("Email berhasil diverifikasi! Akun Anda kini aktif.".to_string()),
+            dev_otp_code: None,
+        }),
+    ))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ResendOtpResponse {
+    pub ok: bool,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dev_otp_code: Option<String>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/auth/resend-otp",
+    request_body = ResendEmailOtpRequest,
+    responses((status = 200, body = ResendOtpResponse), (status = 400), (status = 429)),
+    tag = "Auth"
+)]
+pub async fn resend_email_otp(
+    State(state): State<AppState>,
+    Json(req): Json<ResendEmailOtpRequest>,
+) -> Result<Json<ResendOtpResponse>, AppError> {
+    let email = req.email.trim().to_lowercase();
+    if !email.contains('@') {
+        return Err(AppError::bad_request("Format email tidak valid."));
+    }
+    let email_hash = hash_email(&email);
+    let canonical_hash = hash_canonical_email(&email);
+
+    let mut tx = begin_financial_tx(&state.db).await?;
+    let row: Option<(String, String, Vec<u8>, bool)> = sqlx::query_as(
+        r#"
+        SELECT id, full_name, email_enc, email_verified
+        FROM users
+        WHERE (email_hash = $1 OR canonical_email_hash = $2) AND erased_at IS NULL
+        ORDER BY (email_hash = $1) DESC
+        LIMIT 1
+        FOR UPDATE
+        "#,
+    )
+    .bind(&email_hash)
+    .bind(&canonical_hash)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let Some((user_id, full_name, email_enc, email_verified)) = row else {
+        return Ok(Json(ResendOtpResponse {
+            ok: true,
+            message: "Jika email terdaftar dan belum diverifikasi, kode OTP baru telah dikirim."
+                .to_string(),
+            dev_otp_code: None,
+        }));
+    };
+
+    if email_verified {
+        return Ok(Json(ResendOtpResponse {
+            ok: true,
+            message: "Email Anda sudah terverifikasi. Silakan langsung masuk.".to_string(),
+            dev_otp_code: None,
+        }));
+    }
+
+    let (code, _) = EmailOtpService::create_otp_tx(&mut tx, &user_id).await?;
+    tx.commit().await?;
+
+    let real_email = state
+        .pii_cipher
+        .decrypt(&user_id, &email_enc)
+        .unwrap_or(email);
+    let dev_otp_code = state
+        .email_otp
+        .send_otp_email(&real_email, &full_name, &code)
+        .await?;
+
+    Ok(Json(ResendOtpResponse {
+        ok: true,
+        message: "Kode OTP baru (6 digit) telah dikirim ke email Anda.".to_string(),
+        dev_otp_code,
+    }))
 }
 
 #[utoipa::path(
@@ -667,7 +1125,16 @@ pub async fn google_auth(
             header::SET_COOKIE,
             build_refresh_cookie(&refresh_raw, state.config.app_env == "production")?,
         );
-        return Ok((resp_headers, Json(AuthResponse { token, profile })));
+        return Ok((
+            resp_headers,
+            Json(AuthResponse {
+                token,
+                profile,
+                requires_email_verification: false,
+                message: None,
+                dev_otp_code: None,
+            }),
+        ));
     }
 
     let role = match req.role.as_deref() {
@@ -699,18 +1166,20 @@ pub async fn google_auth(
         .or(req.avatar_url.as_deref())
         .unwrap_or("");
 
+    let canonical_email_hash = hash_canonical_email(&email);
     let mut tx = begin_financial_tx(&state.db).await?;
     sqlx::query(
         r#"
         INSERT INTO users (
-            id, email_hash, email_enc, auth_provider, email_verified,
+            id, email_hash, canonical_email_hash, email_enc, auth_provider, email_verified,
             full_name, avatar_url, active_mode, has_talent_profile, has_employer_profile,
             easy_mode, birth_year, pii_key_version
-        ) VALUES ($1, $2, $3, 'google', true, $4, $5, $6, $7, $8, $9, $10, $11)
+        ) VALUES ($1, $2, $3, $4, 'google', true, $5, $6, $7, $8, $9, $10, $11, $12)
         "#,
     )
     .bind(&user_id)
     .bind(&email_hash)
+    .bind(&canonical_email_hash)
     .bind(&email_enc)
     .bind(full_name)
     .bind(avatar_url)
@@ -772,7 +1241,16 @@ pub async fn google_auth(
         header::SET_COOKIE,
         build_refresh_cookie(&refresh_raw, state.config.app_env == "production")?,
     );
-    Ok((resp_headers, Json(AuthResponse { token, profile })))
+    Ok((
+        resp_headers,
+        Json(AuthResponse {
+            token,
+            profile,
+            requires_email_verification: false,
+            message: None,
+            dev_otp_code: None,
+        }),
+    ))
 }
 
 #[utoipa::path(
@@ -1073,6 +1551,7 @@ pub async fn erase_account_uu_pdp(
         UPDATE users
         SET full_name = 'Pengguna Terhapus',
             email_hash = $1,
+            canonical_email_hash = NULL,
             email_enc = $2,
             password_hash = NULL,
             avatar_url = '',

@@ -304,7 +304,15 @@ pub async fn grant_contact_consent(
 
     if contract_id.is_none() {
         let active_unlock: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM talent_unlocks WHERE employer_id = $1 AND talent_id = $2 AND refunded_at IS NULL)",
+            r#"
+            SELECT EXISTS(
+                SELECT 1 FROM talent_unlocks
+                WHERE employer_id = $1 AND talent_id = $2 AND refunded_at IS NULL
+            ) OR EXISTS(
+                SELECT 1 FROM applications
+                WHERE employer_id = $1 AND talent_id = $2 AND status IN ('shortlisted', 'hired')
+            )
+            "#,
         )
         .bind(&employer_id)
         .bind(&talent_id)
@@ -312,7 +320,7 @@ pub async fn grant_contact_consent(
         .await?;
         if !active_unlock {
             return Err(AppError::forbidden(
-                "Buka akses kontak memerlukan kontrak aktif atau status buka kontak 1 Token yang masih berlaku.",
+                "Buka akses kontak memerlukan kontrak aktif, pelamar yang telah disetujui, atau status buka kontak 1 Token.",
             ));
         }
     }

@@ -8,7 +8,10 @@ use uuid::Uuid;
 use crate::config::AppConfig;
 use crate::error::AppError;
 use crate::infrastructure::{
-    auth::jwks_cache::GoogleJwksCache,
+    auth::{
+        email_otp::EmailOtpService, human_check::HumanVerificationService,
+        jwks_cache::GoogleJwksCache,
+    },
     crypto::{password_hasher::PasswordService, pii_cipher::PiiCipher},
     payment::PaymentRegistry,
     storage::s3_storage::S3Storage,
@@ -42,6 +45,8 @@ pub struct AppState {
     pub http_client: reqwest::Client,
     pub pii_cipher: PiiCipher,
     pub password_service: PasswordService,
+    pub human_check: HumanVerificationService,
+    pub email_otp: EmailOtpService,
     pub google_jwks: GoogleJwksCache,
     pub s3: S3Storage,
     pub payments: PaymentRegistry,

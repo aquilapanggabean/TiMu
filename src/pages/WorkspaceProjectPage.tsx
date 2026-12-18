@@ -4,7 +4,12 @@ import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowSquareOut,
+  ArrowsOut,
+  ChatCircleText,
+  CheckCircle,
   FileText,
+  ListChecks,
+  Package,
   Phone,
   ShieldCheck,
   ShieldWarning,
@@ -26,6 +31,7 @@ import type {
   SharedContactsResponse,
 } from '../types/timu';
 import { EscrowVaultCard } from '../components/EscrowVaultCard';
+import { WorkspaceTaskBoard } from '../components/WorkspaceTaskBoard';
 import { Modal } from '../components/Modal';
 import { EmptyState, PageErrorState, PageSkeleton } from '../components/StateBlocks';
 import { EscrowStatusBadge } from '../components/StatusBadge';
@@ -151,6 +157,8 @@ export const WorkspaceProjectPage: React.FC = () => {
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+  // Focused single-column tab state exclusively for Mode Sederhana
+  const [easyTab, setEasyTab] = useState<'tasks' | 'chat' | 'deliverable'>('tasks');
 
   useEffect(() => {
     if (conversation?.id) {
@@ -325,36 +333,40 @@ export const WorkspaceProjectPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Utility Back & Two-Way Dispute Bar */}
+      {/* Utility Back & Two-Way Dispute Bar (Simplified in Mode Sederhana) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           to={isEmployer ? '/umkm/dashboard' : '/talent/dashboard'}
           className="inline-flex min-h-[44px] items-center gap-1.5 type-label-ui text-muted hover:text-ink transition-colors"
         >
           <ArrowLeft className="h-4 w-4" weight="bold" aria-hidden="true" />
-          <span>{isEmployer ? 'Kembali ke Dasbor UMKM' : 'Kembali ke Dasbor Talenta'}</span>
+          <span>{isEmployer ? 'Kembali ke Beranda' : 'Kembali ke Beranda'}</span>
         </Link>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <EscrowStatusBadge status={contract.escrowStatus} easyMode={easyMode} />
-          <Button type="button" variant="outline" size="sm" onClick={() => void handleOpenTaxDocs()}>
-            <FileText className="h-4 w-4" aria-hidden="true" />
-            <span>Dokumen Invoice &amp; Pajak</span>
-          </Button>
-          {canFileDispute(contract.escrowStatus) && (
-            <Link
-              to={`/workspace/${contract.id}/dispute`}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] bg-status-error-bg px-3.5 py-2 type-label-ui text-status-error-text hover:opacity-90 transition-opacity"
-            >
-              <ShieldWarning className="h-4 w-4" weight="bold" aria-hidden="true" />
-              <span>
-                {easyMode
-                  ? 'Laporkan Masalah / Bantuan Admin'
-                  : 'Ajukan Sengketa Dua Arah'}
-              </span>
-            </Link>
-          )}
-        </div>
+        {!easyMode && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <EscrowStatusBadge status={contract.escrowStatus} easyMode={false} />
+            <Button asChild variant="brand" size="sm">
+              <Link to={`/workspace/${contract.id}/board`}>
+                <ArrowsOut className="h-4 w-4" weight="bold" aria-hidden="true" />
+                <span>Masuk Mode Workspace Penuh</span>
+              </Link>
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => void handleOpenTaxDocs()}>
+              <FileText className="h-4 w-4" aria-hidden="true" />
+              <span>Dokumen Invoice &amp; Pajak</span>
+            </Button>
+            {canFileDispute(contract.escrowStatus) && (
+              <Link
+                to={`/workspace/${contract.id}/dispute`}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] bg-status-error-bg px-3.5 py-2 type-label-ui text-status-error-text hover:opacity-90 transition-opacity"
+              >
+                <ShieldWarning className="h-4 w-4" weight="bold" aria-hidden="true" />
+                <span>Ajukan Sengketa Dua Arah</span>
+              </Link>
+            )}
+          </div>
+        )}
       </div>
 
       {feedback && (
@@ -370,7 +382,354 @@ export const WorkspaceProjectPage: React.FC = () => {
         </div>
       )}
 
-      {/* Split-Pane Escrow Workspace (Figma P7 node 13:493) */}
+      {/* MODE SEDERHANA: Total Single-Column Guided Workspace Transformation */}
+      {easyMode ? (
+        <div className="mx-auto max-w-3xl space-y-6 animate-fade-slide" data-testid="easy-workspace-view">
+          {/* Friendly Safe-Money Card (replaces technical dark Escrow Vault) */}
+          <Card className="p-6 sm:p-7 space-y-5 border-2 border-brand/30 bg-surface shadow-card">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-soft px-3.5 py-1 text-xs font-extrabold text-emerald-ink">
+                  <ShieldCheck className="h-4 w-4 text-emerald-accent" weight="fill" />
+                  Uang Aman Ditahan TiMu
+                </span>
+                <span className="text-xs font-bold text-muted">
+                  Mitra: {counterpartyName}
+                </span>
+              </div>
+              <h1 className="type-h1 text-ink leading-tight">{contract.title}</h1>
+              <p className="text-base font-bold text-brand">
+                {isEmployer
+                  ? `Uang proyek Anda (${grossFormatted}) aman disimpan TiMu sampai Anda setuju.`
+                  : `Uang proyek aman. Hak Anda yang akan cair: ${netTalentFormatted}.`}
+              </p>
+            </div>
+
+            {/* 3 Big Visual Steps */}
+            <div className="grid grid-cols-3 gap-2.5 pt-1">
+              {[
+                {
+                  num: '1',
+                  label: 'Uang Aman',
+                  done: true,
+                  active: contract.escrowStatus === 'pending_funding',
+                },
+                {
+                  num: '2',
+                  label: 'Dikerjakan',
+                  done:
+                    contract.escrowStatus === 'deliverable_submitted' ||
+                    contract.escrowStatus === 'released',
+                  active:
+                    contract.escrowStatus === 'funded' ||
+                    contract.escrowStatus === 'revision_requested',
+                },
+                {
+                  num: '3',
+                  label: 'Setujui & Selesai',
+                  done: contract.escrowStatus === 'released',
+                  active: contract.escrowStatus === 'deliverable_submitted',
+                },
+              ].map((st) => (
+                <div
+                  key={st.num}
+                  className={`rounded-2xl border-2 p-3 text-center transition-all ${
+                    st.done
+                      ? 'border-emerald-accent/40 bg-emerald-soft/60 text-emerald-ink'
+                      : st.active
+                      ? 'border-brand bg-brand-soft text-brand'
+                      : 'border-line bg-canvas text-muted'
+                  }`}
+                >
+                  <p className="font-mono-num text-lg font-extrabold">
+                    {st.done ? '✓' : st.num}
+                  </p>
+                  <p className="text-xs font-extrabold mt-0.5">{st.label}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* Big Primary Decision CTA when Deliverable is Ready */}
+            {isEmployer && canEmployerApproveRelease(contract.escrowStatus) && (
+              <div className="rounded-2xl border-2 border-emerald-accent bg-emerald-soft/70 p-4 space-y-3 animate-pop-in">
+                <p className="text-sm font-extrabold text-emerald-ink">
+                  Hasil akhir sudah dikirim oleh {contract.talentName}! Silakan cek dan setujui jika
+                  sudah cocok.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <Button
+                    type="button"
+                    variant="emerald"
+                    size="lg"
+                    className="flex-1 font-extrabold"
+                    onClick={() => {
+                      setReleaseChecked(true);
+                      setReleaseConfirmOpen(true);
+                    }}
+                  >
+                    <CheckCircle className="h-5 w-5" weight="fill" />
+                    <span>Setujui &amp; Cairkan {netTalentFormatted}</span>
+                  </Button>
+                  {canRequestRev && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="lg"
+                      onClick={() => setRevisionOpen(true)}
+                    >
+                      Minta Perbaiki ({revisionsUsed}/2)
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+          </Card>
+
+          {/* 3 Big Focus Tabs — No Cramped Split Pane */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5" role="tablist">
+            {[
+              { id: 'tasks' as const, label: '1. Ceklis Pekerjaan', icon: ListChecks },
+              {
+                id: 'chat' as const,
+                label: `2. Kirim Pesan (${messages.length})`,
+                icon: ChatCircleText,
+              },
+              { id: 'deliverable' as const, label: '3. Hasil Akhir & Bantuan', icon: Package },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = easyTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setEasyTab(tab.id)}
+                  className={`timu-card-interactive flex min-h-[56px] items-center justify-center gap-2 rounded-2xl border-2 px-4 py-3 text-sm font-extrabold transition-all ${
+                    active
+                      ? 'border-brand bg-brand text-brand-fg shadow-card'
+                      : 'border-line-strong bg-surface text-ink hover:border-brand/50'
+                  }`}
+                >
+                  <Icon className="h-5 w-5 shrink-0" weight={active ? 'fill' : 'duotone'} />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Focused Tab Content */}
+          {easyTab === 'tasks' && (
+            <div className="animate-fade-slide">
+              <WorkspaceTaskBoard
+                contractId={contract.id}
+                projectTitle={contract.title}
+                scopeSummary={contract.scopeSummary}
+                employerName={contract.businessName}
+                talentName={contract.talentName}
+                isEmployer={isEmployer}
+                isTalent={isTalent}
+                easyMode
+                actorName={isEmployer ? contract.businessName : contract.talentName}
+                onPostChatUpdate={
+                  conversation
+                    ? async (msg) => {
+                        await sendMessage(conversation.id, msg);
+                      }
+                    : undefined
+                }
+              />
+            </div>
+          )}
+
+          {easyTab === 'chat' && (
+            <Card className="p-6 space-y-5 shadow-card border-2 border-line animate-fade-slide">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="type-h2 text-ink">Pesan dengan {counterpartyName}</h2>
+                <Badge variant="emerald">Terekam Aman</Badge>
+              </div>
+
+              <ScrollArea className="h-[320px] pr-3">
+                <div className="space-y-3">
+                  {messages.length === 0 ? (
+                    <p className="py-12 text-center text-base text-muted">
+                      Belum ada pesan. Klik salah satu tombol balas cepat di bawah untuk mulai
+                      menyapa.
+                    </p>
+                  ) : (
+                    messages.map((m) => {
+                      const mine = m.senderId === profile?.id;
+                      return (
+                        <div
+                          key={m.id}
+                          className={`rounded-2xl px-4 py-3 space-y-1 ${
+                            mine
+                              ? 'bg-brand-soft border border-brand/25 text-ink'
+                              : 'bg-canvas border border-line text-ink'
+                          }`}
+                        >
+                          <p className={`text-xs font-extrabold ${mine ? 'text-brand' : 'text-muted'}`}>
+                            {m.senderName}
+                          </p>
+                          <p className="text-base text-ink leading-relaxed">{m.body}</p>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </ScrollArea>
+
+              {conversation && (
+                <div className="space-y-3 pt-2 border-t border-line">
+                  <p className="text-xs font-extrabold text-brand">Balas Cepat 1-Klik:</p>
+                  <div className="flex flex-wrap gap-2">
+                    {(isEmployer
+                      ? [
+                          'Sudah bagus, silakan lanjutkan ya!',
+                          'Kapan perkiraan selesai?',
+                          'Boleh minta perbaiki sedikit bagian ini?',
+                        ]
+                      : [
+                          'Siap, sedang saya kerjakan hari ini!',
+                          'Draft sudah siap dicek di ceklis ya.',
+                          'Baik, saya perbaiki segera.',
+                        ]
+                    ).map((quickText) => (
+                      <button
+                        key={quickText}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void sendMessage(conversation.id, quickText)}
+                        className="rounded-xl border-2 border-brand/35 bg-brand-soft/60 px-3.5 py-2 text-xs font-extrabold text-brand hover:bg-brand hover:text-brand-fg transition-colors"
+                      >
+                        {quickText}
+                      </button>
+                    ))}
+                  </div>
+
+                  <form onSubmit={handleSendChat} className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                    <input
+                      type="text"
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      placeholder={
+                        isEmployer ? 'Ketik pesan untuk pekerja...' : 'Ketik pesan untuk UMKM...'
+                      }
+                      className="flex-1 rounded-xl border-2 border-line-strong bg-canvas px-4 py-3 text-base text-ink"
+                    />
+                    <Button
+                      type="submit"
+                      variant="brand"
+                      size="lg"
+                      disabled={busy || !chatInput.trim()}
+                    >
+                      Kirim Pesan
+                    </Button>
+                  </form>
+                </div>
+              )}
+            </Card>
+          )}
+
+          {easyTab === 'deliverable' && (
+            <Card className="p-6 space-y-5 shadow-card border-2 border-line animate-fade-slide">
+              <div className="space-y-2">
+                <h2 className="type-h2 text-ink">Hasil Akhir &amp; Kesepakatan Kerja</h2>
+                <p className="text-sm text-muted leading-relaxed">{contract.scopeSummary}</p>
+              </div>
+
+              {contract.deliverableUrl ? (
+                <div className="rounded-2xl border-2 border-brand/30 bg-brand-soft/50 p-4 space-y-2">
+                  <p className="text-sm font-extrabold text-ink">Hasil Kerja Sudah Dikirim:</p>
+                  <p className="text-sm text-muted">{contract.deliverableNote}</p>
+                  {isSafeExternalUrl(contract.deliverableUrl) && (
+                    <Button asChild variant="brand" size="lg">
+                      <a href={contract.deliverableUrl} target="_blank" rel="noopener noreferrer">
+                        <span>Buka File Hasil Kerja</span>
+                        <ArrowSquareOut className="h-5 w-5" weight="bold" />
+                      </a>
+                    </Button>
+                  )}
+                </div>
+              ) : isTalent && canTalentSubmitDeliverable(contract.escrowStatus) ? (
+                <form onSubmit={handleSubmitDeliverable} className="space-y-4 border-t border-line pt-4">
+                  <h3 className="type-h3 text-ink">Kirim Hasil Akhir ke UMKM</h3>
+                  <InputField
+                    id="easy-deliverable-url"
+                    label="Tautan File Hasil (Google Drive / Canva / Figma)"
+                    type="url"
+                    required
+                    value={deliverableUrl}
+                    onChange={(e) => setDeliverableUrl(e.target.value)}
+                    placeholder="https://..."
+                  />
+                  <Textarea
+                    rows={2}
+                    required
+                    value={deliverableNote}
+                    onChange={(e) => setDeliverableNote(e.target.value)}
+                    placeholder="Tulis catatan singkat hasil kerja Anda..."
+                  />
+                  <Button type="submit" variant="brand" size="lg" disabled={busy}>
+                    {busy ? 'Mengirim...' : 'Kirim Hasil Akhir Sekarang'}
+                  </Button>
+                </form>
+              ) : (
+                <p className="rounded-2xl bg-canvas p-4 text-sm font-semibold text-muted">
+                  Hasil akhir belum dikirim. Anda bisa memantau progres pekerjaan kecil di tab{' '}
+                  <strong>1. Ceklis Pekerjaan</strong>.
+                </p>
+              )}
+
+              {/* Mutual WhatsApp Contact in Plain Language */}
+              {conversation && (
+                <div className="rounded-2xl border border-line bg-canvas p-4 space-y-2.5">
+                  <p className="text-sm font-extrabold text-ink inline-flex items-center gap-2">
+                    <Phone className="h-5 w-5 text-emerald-accent" weight="duotone" />
+                    Hubungi lewat WhatsApp (Jika Sama-Sama Setuju)
+                  </p>
+                  {sharedContacts && isSafeExternalUrl(sharedContacts.whatsappDeepLink) ? (
+                    <Button asChild variant="emerald" size="lg">
+                      <a href={sharedContacts.whatsappDeepLink} target="_blank" rel="noopener noreferrer">
+                        Buka WhatsApp ({isEmployer ? sharedContacts.talentPhone : sharedContacts.employerPhone})
+                      </a>
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="lg"
+                      disabled={consentBusy}
+                      onClick={() => void handleGrantConsent()}
+                    >
+                      {consentStatus?.status === 'pending_counterparty'
+                        ? 'Menunggu Mitra Menyetujui...'
+                        : 'Setuju Tampilkan Nomor WhatsApp'}
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              {/* Tucked-away Advanced / Admin Help */}
+              <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+                <Button type="button" variant="outline" onClick={() => void handleOpenTaxDocs()}>
+                  <FileText className="h-4 w-4" />
+                  <span>Lihat Kwitansi / Invoice</span>
+                </Button>
+                {canFileDispute(contract.escrowStatus) && (
+                  <Button asChild variant="outline" className="text-status-error-text">
+                    <Link to={`/workspace/${contract.id}/dispute`}>
+                      <ShieldWarning className="h-4 w-4" weight="bold" />
+                      <span>Butuh Bantuan Admin TiMu</span>
+                    </Link>
+                  </Button>
+                )}
+              </div>
+            </Card>
+          )}
+        </div>
+      ) : (
+      /* Split-Pane Escrow Workspace (Standard Mode — Figma P7 node 13:493) */
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
         {/* Left Pane (7/12): Domain / Escrow Vault Card + Deliverable & Actions */}
         <section className="lg:col-span-7 space-y-5">
@@ -593,6 +952,26 @@ export const WorkspaceProjectPage: React.FC = () => {
               </div>
             )}
           </Card>
+
+          {/* Jira-Style Mini Project Management & Sub-Task Approval Board */}
+          <WorkspaceTaskBoard
+            contractId={contract.id}
+            projectTitle={contract.title}
+            scopeSummary={contract.scopeSummary}
+            employerName={contract.businessName}
+            talentName={contract.talentName}
+            isEmployer={isEmployer}
+            isTalent={isTalent}
+            easyMode={easyMode}
+            actorName={isEmployer ? contract.businessName : contract.talentName}
+            onPostChatUpdate={
+              conversation
+                ? async (msg) => {
+                    await sendMessage(conversation.id, msg);
+                  }
+                : undefined
+            }
+          />
         </section>
 
         {/* Right Pane (5/12): Integrated Workspace Discussion + Mutual Opt-In WA */}
@@ -696,6 +1075,37 @@ export const WorkspaceProjectPage: React.FC = () => {
               </ScrollArea>
             </div>
 
+            {/* Easy Mode 1-Click Quick Reply Chips */}
+            {conversation && easyMode && (
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-bold text-brand">Balas Cepat 1-Klik:</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {(isEmployer
+                    ? [
+                        'Sudah bagus, silakan lanjutkan ya!',
+                        'Kapan perkiraan selesai?',
+                        'Boleh minta perbaiki sedikit bagian ini?',
+                      ]
+                    : [
+                        'Siap, sedang saya kerjakan hari ini!',
+                        'Draft sudah siap dicek di papan tugas ya.',
+                        'Baik, saya perbaiki segera.',
+                      ]
+                  ).map((quickText) => (
+                    <button
+                      key={quickText}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void sendMessage(conversation.id, quickText)}
+                      className="rounded-xl border border-brand/30 bg-brand-soft/60 px-3 py-1.5 text-xs font-bold text-brand hover:bg-brand-soft transition-colors"
+                    >
+                      {quickText}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Composer Bar (Figma P7 node 13:537) */}
             {conversation && (
               <form
@@ -728,6 +1138,7 @@ export const WorkspaceProjectPage: React.FC = () => {
           </Card>
         </section>
       </div>
+      )}
 
       {/* M2 · Modal Konfirmasi Ganda Pencairan (Figma node 10:566) */}
       <Modal

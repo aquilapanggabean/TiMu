@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use sqlx::PgPool;
 use std::{
     collections::HashMap,
     sync::Arc,
@@ -125,6 +126,74 @@ impl RateLimitStore for InMemoryRateLimitStore {
             allowed: true,
             remaining: max_requests.saturating_sub(entry.0),
             retry_after_secs: 0,
+        }
+    }
+}
+
+/// Persistent PostgreSQL-backed rate limit store (survives restarts & multi-instance deploys at Rp0 cost).
+#[derive(Clone)]
+pub struct PgRateLimitStore {
+    db: PgPool,
+    fallback: InMemoryRateLimitStore,
+}
+
+impl PgRateLimitStore {
+    pub fn new(db: PgPool) -> Self {
+        Self {
+            db,
+            fallback: InMemoryRateLimitStore::new(),
+        }
+    }
+}
+
+#[async_trait]
+impl RateLimitStore for PgRateLimitStore {
+    async fn check(&self, key: &str, max_requests: u32, window_secs: u64) -> RateLimitDecision {
+        let win = window_secs.max(1) as i64;
+        let row: Result<(i32, i64), sqlx::Error> = sqlx::query_as(
+            r#"
+            INSERT INTO auth_rate_limits (bucket_key, request_count, window_started_at, window_secs)
+            VALUES ($1, 1, NOW(), $2)
+            ON CONFLICT (bucket_key) DO UPDATE SET
+                request_count = CASE
+                    WHEN EXTRACT(EPOCH FROM (NOW() - auth_rate_limits.window_started_at)) >= $2 THEN 1
+                    ELSE auth_rate_limits.request_count + 1
+                END,
+                window_started_at = CASE
+                    WHEN EXTRACT(EPOCH FROM (NOW() - auth_rate_limits.window_started_at)) >= $2 THEN NOW()
+                    ELSE auth_rate_limits.window_started_at
+                END,
+                window_secs = $2
+            RETURNING request_count, GREATEST(0, EXTRACT(EPOCH FROM (NOW() - window_started_at))::BIGINT)
+            "#,
+        )
+        .bind(key)
+        .bind(win)
+        .fetch_one(&self.db)
+        .await;
+
+        match row {
+            Ok((count, elapsed_secs)) => {
+                let count_u32 = count.max(0) as u32;
+                if count_u32 > max_requests {
+                    let retry = (win - elapsed_secs).max(1) as u64;
+                    RateLimitDecision {
+                        allowed: false,
+                        remaining: 0,
+                        retry_after_secs: retry,
+                    }
+                } else {
+                    RateLimitDecision {
+                        allowed: true,
+                        remaining: max_requests.saturating_sub(count_u32),
+                        retry_after_secs: 0,
+                    }
+                }
+            }
+            Err(err) => {
+                tracing::warn!(error = %err, "PgRateLimitStore query failed; falling back to in-memory limiter");
+                self.fallback.check(key, max_requests, window_secs).await
+            }
         }
     }
 }

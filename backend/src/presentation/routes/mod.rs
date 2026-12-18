@@ -17,9 +17,10 @@ use axum::{
     extract::DefaultBodyLimit,
     http::{HeaderName, HeaderValue, Method},
     middleware,
-    routing::{delete, get, patch, post},
+    routing::{delete, get, patch, post, put},
     Json, Router,
 };
+use std::sync::Arc;
 use std::time::Duration;
 use tower_http::{
     compression::{CompressionLayer, CompressionLevel},
@@ -30,6 +31,7 @@ use tower_http::{
 };
 use utoipa::OpenApi;
 
+use crate::infrastructure::rate_limit::store::PgRateLimitStore;
 use crate::presentation::{
     middleware::{
         auth::AdminContext,
@@ -57,13 +59,17 @@ const LIMIT_WEBHOOK_JSON: usize = 256 * 1024;
         health::health_check,
         health::livez,
         health::readyz,
+        auth::get_auth_challenge,
         auth::register,
         auth::login,
+        auth::verify_email_otp,
+        auth::resend_email_otp,
         auth::google_auth,
         auth::refresh_token,
         auth::logout,
         auth::logout_all,
         auth::erase_account_uu_pdp,
+        workspace::get_public_showcase,
         workspace::get_workspace,
         workspace::get_workspace_bootstrap,
         workspace::get_blind_talents,
@@ -92,6 +98,8 @@ const LIMIT_WEBHOOK_JSON: usize = 256 * 1024;
         contracts::file_dispute,
         contracts::release_contract,
         contracts::create_review,
+        contracts::get_contract_board,
+        contracts::save_contract_board,
         chat::list_messages,
         chat::send_message,
         chat::grant_contact_consent,
@@ -164,6 +172,17 @@ pub fn build_router(state: AppState) -> Router {
         ]);
 
     let trust_cdn = state.config.trust_cdn_ip_headers;
+    let pg_rl_store = Arc::new(PgRateLimitStore::new(state.db.clone()));
+    // Persistent PostgreSQL rate limiters (survive restarts & multi-instance deploys at Rp0 cost)
+    let register_limiter =
+        IpRateLimiter::with_store(2, 900, pg_rl_store.clone()).with_trust_cdn_headers(trust_cdn);
+    let login_limiter =
+        IpRateLimiter::with_store(10, 300, pg_rl_store.clone()).with_trust_cdn_headers(trust_cdn);
+    let otp_verify_limiter =
+        IpRateLimiter::with_store(10, 600, pg_rl_store.clone()).with_trust_cdn_headers(trust_cdn);
+    let otp_resend_limiter =
+        IpRateLimiter::with_store(3, 900, pg_rl_store).with_trust_cdn_headers(trust_cdn);
+    let challenge_limiter = IpRateLimiter::new(25, 60).with_trust_cdn_headers(trust_cdn);
     let auth_public_limiter = IpRateLimiter::new(30, 60).with_trust_cdn_headers(trust_cdn);
     let webhook_limiter = IpRateLimiter::new(120, 60).with_trust_cdn_headers(trust_cdn);
     let sensitive_action_limiter = IpRateLimiter::new(40, 60).with_trust_cdn_headers(trust_cdn);
@@ -175,10 +194,52 @@ pub fn build_router(state: AppState) -> Router {
         .br(true)
         .quality(CompressionLevel::Fastest);
 
+    let register_route = Router::new()
+        .route("/api/auth/register", post(auth::register))
+        .route_layer(middleware::from_fn_with_state(
+            register_limiter,
+            rate_limit_middleware,
+        ))
+        .layer(RequestBodyLimitLayer::new(LIMIT_COMPACT_JSON))
+        .layer(TimeoutLayer::new(Duration::from_secs(15)));
+
+    let login_route = Router::new()
+        .route("/api/auth/login", post(auth::login))
+        .route_layer(middleware::from_fn_with_state(
+            login_limiter,
+            rate_limit_middleware,
+        ))
+        .layer(RequestBodyLimitLayer::new(LIMIT_COMPACT_JSON))
+        .layer(TimeoutLayer::new(Duration::from_secs(15)));
+
+    let otp_verify_route = Router::new()
+        .route("/api/auth/verify-email", post(auth::verify_email_otp))
+        .route_layer(middleware::from_fn_with_state(
+            otp_verify_limiter,
+            rate_limit_middleware,
+        ))
+        .layer(RequestBodyLimitLayer::new(LIMIT_COMPACT_JSON))
+        .layer(TimeoutLayer::new(Duration::from_secs(15)));
+
+    let otp_resend_route = Router::new()
+        .route("/api/auth/resend-otp", post(auth::resend_email_otp))
+        .route_layer(middleware::from_fn_with_state(
+            otp_resend_limiter,
+            rate_limit_middleware,
+        ))
+        .layer(RequestBodyLimitLayer::new(LIMIT_COMPACT_JSON))
+        .layer(TimeoutLayer::new(Duration::from_secs(15)));
+
+    let challenge_route = Router::new()
+        .route("/api/auth/challenge", get(auth::get_auth_challenge))
+        .route_layer(middleware::from_fn_with_state(
+            challenge_limiter,
+            rate_limit_middleware,
+        ))
+        .layer(TimeoutLayer::new(Duration::from_secs(10)));
+
     // Excluded from compression (BREACH defense on token-issuing routes) + compact 16 KB body cap
     let compact_auth_routes = Router::new()
-        .route("/api/auth/register", post(auth::register))
-        .route("/api/auth/login", post(auth::login))
         .route("/api/auth/google", post(auth::google_auth))
         .route("/api/auth/refresh", post(auth::refresh_token))
         .route("/api/auth/logout", post(auth::logout))
@@ -196,6 +257,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/certificates/:code",
             get(certificates::verify_certificate),
         )
+        .route("/api/public/showcase", get(workspace::get_public_showcase))
         .route_layer(middleware::from_fn_with_state(
             auth_public_limiter,
             rate_limit_middleware,
@@ -328,6 +390,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/contracts/:id/dispute", post(contracts::file_dispute))
         .route("/api/contracts/:id/review", post(contracts::create_review))
+        .route("/api/contracts/:id/board", put(contracts::save_contract_board))
         .route("/api/conversations/:id/messages", post(chat::send_message))
         .route_layer(middleware::from_fn_with_state(
             general_api_limiter.clone(),
@@ -372,6 +435,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/contracts/:id/tax-documents",
             get(compliance::get_contract_tax_documents),
+        )
+        .route(
+            "/api/contracts/:id/board",
+            get(contracts::get_contract_board),
         );
 
     if state.config.app_env != "production" {
@@ -445,6 +512,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/readyz", get(health::readyz))
         .merge(metrics_route)
         .route("/ws", get(ws::ws_handler))
+        .merge(register_route)
+        .merge(login_route)
+        .merge(otp_verify_route)
+        .merge(otp_resend_route)
+        .merge(challenge_route)
         .merge(compact_auth_routes)
         .merge(webhook_routes)
         .merge(compressed_api)

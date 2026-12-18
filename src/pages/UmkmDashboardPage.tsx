@@ -13,6 +13,7 @@ import { useWorkspace } from '../context/WorkspaceContext';
 import { formatMoney } from '../lib/domain';
 import { EmptyState, PageErrorState, PageSkeleton } from '../components/StateBlocks';
 import { EscrowStatusBadge, OpportunityStatusBadge } from '../components/StatusBadge';
+import { QuickTokenTopUpModal } from '../components/QuickTokenTopUpModal';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -68,6 +69,7 @@ export const UmkmDashboardPage: React.FC = () => {
 
   const isId = locale === 'id';
   const [busyAppId, setBusyAppId] = useState<string | null>(null);
+  const [quickTopUpOpen, setQuickTopUpOpen] = useState(false);
 
   const myOpportunities = useMemo(
     () => opportunities.filter((o) => o.employerId === profile?.id),
@@ -358,20 +360,26 @@ export const UmkmDashboardPage: React.FC = () => {
             </span>
           </Link>
 
-          <Link
-            to="/umkm/billing"
-            className="rounded-xl bg-white/[0.06] px-4 py-3.5 hover:bg-white/[0.1] transition-colors"
+          <button
+            type="button"
+            onClick={() => setQuickTopUpOpen(true)}
+            className="rounded-xl bg-white/[0.06] px-4 py-3.5 text-left hover:bg-white/[0.12] transition-colors flex flex-col justify-between"
           >
-            <span className="text-xs font-medium text-white/70">Saldo Token Usaha</span>
+            <div className="flex items-center justify-between gap-2 w-full">
+              <span className="text-xs font-medium text-white/70">Saldo Token Usaha</span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2.5 py-0.5 text-[11px] font-extrabold text-slate-950">
+                + Beli Token
+              </span>
+            </div>
             <p className="mt-1 font-mono-num text-2xl font-bold text-[#FBBF24]">
               {tokenBalance} Token
             </p>
-            <span className="text-xs text-white/70">
+            <span className="text-xs text-white/75">
               {tokenBalance >= 5
-                ? `Cukup untuk ${Math.floor(tokenBalance / 5)} proyek individu`
-                : 'Isi Token di dalam aplikasi'}
+                ? `Cukup untuk ${Math.floor(tokenBalance / 5)} proyek · Klik untuk top-up cepat`
+                : 'Klik di sini untuk isi Token cepat (QRIS / VA)'}
             </span>
-          </Link>
+          </button>
         </div>
       </section>
 
@@ -522,6 +530,10 @@ export const UmkmDashboardPage: React.FC = () => {
           </Card>
         </div>
       </div>
+      <QuickTokenTopUpModal
+        open={quickTopUpOpen}
+        onClose={() => setQuickTopUpOpen(false)}
+      />
     </div>
   );
 };

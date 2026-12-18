@@ -680,7 +680,21 @@ pub async fn fetch_blind_talents_paginated(
                tp.headline, tp.exp_points, tp.tier_level, tp.first_quest_completed,
                tp.profile_completion_exp_awarded, tp.is_verified, tp.is_premium,
                tp.completed_gigs_count, tp.avatar_palette, tp.last_active_at,
-               (tu.talent_id IS NOT NULL) AS is_unlocked,
+               (
+                   tu.talent_id IS NOT NULL
+                   OR c.id IS NOT NULL
+                   OR EXISTS(
+                       SELECT 1 FROM applications a
+                       WHERE a.employer_id = $1
+                         AND a.talent_id = tp.user_id
+                         AND a.status IN ('shortlisted', 'hired')
+                   )
+                   OR EXISTS(
+                       SELECT 1 FROM escrow_contracts ec
+                       WHERE ec.employer_id = $1
+                         AND ec.talent_id = tp.user_id
+                   )
+               ) AS is_unlocked,
                c.id AS existing_conversation_id
         FROM talent_profiles tp
         JOIN users u ON u.id = tp.user_id

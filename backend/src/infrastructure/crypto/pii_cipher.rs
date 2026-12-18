@@ -227,6 +227,34 @@ pub fn hash_email(email: &str) -> String {
     hex::encode(hasher.finalize())
 }
 
+/// Normalizes email aliases to stop 1-inbox mass account farming:
+/// - Lowercases & trims
+/// - Maps `googlemail.com` -> `gmail.com`
+/// - Strips `+subaddress` tags (e.g. `user+bot1@gmail.com` -> `user@gmail.com`)
+/// - For Gmail, removes dots in the local part (e.g. `u.s.e.r@gmail.com` -> `user@gmail.com`)
+pub fn canonicalize_email(email: &str) -> String {
+    let normalized = email.trim().to_lowercase();
+    let Some((local_raw, domain_raw)) = normalized.rsplit_once('@') else {
+        return normalized;
+    };
+    let domain = if domain_raw == "googlemail.com" {
+        "gmail.com"
+    } else {
+        domain_raw
+    };
+    let local_no_plus = local_raw.split('+').next().unwrap_or(local_raw);
+    let local_clean = if domain == "gmail.com" {
+        local_no_plus.replace('.', "")
+    } else {
+        local_no_plus.to_string()
+    };
+    format!("{local_clean}@{domain}")
+}
+
+pub fn hash_canonical_email(email: &str) -> String {
+    hash_email(&canonicalize_email(email))
+}
+
 pub fn hash_sha256_hex(raw: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(raw.as_bytes());
@@ -306,6 +334,18 @@ mod tests {
         assert_eq!(
             hash_email("Talenta@TiMu.demo "),
             hash_email("talenta@timu.demo")
+        );
+        assert_eq!(
+            canonicalize_email("B.u.d.i+bot99@googlemail.com"),
+            "budi@gmail.com"
+        );
+        assert_eq!(
+            hash_canonical_email("b.u.d.i+1@gmail.com"),
+            hash_canonical_email("budi@gmail.com")
+        );
+        assert_eq!(
+            canonicalize_email("owner+test2@company.co.id"),
+            "owner@company.co.id"
         );
     }
 

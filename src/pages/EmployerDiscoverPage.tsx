@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useEntrance } from '../lib/motion';
+import { useEntrance, prefersReducedMotion } from '../lib/motion';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowCounterClockwise,
+  ArrowsHorizontal,
   ArrowSquareOut,
   Briefcase,
   Cards,
@@ -10,6 +11,7 @@ import {
   CheckCircle,
   Crown,
   GraduationCap,
+  HandSwipeRight,
   Lock,
   LockOpen,
   MapPin,
@@ -98,6 +100,8 @@ export const EmployerDiscoverPage: React.FC = () => {
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [swipeExitDir, setSwipeExitDir] = useState<'left' | 'right' | null>(null);
+  const [nudgeOffset, setNudgeOffset] = useState(0);
+  const [hasInteractedSwipe, setHasInteractedSwipe] = useState(false);
   const dragStartRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
   const [promoDismissed, setPromoDismissed] = useState(false);
 
@@ -163,6 +167,22 @@ export const EmployerDiscoverPage: React.FC = () => {
 
   const activeSwipeCard = swipeQueue[0] ?? null;
   const nextSwipeCard = swipeQueue[1] ?? null;
+  const thirdSwipeCard = swipeQueue[2] ?? null;
+
+  // One-time gentle nudge peek animation on Swipe view so users immediately recognize cards are swipeable
+  useEffect(() => {
+    if (viewMode !== 'swipe' || !activeSwipeCard || hasInteractedSwipe || prefersReducedMotion()) {
+      return;
+    }
+    const t1 = window.setTimeout(() => setNudgeOffset(24), 450);
+    const t2 = window.setTimeout(() => setNudgeOffset(-20), 900);
+    const t3 = window.setTimeout(() => setNudgeOffset(0), 1320);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+    };
+  }, [viewMode, activeSwipeCard?.talent.userId, hasInteractedSwipe]);
 
   const openChatRoute = useCallback(
     (conversationId?: string) => {
@@ -237,6 +257,8 @@ export const EmployerDiscoverPage: React.FC = () => {
   const handleCardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null;
     if (target?.closest('button, a, input, select')) return;
+    setHasInteractedSwipe(true);
+    setNudgeOffset(0);
     dragStartRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
     setIsDragging(true);
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -340,20 +362,30 @@ export const EmployerDiscoverPage: React.FC = () => {
       {/* Header Row (Figma P6 node 13:373) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <p className="type-label-ui text-brand">Blind Skill-First Discovery</p>
+          <p className="type-label-ui text-brand">
+            {easyMode ? 'Cari Pekerja Terpercaya' : 'Blind Skill-First Discovery'}
+          </p>
           <h1 className="type-h1 text-ink">
             {easyMode
-              ? 'Pilih Pekerja Berdasarkan Keahlian'
+              ? 'Pilih Pekerja Sesuai Kebutuhan Usaha Anda'
               : isId
               ? 'Temukan Talenta Berdasarkan Keahlian Nyata'
               : 'Discover Talent by Verified Skills'}
           </h1>
+          {easyMode && (
+            <p className="text-sm text-muted">
+              Cukup pilih bidang di bawah, lalu geser kartu ke kanan atau klik tombol biru untuk
+              mulai mengobrol.
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
-          <Badge variant="emerald">
-            <span className="font-mono-num">30%</span> Kuota Rotasi Pemula Aktif
-          </Badge>
+          {!easyMode && (
+            <Badge variant="emerald">
+              <span className="font-mono-num">30%</span> Kuota Rotasi Pemula Aktif
+            </Badge>
+          )}
 
           <ToggleGroup
             type="single"
@@ -396,7 +428,28 @@ export const EmployerDiscoverPage: React.FC = () => {
         </div>
       )}
 
-      {/* Clean Editorial Filter Bar with shadcn ToggleGroup, Switch & Select */}
+      {/* Clean Editorial Filter Bar (Simplified to 4 big buttons in Mode Sederhana) */}
+      {easyMode ? (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          {QUICK_FIELD_CHIPS.map((chip) => {
+            const active = selectedField === chip.matchField;
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setSelectedField(chip.matchField)}
+                className={`min-h-[52px] rounded-2xl border-2 px-4 py-2.5 text-sm font-extrabold transition-colors ${
+                  active
+                    ? 'border-brand bg-brand text-brand-fg shadow-xs'
+                    : 'border-line-strong bg-surface text-ink hover:border-brand/50'
+                }`}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 rounded-[var(--radius-lg)] border border-line-subtle bg-surface px-4 py-3.5 shadow-card">
         <div className="flex flex-wrap items-center gap-3">
           <ToggleGroup
@@ -468,6 +521,7 @@ export const EmployerDiscoverPage: React.FC = () => {
           </Select>
         </div>
       </div>
+      )}
 
       {/* Blind Talent Discovery: Swipeable Card Deck OR Clean Grid */}
       {visibleDeck.length === 0 ? (
@@ -531,6 +585,23 @@ export const EmployerDiscoverPage: React.FC = () => {
             </div>
           ) : (
             <>
+              {/* Clear Visual Swipe Direction Cue Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-brand/25 bg-brand-soft/60 px-4 py-2.5 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-bold text-rose-700">
+                  <span>← Geser Kiri:</span>
+                  <span className="font-semibold text-muted">Lewati</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 font-bold text-brand shadow-xs">
+                  <HandSwipeRight className="h-4 w-4 animate-pulse" weight="duotone" aria-hidden="true" />
+                  <span>Kartu Bisa Digeser</span>
+                  <ArrowsHorizontal className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-bold text-emerald-ink">
+                  <span className="font-semibold text-muted">Pilih:</span>
+                  <span>Geser Kanan →</span>
+                </span>
+              </div>
+
               <div className="flex items-center justify-between gap-2 text-xs font-semibold text-muted">
                 <div className="flex flex-wrap items-center gap-2">
                   {(activeSwipeCard.isRookieSpotlight ||
@@ -551,12 +622,68 @@ export const EmployerDiscoverPage: React.FC = () => {
                 </span>
               </div>
 
-              <div className="relative pt-1 pb-2">
+              {(() => {
+                const effectiveX = isDragging ? dragOffset.x : dragOffset.x || nudgeOffset;
+                const dragProgress = Math.min(1, Math.abs(effectiveX) / 150);
+                const borderFeedbackClass =
+                  effectiveX <= -35
+                    ? 'border-rose-400 ring-2 ring-rose-200/70'
+                    : effectiveX >= 35
+                    ? 'border-emerald-500 ring-2 ring-emerald-200/70'
+                    : 'border-line-subtle';
+
+                return (
+              <div className="relative pt-1 pb-8">
+                {/* 3rd Card Layer (Deepest stack card with subtle counter-tilt & rise physics) */}
+                {thirdSwipeCard && (
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      transform: `translate3d(0, ${26 - dragProgress * 12}px, 0) scale(${
+                        0.9 + dragProgress * 0.05
+                      }) rotate(${-1.8 + dragProgress * 0.6}deg)`,
+                      opacity: 0.45 + dragProgress * 0.25,
+                      transition: isDragging
+                        ? 'none'
+                        : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease-out',
+                    }}
+                    className="pointer-events-none absolute inset-x-4 top-2 bottom-2 rounded-[var(--radius-lg)] border border-line bg-subtle/80 shadow-sm"
+                  />
+                )}
+
+                {/* 2nd Card Layer (Next candidate peek card that rises into focus while dragging) */}
                 {nextSwipeCard && (
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-3 top-3 bottom-0 rounded-[var(--radius-lg)] border border-line-subtle bg-subtle/70 opacity-75"
-                  />
+                    style={{
+                      transform: `translate3d(0, ${14 - dragProgress * 14}px, 0) scale(${
+                        0.95 + dragProgress * 0.05
+                      }) rotate(${1.5 - dragProgress * 1.5}deg)`,
+                      opacity: 0.78 + dragProgress * 0.22,
+                      transition: isDragging
+                        ? 'none'
+                        : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease-out',
+                    }}
+                    className="pointer-events-none absolute inset-x-2 top-1 bottom-4 rounded-[var(--radius-lg)] border border-line bg-surface shadow-card overflow-hidden flex flex-col justify-between"
+                  >
+                    <div className="border-b border-line-subtle bg-subtle/60 px-5 py-4 flex items-center justify-between">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-caption">
+                          Kandidat Berikutnya di Tumpukan
+                        </p>
+                        <p className="font-display text-sm font-extrabold text-ink">
+                          {nextSwipeCard.isUnlocked && nextSwipeCard.revealedIdentity
+                            ? nextSwipeCard.revealedIdentity.fullName
+                            : `Talenta Anonim · ${nextSwipeCard.talent.candidateCode}`}
+                        </p>
+                      </div>
+                      <Badge variant="neutral">Lv. {nextSwipeCard.talent.tierLevel}</Badge>
+                    </div>
+                    <div className="px-5 py-3 bg-canvas/80 text-xs font-semibold text-muted flex items-center justify-between">
+                      <span>{nextSwipeCard.talent.careerField}</span>
+                      <span>{nextSwipeCard.talent.city}</span>
+                    </div>
+                  </div>
                 )}
 
                 <div
@@ -568,25 +695,35 @@ export const EmployerDiscoverPage: React.FC = () => {
                   style={{
                     transform:
                       swipeExitDir === 'left'
-                        ? 'translateX(-120%) rotate(-10deg)'
+                        ? 'translateX(-125%) rotate(-12deg)'
                         : swipeExitDir === 'right'
-                        ? 'translateX(120%) rotate(10deg)'
-                        : `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) rotate(${dragOffset.x * 0.035}deg)`,
+                        ? 'translateX(125%) rotate(12deg)'
+                        : `translate3d(${effectiveX}px, ${dragOffset.y}px, 0) rotate(${
+                            effectiveX * 0.04
+                          }deg)`,
                     opacity: swipeExitDir ? 0 : 1,
-                    transition: isDragging ? 'none' : 'transform 180ms ease-out, opacity 180ms ease-out',
+                    transition: isDragging
+                      ? 'none'
+                      : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out',
                     touchAction: 'pan-y',
                   }}
-                  className="relative select-none cursor-grab active:cursor-grabbing rounded-[var(--radius-lg)] border border-line-subtle bg-surface shadow-focal overflow-hidden"
+                  className={`relative z-10 select-none cursor-grab active:cursor-grabbing rounded-[var(--radius-lg)] border bg-surface shadow-focal overflow-hidden transition-colors ${borderFeedbackClass}`}
                 >
                   {/* Visual drag stamp overlays */}
-                  {dragOffset.x <= -45 && (
-                    <div className="pointer-events-none absolute right-5 top-5 z-20 rounded-lg border-2 border-rose-500 bg-rose-50/95 px-3 py-1 text-xs font-extrabold tracking-wider text-rose-700">
-                      LEWATI
+                  {effectiveX <= -38 && (
+                    <div
+                      style={{ opacity: Math.min(1, Math.abs(effectiveX) / 90) }}
+                      className="pointer-events-none absolute right-5 top-5 z-20 -rotate-6 rounded-xl border-2 border-rose-500 bg-rose-50/95 px-3.5 py-1.5 text-xs font-extrabold tracking-wider text-rose-700 shadow-sm"
+                    >
+                      ✕ LEWATI
                     </div>
                   )}
-                  {dragOffset.x >= 45 && (
-                    <div className="pointer-events-none absolute left-5 top-5 z-20 rounded-lg border-2 border-emerald-600 bg-emerald-soft/95 px-3 py-1 text-xs font-extrabold tracking-wider text-emerald-ink">
-                      {activeSwipeCard.isUnlocked ? 'BUKA CHAT' : 'BUKA KONTAK · 1 TOKEN'}
+                  {effectiveX >= 38 && (
+                    <div
+                      style={{ opacity: Math.min(1, Math.abs(effectiveX) / 90) }}
+                      className="pointer-events-none absolute left-5 top-5 z-20 rotate-6 rounded-xl border-2 border-emerald-600 bg-emerald-soft/95 px-3.5 py-1.5 text-xs font-extrabold tracking-wider text-emerald-ink shadow-sm"
+                    >
+                      {activeSwipeCard.isUnlocked ? '✓ BUKA CHAT (GRATIS)' : '✓ BUKA KONTAK · 1 TOKEN'}
                     </div>
                   )}
 
@@ -750,6 +887,8 @@ export const EmployerDiscoverPage: React.FC = () => {
                   </div>
                 </div>
               </div>
+                );
+              })()}
 
               <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-caption">
                 <span>

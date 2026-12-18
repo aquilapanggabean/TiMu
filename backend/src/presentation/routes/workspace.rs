@@ -494,3 +494,174 @@ pub async fn activate_role(
         token_ledger: None,
     }))
 }
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicOpportunityPreview {
+    pub id: String,
+    pub title: String,
+    pub business_name: String,
+    pub career_field: String,
+    pub opportunity_type: String,
+    pub work_mode: String,
+    pub city: String,
+    pub budget_minor: i64,
+    pub currency: String,
+    pub is_priority: bool,
+    pub quota_total: i32,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicTalentPreview {
+    pub candidate_code: String,
+    pub career_field: String,
+    pub category: String,
+    pub city: String,
+    pub top_skills: Vec<String>,
+    pub tier_level: i32,
+    pub is_verified: bool,
+    pub completed_gigs_count: i32,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicShowcaseResponse {
+    pub open_projects_count: i64,
+    pub active_talents_count: i64,
+    pub completed_contracts_count: i64,
+    pub opportunities: Vec<PublicOpportunityPreview>,
+    pub talents: Vec<PublicTalentPreview>,
+}
+
+/// Public read-only anonymized catalog preview so first-time visitors can see
+/// real active projects and anonymized TM-XXXX talent skills before registering.
+#[utoipa::path(
+    get,
+    path = "/api/public/showcase",
+    responses((status = 200, body = PublicShowcaseResponse)),
+    tag = "Public"
+)]
+pub async fn get_public_showcase(
+    State(state): State<AppState>,
+) -> Result<Json<PublicShowcaseResponse>, AppError> {
+    #[derive(sqlx::FromRow)]
+    struct OppRow {
+        id: String,
+        title: String,
+        business_name: String,
+        career_field: String,
+        opportunity_type: String,
+        work_mode: String,
+        city: String,
+        budget_minor: i64,
+        currency: String,
+        is_priority: bool,
+        quota_total: i32,
+    }
+
+    #[derive(sqlx::FromRow)]
+    struct TalRow {
+        candidate_code: String,
+        career_field: String,
+        category: String,
+        city: String,
+        top_skills: serde_json::Value,
+        tier_level: i32,
+        is_verified: bool,
+        completed_gigs_count: i32,
+    }
+
+    let open_projects_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*)::BIGINT FROM opportunities WHERE status = 'open'")
+            .fetch_one(&state.db)
+            .await
+            .unwrap_or(0);
+
+    let active_talents_count: i64 = sqlx::query_scalar(
+        r#"
+        SELECT COUNT(*)::BIGINT
+        FROM talent_profiles tp
+        JOIN users u ON u.id = tp.user_id
+        WHERE tp.first_quest_completed = TRUE AND u.erased_at IS NULL
+        "#,
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(0);
+
+    let completed_contracts_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::BIGINT FROM escrow_contracts WHERE escrow_status = 'released'",
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(0);
+
+    let opp_rows: Vec<OppRow> = sqlx::query_as(
+        r#"
+        SELECT o.id, o.title, ep.business_name, o.career_field, o.opportunity_type,
+               o.work_mode, o.city, o.budget_minor, o.currency, o.is_priority, o.quota_total
+        FROM opportunities o
+        JOIN employer_profiles ep ON ep.user_id = o.employer_id
+        WHERE o.status = 'open'
+        ORDER BY o.is_priority DESC, o.created_at DESC
+        LIMIT 6
+        "#,
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let tal_rows: Vec<TalRow> = sqlx::query_as(
+        r#"
+        SELECT tp.candidate_code, tp.career_field, tp.category, u.city,
+               tp.top_skills, tp.tier_level, tp.is_verified, tp.completed_gigs_count
+        FROM talent_profiles tp
+        JOIN users u ON u.id = tp.user_id
+        WHERE tp.first_quest_completed = TRUE
+          AND u.erased_at IS NULL
+          AND tp.user_id NOT LIKE 'sess_%'
+          AND tp.user_id NOT LIKE 'qa_%'
+        ORDER BY tp.is_verified DESC, tp.tier_level DESC, tp.last_active_at DESC
+        LIMIT 6
+        "#,
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    Ok(Json(PublicShowcaseResponse {
+        open_projects_count,
+        active_talents_count,
+        completed_contracts_count,
+        opportunities: opp_rows
+            .into_iter()
+            .map(|o| PublicOpportunityPreview {
+                id: o.id,
+                title: o.title,
+                business_name: o.business_name,
+                career_field: o.career_field,
+                opportunity_type: o.opportunity_type,
+                work_mode: o.work_mode,
+                city: o.city,
+                budget_minor: o.budget_minor,
+                currency: o.currency,
+                is_priority: o.is_priority,
+                quota_total: o.quota_total,
+            })
+            .collect(),
+        talents: tal_rows
+            .into_iter()
+            .map(|t| PublicTalentPreview {
+                candidate_code: t.candidate_code,
+                career_field: t.career_field,
+                category: t.category,
+                city: t.city,
+                top_skills: serde_json::from_value(t.top_skills).unwrap_or_default(),
+                tier_level: t.tier_level,
+                is_verified: t.is_verified,
+                completed_gigs_count: t.completed_gigs_count,
+            })
+            .collect(),
+    }))
+}
