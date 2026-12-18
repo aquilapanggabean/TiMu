@@ -1,12 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import './EmployerDiscoverPage.css';
 import { useEntrance } from '../lib/motion';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowCounterClockwise,
+  ArrowLeft,
+  ArrowRight,
   ArrowSquareOut,
   Briefcase,
   Cards,
   ChatCircleText,
+  Check,
   CheckCircle,
   Crown,
   GraduationCap,
@@ -54,6 +58,135 @@ const QUICK_FIELD_CHIPS = [
 type DistanceFilter = 'all' | 'nearest' | '5' | '15' | '30' | '50';
 type DiscoverViewMode = 'swipe' | 'grid';
 
+/** Shared presentation for the three real profiles; only the front is interactive. */
+const SwipeTalentContent: React.FC<{
+  card: BlindTalentCardData;
+  isId: boolean;
+  active: boolean;
+  onSkip: () => void;
+  onSelect: () => void;
+}> = ({ card, isId, active, onSkip, onSelect }) => (
+  <div className="tf-paper">
+    <div className="tf-person">
+      <div className="tf-person-top">
+        <span className={`tf-lockdisc${card.isUnlocked ? ' tf-unlocked' : ''}`}>
+          {card.isUnlocked ? (
+            <LockOpen className="h-5 w-5" weight="bold" aria-hidden="true" />
+          ) : (
+            <Lock className="h-5 w-5" weight="bold" aria-hidden="true" />
+          )}
+        </span>
+        <div className="tf-identity">
+          <p className="tf-minor tf-privacy">
+            {card.isUnlocked ? 'Identitas Terbuka' : 'Identitas tersembunyi sampai dibuka'}
+          </p>
+          <h2 className="tf-name">
+            {card.isUnlocked && card.revealedIdentity
+              ? card.revealedIdentity.fullName
+              : `Talenta Anonim · ${card.talent.candidateCode}`}
+          </h2>
+        </div>
+        <Badge variant="emerald" className="tf-level">
+          Lv. <span className="font-mono-num">{card.talent.tierLevel}</span>
+          {card.talent.isVerified ? ' · Terverifikasi' : ''}
+        </Badge>
+      </div>
+      <p className="tf-location">
+        {card.talent.city} · {formatWorkModeAvailability(card.talent.workModes, isId)}
+        {card.talent.educationDetail ? ` · ${card.talent.educationDetail}` : ''}
+      </p>
+    </div>
+
+    <div className="tf-main">
+      <p className="tf-minor">Bidang &amp; Spesialisasi</p>
+      <h3 className="tf-role">{card.talent.careerField || card.talent.category}</h3>
+      <p className="tf-minor">3 Keahlian Utama</p>
+      <div className="tf-skills">
+        {card.talent.topSkills.slice(0, 3).map((skill) => <span key={skill}>{skill}</span>)}
+      </div>
+
+      <div className="tf-stats">
+        <div className="tf-fact">
+          <p className="tf-minor">
+            <Briefcase className="h-3.5 w-3.5 text-brand" weight="duotone" aria-hidden="true" />
+            Proyek Selesai
+          </p>
+          <p className="tf-project">
+            <span className="font-mono-num">{card.talent.completedGigsCount}</span>{' '}
+            proyek terverifikasi
+          </p>
+        </div>
+        <div className="tf-fact">
+          <p className="tf-minor">
+            <GraduationCap className="h-3.5 w-3.5 text-emerald-accent" weight="duotone" aria-hidden="true" />
+            Pelatihan &amp; Sertifikasi
+          </p>
+          <p className="tf-cert">
+            {card.talent.bootcampHistory || 'Siap proyek & evaluasi portofolio'}
+          </p>
+        </div>
+      </div>
+
+      {card.talent.experienceSummary && (
+        <p className="tf-summary">{card.talent.experienceSummary}</p>
+      )}
+
+      <div className="tf-reference">
+        <span className="tf-code">
+          {card.talent.candidateCode} · {card.talent.workModes.join(' / ')}
+        </span>
+        {card.talent.portfolioUrl && isSafeExternalUrl(card.talent.portfolioUrl) && (
+          <a
+            href={card.talent.portfolioUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            tabIndex={active ? undefined : -1}
+            className="tf-link"
+          >
+            <span>Pratinjau Portofolio</span>
+            <ArrowSquareOut className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
+          </a>
+        )}
+      </div>
+
+      <div className="tf-pair">
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          onClick={active ? onSkip : undefined}
+          tabIndex={active ? undefined : -1}
+          className="tf-button tf-pass"
+        >
+          <X className="h-4 w-4" weight="bold" aria-hidden="true" />
+          <span>Lewati</span>
+        </Button>
+        <Button
+          type="button"
+          variant="brand"
+          size="lg"
+          data-testid={active ? 'talent-select-btn' : undefined}
+          onClick={active ? onSelect : undefined}
+          tabIndex={active ? undefined : -1}
+          className="tf-button tf-contact"
+        >
+          {card.isUnlocked ? (
+            <>
+              <ChatCircleText className="h-4 w-4" weight="bold" aria-hidden="true" />
+              <span>Buka Chat &amp; Undang ke Proyek</span>
+            </>
+          ) : (
+            <>
+              <LockOpen className="h-4 w-4" weight="bold" aria-hidden="true" />
+              <span>Buka Kontak &amp; Undang (<span className="font-mono-num">1 Token</span>)</span>
+            </>
+          )}
+        </Button>
+      </div>
+    </div>
+  </div>
+);
+
 const DISTANCE_FILTER_OPTIONS: { value: DistanceFilter; label: string }[] = [
   { value: 'all', label: 'Semua / Remote' },
   { value: 'nearest', label: 'Terdekat (urut km)' },
@@ -99,6 +232,12 @@ export const EmployerDiscoverPage: React.FC = () => {
   const [isDragging, setIsDragging] = useState(false);
   const [swipeExitDir, setSwipeExitDir] = useState<'left' | 'right' | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
+  const deckRef = useRef<HTMLElement | null>(null);
+  const stackRef = useRef<HTMLDivElement | null>(null);
+  const frontCardRef = useRef<HTMLDivElement | null>(null);
+  const deckShellRef = useRef<HTMLDivElement | null>(null);
+  const bubbleActionsRef = useRef<HTMLDivElement | null>(null);
+  const bubbleSlotRef = useRef<HTMLDivElement | null>(null);
   const [promoDismissed, setPromoDismissed] = useState(false);
 
   const [confirmUnlockId, setConfirmUnlockId] = useState<string | null>(null);
@@ -162,7 +301,186 @@ export const EmployerDiscoverPage: React.FC = () => {
   }, [visibleDeck, skippedIds]);
 
   const activeSwipeCard = swipeQueue[0] ?? null;
-  const nextSwipeCard = swipeQueue[1] ?? null;
+  const leftSwipeProgress = Math.min(1, Math.max(0, -dragOffset.x / 95));
+  const rightSwipeProgress = Math.min(1, Math.max(0, dragOffset.x / 95));
+  const leftStampProgress = Math.min(1, Math.max(0, (-dragOffset.x - 45) / 50));
+  const rightStampProgress = Math.min(1, Math.max(0, (dragOffset.x - 45) / 50));
+
+  useLayoutEffect(() => {
+    const deck = deckRef.current;
+    const stack = stackRef.current;
+    if (viewMode !== 'swipe' || !deck || !stack) return;
+
+    // Measure the untransformed stack, never the rotating card's bounding box.
+    // These are the original prototype's geometry calculations.
+    const measure = () => {
+      const w = stack.offsetWidth;
+      const h = stack.offsetHeight;
+      if (!w || !h) return;
+      const room = Math.max(10, (deck.clientWidth - w) / 2 - 6);
+      const spread = Math.min(w * 0.08, room * 0.53);
+      const angle = Math.min(
+        9,
+        Math.asin(Math.min(1, 2 * (room - spread * 1.055) / h)) * 180 / Math.PI
+      );
+      const drop = -Math.min(h * 0.02, 15);
+      const topEdge = Math.ceil(Math.sin(angle * Math.PI / 180) * w / 2);
+      const properties = {
+        '--shift': `${spread}px`,
+        '--angle': `${angle}deg`,
+        '--drop': `${drop}px`,
+        '--info-gap': `${topEdge - drop + 12}px`,
+        '--air': `${Math.max(21, topEdge + drop + 18)}px`,
+      };
+      for (const [name, value] of Object.entries(properties)) {
+        if (deck.style.getPropertyValue(name) !== value) deck.style.setProperty(name, value);
+      }
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(deck);
+    observer.observe(stack);
+    return () => observer.disconnect();
+  }, [viewMode, activeSwipeCard?.talent.userId, loading, error]);
+
+  useLayoutEffect(() => {
+    const shell = deckShellRef.current;
+    const deck = deckRef.current;
+    const stack = stackRef.current;
+    const actions = bubbleActionsRef.current;
+    const slot = bubbleSlotRef.current;
+    const left = actions?.querySelector<HTMLButtonElement>('[data-action="skip"]');
+    const right = actions?.querySelector<HTMLButtonElement>('[data-action="select"]');
+    if (viewMode !== 'swipe' || !shell || !deck || !stack || !actions || !slot || !left || !right) return;
+
+    const measure = () => {
+      const w = stack.offsetWidth;
+      const h = stack.offsetHeight;
+      if (!w || !h) return;
+      const shift = parseFloat(deck.style.getPropertyValue('--shift')) || 0;
+      const angle = (parseFloat(deck.style.getPropertyValue('--angle')) || 0) * Math.PI / 180;
+      const drop = parseFloat(deck.style.getPropertyValue('--drop')) || 0;
+      let minX = -w / 2;
+      let maxX = w / 2;
+      let minY = 0;
+      let maxY = h;
+
+      // Include the full rotated rear profiles, not just the front card or its center edge.
+      for (let layer = 1; layer < Math.min(3, swipeQueue.length); layer++) {
+        const rotation = angle * (layer === 1 ? 1 : .95);
+        const x = shift * (layer === 1 ? -1 : 1.055);
+        const halfWidth = (w * Math.cos(rotation) + h * Math.sin(rotation)) / 2;
+        const halfHeight = (h * Math.cos(rotation) + w * Math.sin(rotation)) / 2;
+        minX = Math.min(minX, x - halfWidth);
+        maxX = Math.max(maxX, x + halfWidth);
+        minY = Math.min(minY, h / 2 + drop - halfHeight);
+        maxY = Math.max(maxY, h / 2 + drop + halfHeight);
+      }
+
+      const gap = 20;
+      const edgeAllowance = 16; // Reserve shadow/focus room beyond the maximum 1.10 scale.
+      const leftWidth = left.offsetWidth;
+      const rightWidth = right.offsetWidth;
+      const sideRoom = shell.clientWidth / 2;
+      const beside = sideRoom >= Math.max(
+        -minX + gap + leftWidth * 1.1 + edgeAllowance,
+        maxX + gap + rightWidth * 1.1 + edgeAllowance
+      );
+      const placement = beside ? 'side' : 'above';
+      if (deck.dataset.bubbles !== placement) deck.dataset.bubbles = placement;
+
+      const set = (name: string, value: string) => {
+        if (deck.style.getPropertyValue(name) !== value) deck.style.setProperty(name, value);
+      };
+      set('--bubble-row-width', beside ? `${maxX - minX + gap * 2 + leftWidth + rightWidth}px` : `${w}px`);
+      set('--bubble-row-left', beside ? `${deck.clientWidth / 2 + minX - gap - leftWidth}px` : `${(deck.clientWidth - w) / 2}px`);
+      // Read the wrapped row after its width changes; reserve its actual height on mobile.
+      set('--bubble-row-height', `${actions.offsetHeight}px`);
+      const deckTop = deck.getBoundingClientRect().top;
+      const y = beside
+        ? stack.getBoundingClientRect().top - deckTop + (minY + maxY) / 2
+        : slot.getBoundingClientRect().top - deckTop + actions.offsetHeight / 2;
+      set('--bubble-row-top', `${y}px`);
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const element of [shell, deck, stack, actions, left, right]) observer.observe(element);
+    return () => observer.disconnect();
+  }, [viewMode, activeSwipeCard?.talent.userId, swipeQueue.length, loading, error]);
+
+  useEffect(() => {
+    const card = frontCardRef.current;
+    if (
+      viewMode !== 'swipe' || !profile?.id || !card || loading || error ||
+      isDragging || swipeExitDir || confirmUnlockId || postUnlockCard ||
+      inviteModalCard || premiumModalOpen || document.visibilityState === 'hidden'
+    ) return;
+
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (motionPreference.matches || typeof card.animate !== 'function') return;
+    const storageKey = `timu:swipe-tutorial:v1:${profile.id}`;
+    try {
+      if (window.localStorage.getItem(storageKey) === '1') return;
+    } catch {
+      // Skip rather than replay on every visit when account persistence is unavailable.
+      return;
+    }
+
+    let animation: Animation | null = null;
+    let frame = 0;
+    const interactionEvents = ['pointerdown', 'touchstart', 'keydown', 'click', 'wheel', 'scroll', 'focusin'] as const;
+    const cleanup = () => {
+      window.cancelAnimationFrame(frame);
+      animation?.cancel();
+      for (const event of interactionEvents) window.removeEventListener(event, cancelTutorial, true);
+      motionPreference.removeEventListener('change', cancelTutorial);
+      document.removeEventListener('visibilitychange', cancelTutorial);
+    };
+    const cancelTutorial = () => {
+      try {
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        // Cancellation must still work if storage becomes unavailable.
+      }
+      cleanup();
+    };
+
+    // Capture input before React's swipe/button handlers, without consuming any events.
+    for (const event of interactionEvents) {
+      window.addEventListener(event, cancelTutorial, { capture: true, passive: true });
+    }
+    motionPreference.addEventListener('change', cancelTutorial);
+    document.addEventListener('visibilitychange', cancelTutorial);
+
+    // Deferring the persistent flag also makes StrictMode's setup/cleanup replay safe.
+    frame = window.requestAnimationFrame(() => {
+      try {
+        if (window.localStorage.getItem(storageKey) === '1') {
+          cleanup();
+          return;
+        }
+        window.localStorage.setItem(storageKey, '1');
+      } catch {
+        cleanup();
+        return;
+      }
+      // Individual translate leaves the existing drag/exit transform and state untouched.
+      animation = card.animate([
+        { translate: '0px 0px', offset: 0, easing: 'ease-in-out' },
+        { translate: '-16px 0px', offset: 1 / 3, easing: 'ease-in-out' },
+        { translate: '16px 0px', offset: 2 / 3, easing: 'ease-in-out' },
+        { translate: '0px 0px', offset: 1 },
+      ], { duration: 1500, iterations: 1 });
+      animation.onfinish = cleanup;
+    });
+
+    return cleanup;
+  }, [
+    viewMode, profile?.id, activeSwipeCard?.talent.userId, loading, error,
+    isDragging, swipeExitDir, confirmUnlockId, postUnlockCard, inviteModalCard, premiumModalOpen,
+  ]);
 
   const openChatRoute = useCallback(
     (conversationId?: string) => {
@@ -497,12 +815,15 @@ export const EmployerDiscoverPage: React.FC = () => {
           </Button>
         </div>
       ) : viewMode === 'swipe' ? (
+        <div ref={deckShellRef} className="tf-deck-shell">
         <section
+          id="timu-deck"
+          ref={deckRef}
           aria-label={isId ? 'Kartu Geser Talenta Anonim' : 'Anonymous Talent Swipe Deck'}
-          className="mx-auto max-w-[600px] space-y-4"
+          className="mx-auto space-y-4"
         >
           {!activeSwipeCard ? (
-            <div className="rounded-[var(--radius-lg)] border border-line-subtle bg-surface px-6 py-12 text-center shadow-card space-y-3">
+            <div className="mx-auto max-w-[600px] rounded-[var(--radius-lg)] border border-line-subtle bg-surface px-6 py-12 text-center shadow-card space-y-3">
               <h2 className="type-h2 text-ink">
                 Semua kandidat pada filter ini telah ditinjau
               </h2>
@@ -531,227 +852,149 @@ export const EmployerDiscoverPage: React.FC = () => {
             </div>
           ) : (
             <>
-              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-muted">
-                <div className="flex flex-wrap items-center gap-2">
-                  {(activeSwipeCard.isRookieSpotlight ||
-                    activeSwipeCard.talent.completedGigsCount === 0) && (
-                    <Badge variant="gold">Rookie Spotlight · Kesempatan Adil</Badge>
-                  )}
-                  {typeof activeSwipeCard.matchScore === 'number' && (
-                    <span className="font-mono-num text-ink">
-                      Kecocokan {Math.round(activeSwipeCard.matchScore)}%
-                    </span>
-                  )}
-                </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-subtle px-2.5 py-1 font-mono-num text-ink">
-                  <MapPin className="h-3.5 w-3.5 text-brand" weight="fill" aria-hidden="true" />
-                  {typeof activeSwipeCard.distanceKm === 'number'
-                    ? formatDistance(activeSwipeCard.distanceKm, 'km')
-                    : `Remote · ${activeSwipeCard.talent.timezone}`}
-                </span>
-              </div>
-
-              <div className="relative pt-1 pb-2">
-                {nextSwipeCard && (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-3 top-3 bottom-0 rounded-[var(--radius-lg)] border border-line-subtle bg-subtle/70 opacity-75"
-                  />
-                )}
-
-                <div
-                  key={activeSwipeCard.talent.userId}
-                  onPointerDown={handleCardPointerDown}
-                  onPointerMove={handleCardPointerMove}
-                  onPointerUp={finishCardDrag}
-                  onPointerCancel={finishCardDrag}
-                  style={{
-                    transform:
-                      swipeExitDir === 'left'
-                        ? 'translateX(-120%) rotate(-10deg)'
-                        : swipeExitDir === 'right'
-                        ? 'translateX(120%) rotate(10deg)'
-                        : `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) rotate(${dragOffset.x * 0.035}deg)`,
-                    opacity: swipeExitDir ? 0 : 1,
-                    transition: isDragging ? 'none' : 'transform 180ms ease-out, opacity 180ms ease-out',
-                    touchAction: 'pan-y',
-                  }}
-                  className="relative select-none cursor-grab active:cursor-grabbing rounded-[var(--radius-lg)] border border-line-subtle bg-surface shadow-focal overflow-hidden"
-                >
-                  {/* Visual drag stamp overlays */}
-                  {dragOffset.x <= -45 && (
-                    <div className="pointer-events-none absolute right-5 top-5 z-20 rounded-lg border-2 border-rose-500 bg-rose-50/95 px-3 py-1 text-xs font-extrabold tracking-wider text-rose-700">
-                      LEWATI
+              <div className="tf-stage">
+                <div className="tf-board">
+                  <div className="tf-info">
+                    <div className="tf-match">
+                      {(activeSwipeCard.isRookieSpotlight ||
+                        activeSwipeCard.talent.completedGigsCount === 0) && (
+                        <Badge variant="gold" className="tf-rookie">
+                          Rookie Spotlight · Kesempatan Adil
+                        </Badge>
+                      )}
+                      {typeof activeSwipeCard.matchScore === 'number' && (
+                        <span>Kecocokan <b className="font-mono-num">{Math.round(activeSwipeCard.matchScore)}%</b></span>
+                      )}
                     </div>
-                  )}
-                  {dragOffset.x >= 45 && (
-                    <div className="pointer-events-none absolute left-5 top-5 z-20 rounded-lg border-2 border-emerald-600 bg-emerald-soft/95 px-3 py-1 text-xs font-extrabold tracking-wider text-emerald-ink">
-                      {activeSwipeCard.isUnlocked ? 'BUKA CHAT' : 'BUKA KONTAK · 1 TOKEN'}
+                    <div className="tf-hint">
+                      <ArrowLeft weight="bold" aria-hidden="true" />
+                      <span id="tf-hint">Geser kartu</span>
+                      <ArrowRight weight="bold" aria-hidden="true" />
                     </div>
-                  )}
-
-                  {/* Top Identity Band */}
-                  <div className="border-b border-line-subtle bg-subtle/60 px-5 py-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
-                            activeSwipeCard.isUnlocked
-                              ? 'bg-emerald-soft text-emerald-ink'
-                              : 'bg-brand-soft text-brand'
-                          }`}
-                        >
-                          {activeSwipeCard.isUnlocked ? (
-                            <LockOpen className="h-5 w-5" weight="bold" aria-hidden="true" />
-                          ) : (
-                            <Lock className="h-5 w-5" weight="bold" aria-hidden="true" />
-                          )}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-semibold uppercase tracking-wide text-caption">
-                            {activeSwipeCard.isUnlocked
-                              ? 'Identitas Terbuka'
-                              : 'Identitas tersembunyi sampai dibuka'}
-                          </p>
-                          <h2 className="truncate font-display text-lg font-extrabold text-ink">
-                            {activeSwipeCard.isUnlocked && activeSwipeCard.revealedIdentity
-                              ? activeSwipeCard.revealedIdentity.fullName
-                              : `Talenta Anonim · ${activeSwipeCard.talent.candidateCode}`}
-                          </h2>
-                        </div>
-                      </div>
-
-                      <Badge variant="emerald">
-                        Lv. <span className="font-mono-num">{activeSwipeCard.talent.tierLevel}</span>
-                        {activeSwipeCard.talent.isVerified ? ' · Terverifikasi' : ''}
-                      </Badge>
-                    </div>
-
-                    <p className="mt-2.5 text-xs font-medium text-muted">
-                      {activeSwipeCard.talent.city} ·{' '}
-                      {formatWorkModeAvailability(activeSwipeCard.talent.workModes, isId)}
-                      {activeSwipeCard.talent.educationDetail
-                        ? ` · ${activeSwipeCard.talent.educationDetail}`
-                        : ''}
-                    </p>
-                  </div>
-
-                  {/* Card Body */}
-                  <div className="p-5 space-y-4">
-                    <div className="space-y-1">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-caption">
-                        Bidang &amp; Spesialisasi
-                      </p>
-                      <h3 className="type-h3 text-ink">
-                        {activeSwipeCard.talent.careerField || activeSwipeCard.talent.category}
-                      </h3>
-                    </div>
-
-                    <div className="space-y-2">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-caption">
-                        3 Keahlian Utama
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        {activeSwipeCard.talent.topSkills.slice(0, 3).map((skill) => (
-                          <span
-                            key={skill}
-                            className="inline-flex items-center rounded-[var(--radius-sm)] bg-brand-soft px-3 py-1.5 text-xs font-bold text-brand"
-                          >
-                            {skill}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div className="rounded-[var(--radius-md)] bg-canvas p-3.5 border border-line-subtle">
-                        <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-caption">
-                          <Briefcase className="h-3.5 w-3.5 text-brand" weight="duotone" aria-hidden="true" />
-                          Proyek Selesai
-                        </p>
-                        <p className="mt-1 text-sm font-bold text-ink">
-                          <span className="font-mono-num">
-                            {activeSwipeCard.talent.completedGigsCount}
-                          </span>{' '}
-                          proyek terverifikasi
-                        </p>
-                      </div>
-                      <div className="rounded-[var(--radius-md)] bg-canvas p-3.5 border border-line-subtle">
-                        <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-caption">
-                          <GraduationCap className="h-3.5 w-3.5 text-emerald-accent" weight="duotone" aria-hidden="true" />
-                          Pelatihan &amp; Sertifikasi
-                        </p>
-                        <p className="mt-1 text-xs font-semibold text-ink line-clamp-2">
-                          {activeSwipeCard.talent.bootcampHistory || 'Siap proyek & evaluasi portofolio'}
-                        </p>
-                      </div>
-                    </div>
-
-                    {activeSwipeCard.talent.experienceSummary && (
-                      <p className="type-body-sm text-muted leading-relaxed">
-                        {activeSwipeCard.talent.experienceSummary}
-                      </p>
-                    )}
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle pt-3 text-xs text-caption">
+                    <span className="tf-distance">
+                      <MapPin className="h-3.5 w-3.5 text-brand" weight="fill" aria-hidden="true" />
                       <span className="font-mono-num">
-                        {activeSwipeCard.talent.candidateCode} ·{' '}
-                        {activeSwipeCard.talent.workModes.join(' / ')}
+                        {typeof activeSwipeCard.distanceKm === 'number'
+                          ? formatDistance(activeSwipeCard.distanceKm, 'km')
+                          : `Remote · ${activeSwipeCard.talent.timezone}`}
                       </span>
-                      {activeSwipeCard.talent.portfolioUrl &&
-                        isSafeExternalUrl(activeSwipeCard.talent.portfolioUrl) && (
-                          <a
-                            href={activeSwipeCard.talent.portfolioUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-semibold text-brand hover:underline"
-                          >
-                            <span>Pratinjau Portofolio</span>
-                            <ArrowSquareOut className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
-                          </a>
-                        )}
-                    </div>
+                    </span>
+                  </div>
 
-                    {/* Primary Swipe / Jemput Bola Actions */}
-                    <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-12">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="lg"
-                        onClick={handleSkipCurrent}
-                        className="sm:col-span-4"
-                      >
-                        <X className="h-4 w-4" weight="bold" aria-hidden="true" />
-                        <span>Lewati</span>
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="brand"
-                        size="lg"
-                        data-testid="talent-select-btn"
-                        onClick={handleSelectCurrent}
-                        className="sm:col-span-8"
-                      >
-                        {activeSwipeCard.isUnlocked ? (
-                          <>
-                            <ChatCircleText className="h-4 w-4" weight="bold" aria-hidden="true" />
-                            <span>Buka Chat &amp; Undang ke Proyek</span>
-                          </>
-                        ) : (
-                          <>
-                            <LockOpen className="h-4 w-4" weight="bold" aria-hidden="true" />
-                            <span>
-                              Buka Kontak &amp; Undang (<span className="font-mono-num">1 Token</span>)
-                            </span>
-                          </>
-                        )}
-                      </Button>
-                    </div>
+                  <div ref={bubbleSlotRef} className="tf-bubble-slot" aria-hidden="true" />
+                  <div ref={stackRef} className="tf-stack">
+                    {swipeQueue.slice(0, 3).map((card, layer) => {
+                      const active = layer === 0;
+                      return (
+                        <div
+                          key={card.talent.userId}
+                          ref={active ? frontCardRef : undefined}
+                          className="tf-card"
+                          data-layer={layer}
+                          data-drag={active && isDragging ? '' : undefined}
+                          data-exiting={active && swipeExitDir ? swipeExitDir : undefined}
+                          aria-hidden={active ? undefined : true}
+                          inert={!active}
+                          onPointerDown={active ? handleCardPointerDown : undefined}
+                          onPointerMove={active ? handleCardPointerMove : undefined}
+                          onPointerUp={active ? finishCardDrag : undefined}
+                          onPointerCancel={active ? finishCardDrag : undefined}
+                          style={active ? {
+                            transform:
+                              swipeExitDir === 'left'
+                                ? 'translateX(-120%) rotate(-10deg)'
+                                : swipeExitDir === 'right'
+                                ? 'translateX(120%) rotate(10deg)'
+                                : `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) rotate(${dragOffset.x * 0.035}deg)`,
+                            opacity: swipeExitDir ? 0 : 1,
+                            // Keep exit aligned with the existing 180 ms skip timer.
+                            transition: isDragging
+                              ? 'none'
+                              : swipeExitDir
+                              ? 'transform 180ms ease-out, opacity 180ms ease-out'
+                              : undefined,
+                            touchAction: 'pan-y',
+                          } : undefined}
+                        >
+                          {active && (
+                            <>
+                              <div
+                                className="tf-swipe-overlay tf-swipe-overlay-pass"
+                                aria-hidden="true"
+                                style={{ opacity: leftSwipeProgress * 0.08 }}
+                              />
+                              <div
+                                className="tf-swipe-overlay tf-swipe-overlay-contact"
+                                aria-hidden="true"
+                                style={{ opacity: rightSwipeProgress * 0.08 }}
+                              />
+                              <div
+                                className="tf-stamp tf-stamp-pass"
+                                aria-hidden="true"
+                                style={{ opacity: leftStampProgress, transform: `scale(${0.94 + leftStampProgress * 0.06})` }}
+                              >
+                                <span className="tf-stamp-label">
+                                  <X weight="bold" aria-hidden="true" /> LEWATI
+                                </span>
+                              </div>
+                              <div
+                                className="tf-stamp tf-stamp-contact"
+                                aria-hidden="true"
+                                style={{ opacity: rightStampProgress, transform: `scale(${0.94 + rightStampProgress * 0.06})` }}
+                              >
+                                <span className="tf-stamp-label">
+                                  <Check weight="bold" aria-hidden="true" />
+                                  {card.isUnlocked ? 'BUKA CHAT' : 'BUKA KONTAK'}
+                                </span>
+                                {!card.isUnlocked && <span className="tf-stamp-token">1 Token</span>}
+                              </div>
+                            </>
+                          )}
+                          <SwipeTalentContent
+                            card={card}
+                            isId={isId}
+                            active={active}
+                            onSkip={handleSkipCurrent}
+                            onSelect={handleSelectCurrent}
+                          />
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-caption">
+              <div ref={bubbleActionsRef} className="tf-bubble-actions" data-dragging={isDragging ? '' : undefined}>
+                <button
+                  type="button"
+                  data-action="skip"
+                  className="tf-bubble tf-bubble-pass"
+                  onClick={handleSkipCurrent}
+                  style={{ '--bubble-progress': leftSwipeProgress } as React.CSSProperties}
+                >
+                  <ArrowLeft weight="bold" aria-hidden="true" />
+                  <span>Lewati</span>
+                </button>
+                <button
+                  type="button"
+                  data-action="select"
+                  className="tf-bubble tf-bubble-contact"
+                  onClick={handleSelectCurrent}
+                  style={{ '--bubble-progress': rightSwipeProgress } as React.CSSProperties}
+                >
+                  <span>{activeSwipeCard.isUnlocked ? 'Buka Chat' : 'Buka Kontak'}</span>
+                  <ArrowRight weight="bold" aria-hidden="true" />
+                </button>
+              </div>
+
+              {!activeSwipeCard.isUnlocked && (
+                <p className="tf-token-note">
+                  <Lock weight="regular" aria-hidden="true" />
+                  <span>Token hanya digunakan setelah kamu mengonfirmasi pembukaan kontak.</span>
+                </p>
+              )}
+
+              <div className="tf-footer flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-caption">
                 <span>
                   Tekan tombol di atas, geser kartu, atau panah ← / → ·{' '}
                   <strong className="font-mono-num text-ink">{swipeQueue.length}</strong> kandidat
@@ -771,6 +1014,7 @@ export const EmployerDiscoverPage: React.FC = () => {
             </>
           )}
         </section>
+        </div>
       ) : (
         <section
           aria-label={isId ? 'Daftar Kandidat Anonim' : 'Anonymous Talent Grid'}
