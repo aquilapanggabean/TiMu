@@ -316,7 +316,7 @@ export interface TokenPack {
 export const TOKEN_PACKS: TokenPack[] = [
   { id: 'pack_1', tokens: 1, priceIdrMinor: 10000, priceUsdMinor: 100 },
   { id: 'pack_5', tokens: 5, priceIdrMinor: 50000, priceUsdMinor: 500 },
-  { id: 'pack_15', tokens: 15, priceIdrMinor: 140000, priceUsdMinor: 1400, savingsLabel: 'Save 7%' },
+  { id: 'pack_15', tokens: 15, priceIdrMinor: 150000, priceUsdMinor: 1500 },
 ];
 
 export const SUBSCRIPTION_PRICING: Record<

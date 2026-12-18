@@ -1,138 +1,158 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
-
 :root,
 [data-theme="light"] {
   color-scheme: light;
 
+  /* ==========================================================================
+   * TiMu Design System v2 — "Warm Editorial Escrow" (Figma Single Source of Truth)
+   * Collection: TiMu / Colors (Light Mode) & TiMu / Tokens
+   * ========================================================================== */
+
   /* Surfaces */
-  --bg-canvas: #FAFBF6;
+  --bg-canvas: #FAF9F6;
   --bg-surface: #FFFFFF;
-  --bg-subtle: #EEF3E3;
+  --bg-subtle: #F2F0EC;
+  --bg-navy: #0F172A;
   --bg-elevated: #FFFFFF;
 
-  /* Borders */
-  --border-subtle: #E3E9D6;
-  --border-default: #E3E9D6;
-  --border-strong: #B8C79B;
-
-  /* Typography */
-  --text-primary: #1B2408;   /* 16.12:1 on #FFFFFF, 15.50:1 on #FAFBF6 */
-  --text-secondary: #4E5B31; /* 7.33:1 on #FFFFFF, 7.05:1 on #FAFBF6 */
+  /* Text & Borders */
+  --text-primary: #111827;
+  --text-secondary: #4B5563;
+  --text-muted: #6B7280;
+  --text-on-dark: #FFFFFF;
   --text-inverse: #FFFFFF;
 
-  /* Brand Olive */
-  --brand-primary: #3B4D0C;       /* 9.32:1 with #FFFFFF */
-  --brand-primary-hover: #2E3D09;
+  --border-subtle: #E6E2DA;
+  --border-default: #E6E2DA;
+  --border-strong: #CBD5E1;
+
+  /* Brand & Semantic */
+  --brand-primary: #3730A3;
+  --brand-primary-hover: #312E81;
   --brand-primary-text: #FFFFFF;
-  --brand-wallet: #233008;        /* 14.02:1 with #FFFFFF, 10.17:1 with #D5E0BE */
-  --brand-wallet-muted: #D5E0BE;
-  --brand-fresh: #8AA624;         /* Accent/progress/rings only, never behind white text */
-  --brand-mid: #8AA624;
-  --brand-soft: #EEF3E3;
+  --brand-soft: #EEF2FF;
 
-  /* Conversion Accent Gold */
-  --accent-gold: #FEA405;         /* 8.08:1 with #1B2408 */
-  --accent-gold-hover: #E89300;
-  --accent-gold-text: #1B2408;
-  --accent-gold-soft: #FEF3C7;
-  --accent-gold-soft-text: #854D0E; /* 6.15:1 on #FEF3C7 */
+  --accent-emerald: #059669;
+  --accent-emerald-soft: #ECFDF5;
+  --accent-emerald-ink: #065F46;
 
-  /* Semantic Status */
-  --status-success-bg: #ECFDF3;
-  --status-success-text: #166534;
-  --status-error-bg: #FEF3F2;
-  --status-error-text: #B42318;
-  --status-info-bg: #EEF5FC;
-  --status-info-text: #1D4E89;
+  --semantic-gold: #B45309;
+  --semantic-gold-hover: #92400E;
+  --semantic-gold-soft: #FEF3C7;
+  --semantic-gold-ink: #92400E;
 
-  /* Focus Ring */
-  --focus-ring: #FEA405;
+  --semantic-info: #0369A1;
+  --semantic-info-soft: #E0F2FE;
 
-  /* Selective Elevation */
-  --shadow-card: 0 12px 32px -12px rgba(27, 36, 8, 0.12);
-  --shadow-modal: 0 24px 56px -14px rgba(27, 36, 8, 0.22);
-  --shadow-nav: 0 -4px 20px rgba(27, 36, 8, 0.06);
-}
+  --semantic-danger: #DC2626;
+  --semantic-danger-soft: #FEF2F2;
+  --semantic-danger-ink: #991B1B;
 
-[data-theme="dark"],
-.dark {
-  color-scheme: dark;
+  /* Radius & Space Tokens */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
 
-  /* Surfaces */
-  --bg-canvas: #0F1407;
-  --bg-surface: #18200C;
-  --bg-subtle: #222D12;
-  --bg-elevated: #1E290E;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
 
-  /* Borders */
-  --border-subtle: #2E3C19;
-  --border-default: #2E3C19;
-  --border-strong: #4B6127;
+  /* Selective Elevation (Elevation/Card & Elevation/Focal) */
+  --elevation-card: 0 8px 24px -4px rgba(15, 23, 42, 0.06);
+  --elevation-focal: 0 20px 48px -10px rgba(15, 23, 42, 0.16);
+  --shadow-card: var(--elevation-card);
+  --shadow-focal: var(--elevation-focal);
+  --shadow-modal: var(--elevation-focal);
+  --shadow-nav: 0 -4px 20px rgba(15, 23, 42, 0.05);
 
-  /* Typography */
-  --text-primary: #F3F6EC;   /* 15.35:1 on #18200C */
-  --text-secondary: #B3C09A; /* 8.73:1 on #18200C */
-  --text-inverse: #0F1407;
+  /* Backward-compatible semantic aliases for existing domain pages */
+  --color-primary-main: var(--brand-primary);
+  --color-primary-hover: var(--brand-primary-hover);
+  --color-primary-soft: var(--brand-soft);
+  --color-on-primary: var(--brand-primary-text);
 
-  /* Brand Olive */
-  --brand-primary: #A3C23A;       /* 9.20:1 with #0F1407 */
-  --brand-primary-hover: #B4D34B;
-  --brand-primary-text: #0F1407;
-  --brand-wallet: #1E290E;
-  --brand-wallet-muted: #C7D4AE;
-  --brand-fresh: #8AA624;
-  --brand-mid: #8AA624;
-  --brand-soft: #222D12;
+  --color-secondary-main: var(--semantic-gold);
+  --color-secondary-dark: var(--semantic-gold-ink);
+  --color-secondary-soft: var(--semantic-gold-soft);
 
-  /* Conversion Accent Gold */
-  --accent-gold: #FEA405;         /* 9.37:1 with #0F1407 */
-  --accent-gold-hover: #FFB633;
-  --accent-gold-text: #0F1407;
-  --accent-gold-soft: #332609;
-  --accent-gold-soft-text: #FCD34D; /* 10.24:1 on #332609 */
+  --color-accent-main: var(--accent-emerald);
+  --color-accent-dark: var(--accent-emerald-ink);
+  --color-accent-soft: var(--accent-emerald-soft);
 
-  /* Semantic Status */
-  --status-success-bg: #132E1A;
-  --status-success-text: #7CE095;
-  --status-error-bg: #3A1512;
-  --status-error-text: #FDA29B;
-  --status-info-bg: #11263D;
-  --status-info-text: #8FC4FF;
+  --color-bg-canvas: var(--bg-canvas);
+  --color-bg-muted: var(--bg-subtle);
+  --color-surface-card: var(--bg-surface);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-input: var(--border-strong);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
 
-  /* Focus Ring */
-  --focus-ring: #FEA405;
+  --brand-wallet: var(--bg-navy);
+  --brand-wallet-muted: #CBD5E1;
+  --brand-fresh: var(--accent-emerald);
+  --brand-mid: var(--brand-primary);
 
-  /* Selective Elevation */
-  --shadow-card: 0 14px 36px -12px rgba(0, 0, 0, 0.5);
-  --shadow-modal: 0 24px 60px -12px rgba(0, 0, 0, 0.72);
-  --shadow-nav: 0 -4px 20px rgba(0, 0, 0, 0.42);
+  --accent-gold: var(--semantic-gold);
+  --accent-gold-hover: var(--semantic-gold-hover);
+  --accent-gold-text: #FFFFFF;
+  --accent-gold-soft: var(--semantic-gold-soft);
+  --accent-gold-soft-text: var(--semantic-gold-ink);
+
+  --status-success-bg: var(--accent-emerald-soft);
+  --status-success-text: var(--accent-emerald-ink);
+  --status-error-bg: var(--semantic-danger-soft);
+  --status-error-text: var(--semantic-danger-ink);
+  --status-info-bg: var(--semantic-info-soft);
+  --status-info-text: var(--semantic-info);
+
+  --focus-ring: var(--brand-primary);
 }
 
 @theme {
   --color-canvas: var(--bg-canvas);
   --color-surface: var(--bg-surface);
   --color-subtle: var(--bg-subtle);
+  --color-navy: var(--bg-navy);
+  --color-muted-bg: var(--bg-subtle);
   --color-elevated: var(--bg-elevated);
+
   --color-ink: var(--text-primary);
   --color-muted: var(--text-secondary);
+  --color-caption: var(--text-muted);
+  --color-on-dark: var(--text-on-dark);
   --color-inverse: var(--text-inverse);
 
   --color-brand: var(--brand-primary);
   --color-brand-hover: var(--brand-primary-hover);
   --color-brand-fg: var(--brand-primary-text);
+  --color-brand-soft: var(--brand-soft);
+  --color-primary-soft: var(--brand-soft);
   --color-wallet: var(--brand-wallet);
   --color-wallet-muted: var(--brand-wallet-muted);
-  --color-brand-fresh: var(--brand-fresh);
-  --color-brand-mid: var(--brand-mid);
-  --color-brand-soft: var(--brand-soft);
+  --color-brand-fresh: var(--accent-emerald);
+  --color-brand-mid: var(--brand-primary);
 
-  --color-gold: var(--accent-gold);
-  --color-gold-hover: var(--accent-gold-hover);
+  --color-emerald-accent: var(--accent-emerald);
+  --color-emerald-soft: var(--accent-emerald-soft);
+  --color-emerald-ink: var(--accent-emerald-ink);
+
+  --color-gold: var(--semantic-gold);
+  --color-gold-hover: var(--semantic-gold-hover);
   --color-gold-fg: var(--accent-gold-text);
-  --color-gold-soft: var(--accent-gold-soft);
-  --color-gold-soft-fg: var(--accent-gold-soft-text);
+  --color-gold-soft: var(--semantic-gold-soft);
+  --color-gold-soft-fg: var(--semantic-gold-ink);
+  --color-gold-ink: var(--semantic-gold-ink);
+
+  --color-info: var(--semantic-info);
+  --color-info-soft: var(--semantic-info-soft);
 
   --color-line-subtle: var(--border-subtle);
   --color-line: var(--border-default);
@@ -145,11 +165,18 @@
   --color-status-info-bg: var(--status-info-bg);
   --color-status-info-text: var(--status-info-text);
 
-  --font-display: "Bricolage Grotesque", system-ui, sans-serif;
-  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
 
-  --shadow-card: var(--shadow-card);
-  --shadow-modal: var(--shadow-modal);
+  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --shadow-card: var(--elevation-card);
+  --shadow-focal: var(--elevation-focal);
+  --shadow-modal: var(--elevation-focal);
   --shadow-nav: var(--shadow-nav);
 }
 
@@ -159,82 +186,204 @@
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     font-size: 16px;
+    scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
   }
 
-  /* Easy Mode (Mode Sederhana): +20% base typography & generous spacing for senior UMKM users */
+  /* Mode Sederhana (Easy Mode): total high-clarity, spacious, senior-friendly visual transformation */
+  html[data-easy-mode="true"],
   html.easy-mode {
-    font-size: 19.2px;
+    font-size: 18px;
+    --bg-canvas: #F5F2EA;
+    --border-subtle: #D5D0C5;
+    --border-default: #C9C3B6;
+    --border-strong: #94A3B8;
+    --elevation-card: 0 10px 28px -6px rgba(15, 23, 42, 0.09);
   }
 
-  html.easy-mode button,
-  html.easy-mode input,
+  html[data-easy-mode="true"] input:not([type="checkbox"]):not([type="radio"]),
+  html[data-easy-mode="true"] select,
+  html[data-easy-mode="true"] textarea,
+  html.easy-mode input:not([type="checkbox"]):not([type="radio"]),
   html.easy-mode select,
   html.easy-mode textarea {
-    line-height: 1.45;
+    min-height: 52px;
+    border-width: 2px;
+    border-color: var(--border-strong);
+    border-radius: var(--radius-md);
+    font-size: 1rem;
   }
 
-  h1, h2 {
+  html[data-easy-mode="true"] button[type="submit"],
+  html[data-easy-mode="true"] .easy-cta,
+  html.easy-mode button[type="submit"],
+  html.easy-mode .easy-cta {
+    min-height: 52px;
+    font-weight: 700;
+  }
+
+  h1, h2, h3 {
     font-family: var(--font-display);
     letter-spacing: -0.02em;
     text-wrap: balance;
   }
 
-  /* Pointer affordance on all interactive controls */
+  select {
+    padding-top: 0;
+    padding-bottom: 0;
+    line-height: normal;
+  }
+
+  /* Interactive pointer affordance on every native and ARIA control */
   button:not(:disabled),
   a[href],
+  summary,
   select:not(:disabled),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
   label[for],
   [role="button"]:not([aria-disabled="true"]),
   [role="tab"],
-  [role="radio"] {
+  [role="radio"],
+  [role="switch"] {
     cursor: pointer;
   }
 
   button:disabled,
+  select:disabled,
+  input:disabled,
   [aria-disabled="true"] {
     cursor: not-allowed;
     opacity: 0.48;
   }
 
-  /* Visible 2px harvest-gold focus ring across Light and Dark modes */
+  /* Visible 3px Indigo focus indicator across Light and Dark modes */
   :focus-visible {
-    outline: 2px solid var(--focus-ring);
+    outline: 3px solid var(--focus-ring);
     outline-offset: 2px;
   }
 }
 
+/* ============================================================================
+ * TiMu v2 Figma Text Styles
+ * ============================================================================ */
+
+/* Display/Hero: Plus Jakarta Sans ExtraBold 52/58 -0.025em (Mobile 36/42) */
 .type-display {
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: clamp(2rem, 1.35rem + 2.2vw, 3.125rem);
-  line-height: 1.08;
+  font-size: clamp(2.25rem, 1.75rem + 1.8vw, 3.25rem);
+  line-height: 1.115;
   letter-spacing: -0.025em;
   text-wrap: balance;
 }
 
+/* Heading/H1: Plus Jakarta Sans ExtraBold 36/42 -0.02em (Mobile 28/34) */
 .type-h1 {
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: clamp(1.625rem, 1.3rem + 1.1vw, 2.25rem);
-  line-height: 1.15;
+  font-size: clamp(1.75rem, 1.45rem + 1.1vw, 2.25rem);
+  line-height: 1.167;
   letter-spacing: -0.02em;
   text-wrap: balance;
 }
 
+/* Heading/H2: Plus Jakarta Sans Bold 24/32 -0.015em */
 .type-h2 {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: clamp(1.125rem, 1rem + 0.5vw, 1.375rem);
-  line-height: 1.25;
+  font-size: 1.5rem;
+  line-height: 2rem;
   letter-spacing: -0.015em;
+}
+
+/* Heading/H3: Plus Jakarta Sans Bold 18/25 -0.01em */
+.type-h3 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.125rem;
+  line-height: 1.5625rem;
+  letter-spacing: -0.01em;
+}
+
+/* Body/Large: Inter Regular 17/27 */
+.type-body-lg {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: 1.0625rem;
+  line-height: 1.6875rem;
+}
+
+/* Body/Base: Inter Regular 15/23 */
+.type-body {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: 0.9375rem;
+  line-height: 1.4375rem;
+}
+
+/* Body/Small: Inter Regular 13/19 */
+.type-body-sm {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: 0.8125rem;
+  line-height: 1.1875rem;
+}
+
+/* Label/UI: Inter SemiBold 13/18 */
+.type-label-ui {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+/* Label/Micro: Inter SemiBold 11/15 +0.02em */
+.type-label-micro {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 0.6875rem;
+  line-height: 0.9375rem;
+  letter-spacing: 0.02em;
+}
+
+/* Mono/Metric: JetBrains Mono Bold 26/32 -0.01em tabular-nums */
+.type-mono-metric {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 1.625rem;
+  line-height: 2rem;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Mono/Number: JetBrains Mono Bold 14/20 tabular-nums */
+.type-mono-num {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle skeleton shimmer obeying reduced motion */
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Subtle skeleton loading state obeying reduced motion */
 @keyframes timu-skeleton-pulse {
   0%, 100% {
     opacity: 1;
@@ -249,7 +398,88 @@
   animation: timu-skeleton-pulse 1.6s ease-in-out infinite;
 }
 
+/* Micro-animations for Jira Board, Mode Sederhana transitions & Approval feedback */
+@keyframes timu-pop-in {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes timu-fade-slide {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes timu-approve-burst {
+  0% {
+    transform: scale(0.98);
+    box-shadow: 0 0 0 0 rgba(5, 150, 105, 0.45);
+  }
+  45% {
+    transform: scale(1.015);
+    box-shadow: 0 0 0 12px rgba(5, 150, 105, 0);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(5, 150, 105, 0);
+  }
+}
+
+@keyframes timu-float-gentle {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.animate-pop-in {
+  animation: timu-pop-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-fade-slide {
+  animation: timu-fade-slide 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-approve-burst {
+  animation: timu-approve-burst 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-float-gentle {
+  animation: timu-float-gentle 3.2s ease-in-out infinite;
+}
+
+.timu-card-interactive {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease;
+}
+
+.timu-card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px -8px rgba(15, 23, 42, 0.12);
+}
+
+.timu-card-interactive:active {
+  transform: translateY(0) scale(0.99);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   *,
   *::before,
   *::after {
@@ -266,6 +496,32 @@
   }
   body {
     background: #FFFFFF !important;
-    color: #1B2408 !important;
+    color: #111827 !important;
   }
 }
+
+/* shadcn/ui semantic tokens mapped to the TiMu design system */
+@theme inline {
+  --color-background: var(--bg-canvas);
+  --color-foreground: var(--text-primary);
+  --color-card: var(--bg-surface);
+  --color-card-foreground: var(--text-primary);
+  --color-popover: var(--bg-surface);
+  --color-popover-foreground: var(--text-primary);
+  --color-primary: var(--brand-primary);
+  --color-primary-foreground: var(--brand-primary-text);
+  --color-secondary: var(--bg-subtle);
+  --color-secondary-foreground: var(--text-primary);
+  --color-muted-foreground: var(--text-muted);
+  --color-accent: var(--bg-subtle);
+  --color-accent-foreground: var(--text-primary);
+  --color-destructive: var(--semantic-danger);
+  --color-border: var(--border-subtle);
+  --color-input: var(--border-strong);
+  --color-ring: var(--brand-primary);
+}
+
+@layer base {
+  *, ::after, ::before { border-color: var(--border-subtle); }
+}
+

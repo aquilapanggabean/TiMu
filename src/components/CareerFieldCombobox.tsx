@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Plus, Search, X } from 'lucide-react';
+import { CaretDown, Check, MagnifyingGlass, Plus, X } from '@phosphor-icons/react';
 import { GROUPED_CAREER_FIELDS, getCareerGroupForField } from '../lib/domain';
 
 interface CareerFieldComboboxProps {
@@ -112,7 +112,7 @@ export const CareerFieldCombobox: React.FC<CareerFieldComboboxProps> = ({
       </div>
 
       <div className="relative">
-        <Search
+        <MagnifyingGlass
           className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
           aria-hidden="true"
         />
@@ -154,7 +154,7 @@ export const CareerFieldCombobox: React.FC<CareerFieldComboboxProps> = ({
             aria-label="Buka daftar bidang karier"
             className="rounded-lg p-1.5 text-muted hover:bg-subtle hover:text-ink"
           >
-            <ChevronDown
+            <CaretDown
               className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`}
               aria-hidden="true"
             />

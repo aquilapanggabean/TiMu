@@ -1,119 +1,85 @@
-import React, { useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
+import React from 'react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { X } from '@phosphor-icons/react';
+import { cn } from '../lib/utils';
 
 interface ModalProps {
   open: boolean;
   onClose: () => void;
   title: string;
   description?: string;
+  badge?: React.ReactNode;
   children: React.ReactNode;
   variant?: 'dialog' | 'drawer';
   maxWidthClass?: string;
 }
 
+/**
+ * Overlay Modal (Figma M1 node 10:556 & M2 node 10:566)
+ * Uses Elevation/Focal (0 20px 48px -10px rgba(15, 23, 42, 0.16)), radius/xl (24px),
+ * border/strong (#CBD5E1), p-7 (28px), and Escape / Close affordance.
+ */
 export const Modal: React.FC<ModalProps> = ({
   open,
   onClose,
   title,
   description,
+  badge,
   children,
   variant = 'dialog',
-  maxWidthClass = 'max-w-lg',
+  maxWidthClass = 'max-w-[520px]',
 }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    previousFocusRef.current = document.activeElement as HTMLElement | null;
-
-    const focusTimer = window.setTimeout(() => {
-      const firstFocusable = containerRef.current?.querySelector<HTMLElement>(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      );
-      firstFocusable?.focus();
-    }, 10);
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-        return;
-      }
-      if (e.key === 'Tab' && containerRef.current) {
-        const focusables = Array.from(
-          containerRef.current.querySelectorAll<HTMLElement>(
-            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
-          )
-        );
-        if (focusables.length === 0) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    return () => {
-      window.clearTimeout(focusTimer);
-      document.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = prevOverflow;
-      previousFocusRef.current?.focus();
-    };
-  }, [open, onClose]);
-
-  if (!open) return null;
-
   const isDrawer = variant === 'drawer';
 
   return (
-    <div
-      className={`fixed inset-0 z-50 flex ${
-        isDrawer ? 'justify-end items-stretch' : 'items-end sm:items-center justify-center sm:p-4'
-      } bg-black/50 backdrop-blur-[2px]`}
-      role="presentation"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+    <DialogPrimitive.Root
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
       }}
     >
-      <div
-        ref={containerRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="timu-modal-title"
-        className={
-          isDrawer
-            ? `relative flex h-full w-full ${maxWidthClass} flex-col border-l border-line bg-surface text-ink shadow-modal`
-            : `relative w-full ${maxWidthClass} max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-line bg-surface text-ink shadow-modal safe-bottom`
-        }
-      >
-        <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-line-subtle bg-surface px-5 py-4">
-          <div>
-            <h2 id="timu-modal-title" className="text-base font-bold text-ink">
-              {title}
-            </h2>
-            {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close dialog"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-line text-muted hover:bg-subtle hover:text-ink transition-colors"
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[#0B0F19]/60 backdrop-blur-[2px]" />
+        <div
+          className={cn(
+            'fixed inset-0 z-50 flex',
+            isDrawer
+              ? 'justify-end items-stretch'
+              : 'items-end sm:items-center justify-center sm:p-4 overflow-y-auto'
+          )}
+        >
+          <DialogPrimitive.Content
+            className={cn(
+              'relative flex flex-col border border-line-strong bg-surface text-ink shadow-focal focus:outline-none',
+              isDrawer
+                ? `h-full w-full ${maxWidthClass} border-l`
+                : `w-full ${maxWidthClass} max-h-[92vh] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] safe-bottom`
+            )}
           >
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
+            <div className="flex items-start justify-between gap-4 px-6 pt-6 sm:px-7 sm:pt-7">
+              <div className="min-w-0 space-y-2.5">
+                {badge && <div>{badge}</div>}
+                <DialogPrimitive.Title className="type-h2 text-ink">
+                  {title}
+                </DialogPrimitive.Title>
+                {description && (
+                  <DialogPrimitive.Description className="type-body text-muted">
+                    {description}
+                  </DialogPrimitive.Description>
+                )}
+              </div>
+              <DialogPrimitive.Close
+                type="button"
+                aria-label="Tutup dialog"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-subtle text-muted hover:text-ink transition-colors"
+              >
+                <X className="h-5 w-5" weight="bold" aria-hidden="true" />
+              </DialogPrimitive.Close>
+            </div>
+            <div className="flex-1 overflow-y-auto px-6 pb-6 pt-5 sm:px-7 sm:pb-7">{children}</div>
+          </DialogPrimitive.Content>
         </div>
-        <div className="flex-1 overflow-y-auto p-5">{children}</div>
-      </div>
-    </div>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 };

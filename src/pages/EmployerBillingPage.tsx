@@ -1,16 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Crown,
-  Edit3,
-  LogOut,
-  Moon,
+  PencilSimple as Edit3,
   ShieldCheck,
-  Sun,
-  UserRound,
-} from 'lucide-react';
+  SignOut as LogOut,
+  UserCircle as UserRound,
+} from '@phosphor-icons/react';
+import { toast } from 'sonner';
 import { useWorkspace } from '../context/WorkspaceContext';
-import type { CurrencyCode, WorkspaceMode } from '../types/timu';
+import { fetchComplianceProfile, saveComplianceProfile } from '../lib/complianceApi';
+import type { ComplianceProfile, LegalEntityType, WorkspaceMode } from '../types/timu';
 import {
   TOKEN_PACKS,
   formatMoney,
@@ -19,6 +19,9 @@ import {
   isDualModeAccount,
 } from '../lib/domain';
 import { DualModeSwitcher } from '../components/DualModeSwitcher';
+import { DeleteAccountSection } from '../components/DeleteAccountSection';
+import { EscrowDummyModal } from '../components/EscrowDummyModal';
+import { preloadMidtransSnapScript } from '../lib/midtransSnap';
 import { Modal } from '../components/Modal';
 import { RoleActivationModal } from '../components/RoleActivationModal';
 import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
@@ -27,18 +30,17 @@ export const EmployerBillingPage: React.FC = () => {
   const navigate = useNavigate();
   const {
     locale,
-    setLocale,
     currency,
-    setCurrency,
-    theme,
-    toggleTheme,
     loading,
     error,
     retryLoad,
     profile,
     employerProfile,
+    paymentProviders,
+    isDemoWorkspace,
     tokenLedger,
     buyTokenPack,
+    sandboxTopUpWallet,
     activateSubscription,
     saveEmployerProfile,
     switchMode,
@@ -46,43 +48,141 @@ export const EmployerBillingPage: React.FC = () => {
   } = useWorkspace();
 
   const isId = locale === 'id';
+  const isTestingTopUpAccount =
+    (profile?.email || '').trim().toLowerCase() === 'alwansuryadi25@gmail.com';
   const [busy, setBusy] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [addRoleTarget, setAddRoleTarget] = useState<WorkspaceMode | null>(null);
   const [businessName, setBusinessName] = useState(employerProfile?.businessName || 'Kopi Senja');
   const [industry, setIndustry] = useState(employerProfile?.industry || 'Food & Beverage');
+  const [compliance, setCompliance] = useState<ComplianceProfile | null>(null);
+  const [taxEntityType, setTaxEntityType] = useState<LegalEntityType>('individual');
+  const [taxNikNpwp, setTaxNikNpwp] = useState('');
+  const [taxAddress, setTaxAddress] = useState('');
+  const [savingTax, setSavingTax] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void fetchComplianceProfile()
+      .then((cp) => {
+        if (!active) return;
+        setCompliance(cp);
+        setTaxEntityType(cp.legalEntityType);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSaveEmployerTax = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingTax(true);
+    try {
+      const updated = await saveComplianceProfile({
+        legalEntityType: taxEntityType,
+        nikNpwp16: taxNikNpwp.trim() || undefined,
+        taxAddress: taxAddress.trim() || undefined,
+      });
+      setCompliance(updated);
+      setTaxNikNpwp('');
+      setTaxAddress('');
+      toast.success('Profil pajak UMKM berhasil dienkripsi dan diperbarui.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal memperbarui profil pajak UMKM.');
+    } finally {
+      setSavingTax(false);
+    }
+  };
   const [city, setCity] = useState(employerProfile?.city || 'Bandung');
   const [timezone, setTimezone] = useState(employerProfile?.timezone || 'UTC+7');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [dummyCheckout, setDummyCheckout] = useState<{
+    title: string;
+    subtitle: string;
+    amountMinor: number;
+    run: () => Promise<{ ok: boolean; error?: string }>;
+  } | null>(null);
 
-  const handleBuyPack = async (packId: 'pack_1' | 'pack_5' | 'pack_15') => {
-    setBusy(true);
-    setFeedback(null);
-    const res = await buyTokenPack(packId, currency);
-    setBusy(false);
-    if (res.ok) {
-      setFeedback({
-        type: 'success',
-        text: isId ? 'Token berhasil ditambahkan ke saldo UMKM.' : 'Tokens added to your balance.',
-      });
-    } else {
-      setFeedback({ type: 'error', text: res.error || 'Unable to top up Tokens.' });
+  const useMidtransSnap =
+    Boolean(paymentProviders?.midtransClientKey && paymentProviders?.asyncSnap) &&
+    !isDemoWorkspace &&
+    currency === 'IDR';
+
+  useEffect(() => {
+    if (useMidtransSnap && paymentProviders?.midtransClientKey) {
+      preloadMidtransSnapScript(paymentProviders.midtransClientKey, paymentProviders.isSandbox);
     }
+  }, [useMidtransSnap, paymentProviders?.midtransClientKey, paymentProviders?.isSandbox]);
+
+  const handleBuyPack = (packId: 'pack_1' | 'pack_5' | 'pack_15') => {
+    const pack = TOKEN_PACKS.find((p) => p.id === packId) || TOKEN_PACKS[0];
+    const amountMinor = getTokenPackPriceMinor(pack, currency);
+    setFeedback(null);
+
+    const runBuy = async () => {
+      setBusy(true);
+      try {
+        const res = await buyTokenPack(packId, currency);
+        if (res.ok) {
+          setFeedback({ type: 'success', text: 'Token berhasil ditambahkan ke saldo UMKM.' });
+          toast.success(`${pack.tokens} Token berhasil ditambahkan ke saldo UMKM.`);
+        } else {
+          setFeedback({ type: 'error', text: res.error || 'Gagal menambah saldo Token.' });
+        }
+        return res;
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    if (useMidtransSnap) {
+      void runBuy();
+      return;
+    }
+
+    setDummyCheckout({
+      title: `Isi Saldo · ${pack.tokens} Token UMKM`,
+      subtitle: 'Pembayaran Token UMKM diproses langsung melalui Midtrans / Mode Demo.',
+      amountMinor,
+      run: runBuy,
+    });
   };
 
-  const handlePlan = async (planType: 'employer_premium' | 'verification_badge') => {
-    setBusy(true);
+  const handlePlan = (planType: 'employer_premium' | 'verification_badge') => {
+    const amountMinor = getSubscriptionPriceMinor(planType, currency);
     setFeedback(null);
-    const res = await activateSubscription(planType, currency, 'employer');
-    setBusy(false);
-    if (res.ok) {
-      setFeedback({
-        type: 'success',
-        text: isId ? 'Paket berhasil diaktifkan.' : 'Plan activated successfully.',
-      });
-    } else {
-      setFeedback({ type: 'error', text: res.error || 'Unable to activate plan.' });
+
+    const runPlan = async () => {
+      setBusy(true);
+      try {
+        const res = await activateSubscription(planType, currency, 'employer');
+        if (res.ok) {
+          setFeedback({ type: 'success', text: 'Paket berhasil diaktifkan.' });
+          toast.success('Paket berhasil diaktifkan.');
+        } else {
+          setFeedback({ type: 'error', text: res.error || 'Gagal mengaktifkan paket.' });
+        }
+        return res;
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    if (useMidtransSnap) {
+      void runPlan();
+      return;
     }
+
+    setDummyCheckout({
+      title:
+        planType === 'employer_premium'
+          ? 'Aktivasi UMKM Prioritas'
+          : 'Aktivasi Lencana Terverifikasi',
+      subtitle: 'Aktivasi paket diproses langsung di dalam aplikasi TiMu.',
+      amountMinor,
+      run: runPlan,
+    });
   };
 
   const handleSaveBusiness = async (e: React.FormEvent) => {
@@ -158,7 +258,7 @@ export const EmployerBillingPage: React.FC = () => {
             </div>
             <div>
               <h2 className="font-display text-xl font-extrabold text-ink">
-                {employerProfile?.businessName || 'Kopi Senja'}
+                {employerProfile?.businessName || profile?.fullName || 'Usaha UMKM'}
               </h2>
               <p className="text-xs text-muted">
                 {employerProfile?.industry} · {employerProfile?.city}
@@ -232,46 +332,69 @@ export const EmployerBillingPage: React.FC = () => {
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => handleBuyPack('pack_5')}
-            className="min-h-[44px] rounded-xl bg-gold px-5 text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
-          >
-            {isId ? '+ Isi 5 Token' : '+ Top Up 5 Tokens'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {isTestingTopUpAccount && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  void (async () => {
+                    setBusy(true);
+                    const res = await sandboxTopUpWallet({ amountMinor: 0, addTokens: 50 });
+                    setBusy(false);
+                    if (res.ok) {
+                      toast.success('Saldo testing +50 Token UMKM ditambahkan.');
+                    } else {
+                      toast.error(res.error || 'Gagal menambah token testing.');
+                    }
+                  })();
+                }}
+                className="min-h-[44px] rounded-xl border border-brand/30 bg-brand-soft px-4 text-xs font-extrabold text-brand hover:bg-brand hover:text-brand-fg transition-colors"
+              >
+                +50 Token (Testing)
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => handleBuyPack('pack_5')}
+              className="min-h-[44px] rounded-xl bg-gold px-5 text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+            >
+              {isId ? '+ Isi 5 Token' : '+ Top Up 5 Tokens'}
+            </button>
+          </div>
         </div>
 
         {/* Token Usage Guide: 1 Token vs 5 Token vs 10 Token */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-2xl border border-line bg-subtle p-3.5">
             <p className="text-xs font-extrabold text-ink">
-              {isId ? 'Jemput Bola Talenta — 1 Token' : 'Talent Outreach — 1 Token'}
+              {isId ? 'Jemput Bola / Buka Kontak · 1 Token' : 'Talent Outreach · 1 Token'}
             </p>
             <p className="mt-1 text-xs text-muted leading-relaxed">
               {isId
-                ? 'Membuka profil lengkap, portofolio, dan ruang Chat langsung untuk mengundang 1 talenta.'
-                : 'Reveals full identity, portfolio, and opens Chat to invite 1 talent directly.'}
+                ? '1 Token per talenta untuk membuka identitas lengkap & ruang Chat langsung. Auto-Refund 100% jika tidak direspons atau tidak sepakat.'
+                : '1 Token per talent to reveal full identity & open direct Chat. 100% Auto-Refund if unanswered or no agreement.'}
             </p>
           </div>
           <div className="rounded-2xl border border-line bg-subtle p-3.5">
             <p className="text-xs font-extrabold text-ink">
-              {isId ? 'Proyek Satuan (1 Orang) — 5 Token' : 'Solo Project (1 Talent) — 5 Tokens'}
+              {isId ? 'Proyek Individu (Kuota 1 Orang) · 5 Token' : 'Individual Project (Quota 1) · 5 Tokens'}
             </p>
             <p className="mt-1 text-xs text-muted leading-relaxed">
               {isId
-                ? 'Tayangkan proyek satuan & langsung buka profil, portofolio, dan chat semua pelamar gratis.'
-                : 'Publishes a solo project & automatically reveals all applicants, portfolios, and chat.'}
+                ? '5 Token per proyek untuk menayangkan proyek individu ber-Escrow dan membuka seluruh pelamar otomatis.'
+                : '5 Tokens per project to publish a solo Escrow project and reveal all applicants automatically.'}
             </p>
           </div>
           <div className="rounded-2xl border border-line bg-subtle p-3.5">
             <p className="text-xs font-extrabold text-ink">
-              {isId ? 'Part-Time, Full-Time & Tim — 10 Token' : 'Part-Time, Full-Time & Team — 10 Tokens'}
+              {isId ? 'Proyek Tim (Kuota > 1 Orang) · 10 Token' : 'Team Project (Quota > 1) · 10 Tokens'}
             </p>
             <p className="mt-1 text-xs text-muted leading-relaxed">
               {isId
-                ? 'Untuk lowongan Part-Time/Full-Time atau proyek tim (>1 orang), semua pelamar langsung terbuka penuh.'
-                : 'For Part-Time/Full-Time hires or team projects (>1 talent), all applicants open automatically.'}
+                ? '10 Token per proyek untuk proyek tim (>1 orang) atau lowongan Part-Time/Full-Time; semua pelamar langsung terbuka penuh.'
+                : '10 Tokens per project for team projects (>1 talent) or Part-Time/Full-Time roles; all applicants open automatically.'}
             </p>
           </div>
         </div>
@@ -323,7 +446,72 @@ export const EmployerBillingPage: React.FC = () => {
               );
             })}
           </div>
+          <p className="text-xs text-muted">
+            {isId
+              ? 'Token UMKM merupakan kuota hak akses fitur SaaS prabayar (utility service credits) non-tunai untuk membuka profil Blind Discovery dan menayangkan proyek—bukan instrumen uang elektronik (PBI 10/2025).'
+              : 'SME Tokens are prepaid non-cash SaaS utility service credits—not e-money.'}
+          </p>
         </div>
+
+        {/* UMKM Tax Metadata (PSAK 115 / PMK 168/2023 / PMK 131/2024) */}
+        <form
+          onSubmit={handleSaveEmployerTax}
+          className="rounded-2xl border border-line bg-canvas p-4 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-sm font-extrabold text-ink">
+                Profil Pajak UMKM (NIK / NPWP 16 Digit &amp; Subjek Hukum)
+              </h3>
+              <p className="text-xs text-muted">
+                Dipakai untuk memisahkan Invoice Jasa Talenta dan Kuitansi Biaya Platform 10% (PSAK
+                115 / Coretax).
+              </p>
+            </div>
+            {compliance?.nikNpwpMasked && (
+              <span className="font-mono-num rounded-lg bg-subtle px-2.5 py-1 text-xs font-bold text-ink">
+                {compliance.legalEntityType} · {compliance.nikNpwpMasked}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <select
+              aria-label="Subjek Hukum UMKM"
+              value={taxEntityType}
+              onChange={(e) => setTaxEntityType(e.target.value as LegalEntityType)}
+              className="min-h-[42px] rounded-xl border border-line-strong bg-surface px-3 text-sm text-ink"
+            >
+              <option value="individual">UMKM Orang Pribadi</option>
+              <option value="company_cv">Badan Usaha (CV)</option>
+              <option value="company_pt">Badan Usaha (PT)</option>
+            </select>
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={16}
+              value={taxNikNpwp}
+              onChange={(e) => setTaxNikNpwp(e.target.value)}
+              placeholder="NIK / NPWP 16 digit"
+              className="min-h-[42px] rounded-xl border border-line-strong bg-surface px-3 font-mono-num text-sm text-ink"
+            />
+            <input
+              type="text"
+              value={taxAddress}
+              onChange={(e) => setTaxAddress(e.target.value)}
+              placeholder="Alamat korespondensi pajak"
+              className="min-h-[42px] rounded-xl border border-line-strong bg-surface px-3 text-sm text-ink"
+            />
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={savingTax}
+              className="min-h-[40px] rounded-xl bg-brand px-4 text-xs font-bold text-brand-fg hover:bg-brand-hover"
+            >
+              {savingTax ? 'Menyimpan...' : 'Simpan Metadata Pajak UMKM'}
+            </button>
+          </div>
+        </form>
 
         {/* Upgrades Grid */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -409,51 +597,10 @@ export const EmployerBillingPage: React.FC = () => {
       {/* 4. App Preferences & Restrained Sign Out */}
       <section className="rounded-[20px] border border-line bg-surface divide-y divide-line overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <span className="text-sm font-semibold text-ink">{isId ? 'Bahasa' : 'Language'}</span>
-          <div className="inline-flex rounded-xl bg-subtle p-1">
-            {(['en', 'id'] as const).map((code) => (
-              <button
-                key={code}
-                type="button"
-                onClick={() => setLocale(code)}
-                className={`min-h-[36px] rounded-lg px-3.5 text-xs font-bold ${
-                  locale === code ? 'bg-surface text-ink shadow-xs' : 'text-muted'
-                }`}
-              >
-                {code === 'en' ? 'English' : 'Bahasa Indonesia'}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <label htmlFor="emp-pref-curr" className="text-sm font-semibold text-ink">
-            {isId ? 'Mata Uang Pilihan' : 'Preferred Currency'}
-          </label>
-          <select
-            id="emp-pref-curr"
-            value={currency}
-            onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-            className="min-h-[40px] rounded-xl border border-line-strong bg-canvas px-3 text-xs font-bold text-ink"
-          >
-            <option value="IDR">IDR (Rp)</option>
-            <option value="USD">USD ($)</option>
-            <option value="SGD">SGD (S$)</option>
-            <option value="EUR">EUR (€)</option>
-            <option value="GBP">GBP (£)</option>
-          </select>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <span className="text-sm font-semibold text-ink">{isId ? 'Tampilan' : 'Appearance'}</span>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-line bg-canvas px-4 text-xs font-bold text-ink hover:bg-subtle"
-          >
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            {theme === 'dark' ? (isId ? 'Mode Terang' : 'Light Mode') : isId ? 'Mode Gelap' : 'Dark Mode'}
-          </button>
+          <span className="text-sm font-semibold text-ink">Bahasa &amp; Mata Uang</span>
+          <span className="text-xs font-semibold text-muted">
+            Bahasa Indonesia · IDR (Rp)
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 text-xs text-muted">
@@ -478,6 +625,8 @@ export const EmployerBillingPage: React.FC = () => {
           </button>
         </div>
       </section>
+
+      <DeleteAccountSection />
 
       {/* Edit Business Profile Modal */}
       <Modal
@@ -549,6 +698,19 @@ export const EmployerBillingPage: React.FC = () => {
           </button>
         </form>
       </Modal>
+
+      <EscrowDummyModal
+        open={Boolean(dummyCheckout)}
+        onClose={() => setDummyCheckout(null)}
+        title={dummyCheckout?.title || 'Pembayaran UMKM'}
+        subtitle={dummyCheckout?.subtitle}
+        amountMinor={dummyCheckout?.amountMinor || 0}
+        showEscrowSplit={false}
+        onConfirm={async () => {
+          if (!dummyCheckout) return { ok: false };
+          return dummyCheckout.run();
+        }}
+      />
     </div>
   );
 };

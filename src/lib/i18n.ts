@@ -44,6 +44,15 @@ export interface Dictionary {
     offlineNotice: string;
     sandboxNotice: string;
   };
+  easyModeTerms: {
+    escrowWallet: string;
+    discoverTalent: string;
+    createProject: string;
+    activeProjects: string;
+    projectChat: string;
+    awaitingApproval: string;
+    twoWayDispute: string;
+  };
   gateway: {
     heroTitle: string;
     heroSubtitle: string;
@@ -165,8 +174,17 @@ export const DICTIONARIES: Record<LocaleCode, Dictionary> = {
         'Sample records and Sandbox Payment Simulator are active so you can test every workflow end to end.',
       dismiss: 'Dismiss notice',
       installApp: 'Install App',
-      offlineNotice: 'Offline mode: showing cached workspace shell.',
+      offlineNotice: 'Anda sedang dalam mode offline. Menampilkan data cache terakhir.',
       sandboxNotice: 'Sandbox Payment Simulator active.',
+    },
+    easyModeTerms: {
+      escrowWallet: 'Rekening Bersama Aman TiMu',
+      discoverTalent: 'Cari Pekerja',
+      createProject: 'Buat Pekerjaan Baru',
+      activeProjects: 'Pekerjaan Sedang Dikerjakan',
+      projectChat: 'Kirim Pesan Pekerja',
+      awaitingApproval: 'Periksa Hasil Kerja (Batas 3 Hari)',
+      twoWayDispute: 'Laporkan Masalah / Minta Bantuan Admin',
     },
     gateway: {
       heroTitle: 'Escrow-protected work where skills speak before names.',
@@ -291,8 +309,17 @@ export const DICTIONARIES: Record<LocaleCode, Dictionary> = {
         'Data sampel dan Simulator Pembayaran Sandbox aktif agar Anda dapat menguji seluruh alur kerja.',
       dismiss: 'Tutup pemberitahuan',
       installApp: 'Pasang Aplikasi',
-      offlineNotice: 'Mode luring: menampilkan tampilan tersimpan.',
+      offlineNotice: 'Anda sedang dalam mode offline. Menampilkan data cache terakhir.',
       sandboxNotice: 'Simulator Pembayaran Sandbox aktif.',
+    },
+    easyModeTerms: {
+      escrowWallet: 'Rekening Bersama Aman TiMu',
+      discoverTalent: 'Cari Pekerja',
+      createProject: 'Buat Pekerjaan Baru',
+      activeProjects: 'Pekerjaan Sedang Dikerjakan',
+      projectChat: 'Kirim Pesan Pekerja',
+      awaitingApproval: 'Periksa Hasil Kerja (Batas 3 Hari)',
+      twoWayDispute: 'Laporkan Masalah / Minta Bantuan Admin',
     },
     gateway: {
       heroTitle: 'Kolaborasi aman ber-Escrow tempat keahlian dinilai sebelum nama.',

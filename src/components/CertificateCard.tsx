@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { Award, Check, Copy, Printer, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Certificate, Check, Copy, Printer, ShieldCheck } from '@phosphor-icons/react';
+import QRCode from 'qrcode';
 import type { VerifiableCertificate } from '../types/timu';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { TimuLogo } from './TimuLogo';
@@ -13,13 +14,35 @@ export const CertificateCard: React.FC<CertificateCardProps> = ({
   certificate,
   showActions = true,
 }) => {
-  const { dict } = useWorkspace();
+  const { dict, locale } = useWorkspace();
   const [copied, setCopied] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
 
   const verifyUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}/verify/${certificate.verificationCode}`
       : `/verify/${certificate.verificationCode}`;
+
+  useEffect(() => {
+    let active = true;
+    QRCode.toDataURL(verifyUrl, {
+      margin: 1,
+      width: 112,
+      color: {
+        dark: '#0F172A',
+        light: '#FFFFFF',
+      },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [verifyUrl]);
 
   const handleCopy = async () => {
     try {
@@ -31,11 +54,14 @@ export const CertificateCard: React.FC<CertificateCardProps> = ({
     }
   };
 
-  const formattedDate = new Date(certificate.issuedAt).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
+  const formattedDate = new Date(certificate.issuedAt).toLocaleDateString(
+    locale === 'id' ? 'id-ID' : 'en-US',
+    {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    }
+  );
 
   return (
     <article className="rounded-2xl border-2 border-line-strong bg-surface p-2 shadow-card">
@@ -46,51 +72,81 @@ export const CertificateCard: React.FC<CertificateCardProps> = ({
             <TimuLogo size="sm" />
             <div className="border-l border-line pl-3.5">
               <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
-                <Award className="h-3.5 w-3.5 text-brand shrink-0" aria-hidden="true" />
+                <Certificate className="h-3.5 w-3.5 text-brand shrink-0" aria-hidden="true" />
                 <span>{dict.certificate.pageTitle}</span>
               </div>
-              <div className="text-[11px] font-medium text-muted">Titik Temu Escrow Credential</div>
+              <div className="text-[11px] font-medium text-muted">
+                Escrow PJP Berizin Bank Indonesia
+              </div>
             </div>
           </div>
 
           <div className="inline-flex items-center gap-1.5 rounded-full bg-status-success-bg px-3 py-1 text-xs font-semibold text-status-success-text self-start sm:self-center">
             <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-            Verified Escrow Record
+            Terverifikasi Escrow BI
           </div>
         </div>
 
-        {/* Core Credential Body */}
-        <div className="space-y-4">
-          <div>
-            <div className="text-xs font-semibold text-muted">{dict.certificate.awardedTo}</div>
-            <h2 className="mt-1 font-display text-2xl sm:text-3xl font-extrabold text-ink">
-              {certificate.talentName}
-            </h2>
+        {/* Core Credential Body + Scannable QR Code */}
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-6 items-start">
+          <div className="sm:col-span-8 space-y-4">
+            <div>
+              <div className="text-xs font-semibold text-muted">{dict.certificate.awardedTo}</div>
+              <h2 className="mt-1 font-display text-2xl sm:text-3xl font-extrabold text-ink">
+                {certificate.talentName}
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="rounded-lg border border-line-subtle bg-canvas p-3.5">
+                <div className="text-xs font-semibold text-muted">
+                  {dict.certificate.projectLabel}
+                </div>
+                <p className="mt-1 text-sm font-bold text-ink">{certificate.projectTitle}</p>
+              </div>
+              <div className="rounded-lg border border-line-subtle bg-canvas p-3.5">
+                <div className="text-xs font-semibold text-muted">{dict.certificate.issuedBy}</div>
+                <p className="mt-1 text-sm font-bold text-ink">{certificate.businessName}</p>
+              </div>
+            </div>
+
+            <div>
+              <div className="text-xs font-semibold text-muted">
+                {dict.certificate.validatedSkills}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {certificate.skillsValidated.map((skill) => (
+                  <span
+                    key={skill}
+                    className="inline-flex items-center rounded-full border border-line bg-primary-soft px-3 py-1 text-xs font-semibold text-brand"
+                  >
+                    {skill}
+                  </span>
+                ))}
+              </div>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-            <div className="rounded-lg border border-line-subtle bg-canvas p-3.5">
-              <div className="text-xs font-semibold text-muted">{dict.certificate.projectLabel}</div>
-              <p className="mt-1 text-sm font-bold text-ink">{certificate.projectTitle}</p>
+          {/* QR Code Panel */}
+          <div className="sm:col-span-4 flex flex-col items-center rounded-2xl border border-line bg-canvas p-4 text-center">
+            <div
+              className="flex h-[116px] w-[116px] items-center justify-center rounded-xl border border-line bg-white p-1.5"
+              aria-label={`QR Code verifikasi untuk ${certificate.verificationCode}`}
+            >
+              {qrDataUrl ? (
+                <img
+                  src={qrDataUrl}
+                  alt={`QR Code verifikasi untuk ${certificate.verificationCode}`}
+                  className="h-full w-full object-contain"
+                />
+              ) : null}
             </div>
-            <div className="rounded-lg border border-line-subtle bg-canvas p-3.5">
-              <div className="text-xs font-semibold text-muted">{dict.certificate.issuedBy}</div>
-              <p className="mt-1 text-sm font-bold text-ink">{certificate.businessName}</p>
-            </div>
-          </div>
-
-          <div>
-            <div className="text-xs font-semibold text-muted">{dict.certificate.validatedSkills}</div>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {certificate.skillsValidated.map((skill) => (
-                <span
-                  key={skill}
-                  className="inline-flex items-center rounded-full border border-line bg-subtle px-3 py-1 text-xs font-semibold text-ink"
-                >
-                  {skill}
-                </span>
-              ))}
-            </div>
+            <p className="mt-2.5 text-[11px] font-semibold text-muted">
+              Pindai QR untuk verifikasi publik
+            </p>
+            <p className="mt-1 font-mono-num text-xs font-bold text-ink">
+              {certificate.verificationCode}
+            </p>
           </div>
         </div>
 
@@ -98,13 +154,13 @@ export const CertificateCard: React.FC<CertificateCardProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-line-subtle pt-5 text-xs">
           <div>
             <span className="text-muted">{dict.certificate.verificationId}: </span>
-            <span className="font-mono font-bold text-ink tabular-nums">
+            <span className="font-mono-num font-bold text-ink">
               {certificate.verificationCode}
             </span>
           </div>
           <div>
             <span className="text-muted">{dict.certificate.issuedDate}: </span>
-            <span className="font-semibold text-ink tabular-nums">{formattedDate}</span>
+            <span className="font-mono-num font-semibold text-ink">{formattedDate}</span>
           </div>
         </div>
 

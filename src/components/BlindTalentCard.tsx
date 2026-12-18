@@ -1,187 +1,219 @@
 import React from 'react';
-import {
-  Award,
-  Check,
-  ExternalLink,
-  GraduationCap,
-  Lock,
-  MapPin,
-  ShieldCheck,
-  Unlock,
-} from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowSquareOut, Lock, LockOpen } from '@phosphor-icons/react';
 import type { BlindTalentCardData } from '../types/timu';
 import { formatDistance, formatWorkModeAvailability, isSafeExternalUrl } from '../lib/domain';
 import { useWorkspace } from '../context/WorkspaceContext';
+import { Badge } from './ui/badge';
+import { Button } from './ui/button';
+import { cn } from '../lib/utils';
+import { animate } from 'animejs';
+import { animateHoverElevation, prefersReducedMotion } from '../lib/motion';
 
-interface BlindTalentCardProps {
+export interface BlindTalentCardProps {
   card: BlindTalentCardData;
   previewMode?: boolean;
+  onUnlockClick?: (card: BlindTalentCardData) => void;
+  onInviteClick?: (card: BlindTalentCardData) => void;
+  ctaHref?: string;
+  ctaLabel?: string;
+  badgeOverride?: string;
+  className?: string;
 }
 
-export const BlindTalentCard: React.FC<BlindTalentCardProps> = ({ card, previewMode = false }) => {
+/**
+ * Domain / Blind Talent Card (Figma node 2:222)
+ * Clean flat white surface (#FFFFFF), subtle warm border (#E6E2DA), Elevation/Card shadow,
+ * zero dark gradient banner, zero box-in-box borders, and strict PII protection before 1 Token unlock.
+ */
+export const BlindTalentCard: React.FC<BlindTalentCardProps> = ({
+  card,
+  previewMode = false,
+  onUnlockClick,
+  onInviteClick,
+  ctaHref,
+  ctaLabel,
+  badgeOverride,
+  className,
+}) => {
   const { locale } = useWorkspace();
-  const { talent, isUnlocked, revealedIdentity, distanceKm } = card;
+  const { talent, isUnlocked, revealedIdentity, distanceKm, isRookieSpotlight } = card;
   const isId = locale === 'id';
 
-  const initials = revealedIdentity?.fullName
-    ? revealedIdentity.fullName
-        .split(' ')
-        .map((w) => w[0])
-        .slice(0, 2)
-        .join('')
-        .toUpperCase()
-    : 'TM';
-
-  const locationLabel =
-    typeof distanceKm === 'number' && distanceKm < 50
-      ? formatDistance(distanceKm, 'km')
-      : `${isId ? 'Remote' : 'Remote'} · ${talent.timezone}`;
-
   const availabilityLabel = formatWorkModeAvailability(talent.workModes, isId);
+  const distancePart =
+    typeof distanceKm === 'number' && Number.isFinite(distanceKm)
+      ? formatDistance(distanceKm, 'km')
+      : null;
+
+  const verificationPart = talent.isVerified
+    ? isId
+      ? 'Terverifikasi'
+      : 'Verified'
+    : talent.completedGigsCount > 0
+    ? `${talent.completedGigsCount} ${isId ? 'Proyek Selesai' : 'Projects'}`
+    : isId
+    ? 'Siap Proyek'
+    : 'Project Ready';
+
+  const metaLine = [talent.city, distancePart, availabilityLabel, verificationPart]
+    .filter(Boolean)
+    .join(' · ');
+
+  const statusBadgeText =
+    badgeOverride ??
+    (isUnlocked
+      ? isId
+        ? 'Identitas Terbuka'
+        : 'Identity Revealed'
+      : isRookieSpotlight || talent.completedGigsCount === 0
+      ? isId
+        ? 'Rotasi Pemula'
+        : 'Rookie Rotation'
+      : talent.completedGigsCount >= 5
+      ? 'Top Talenta'
+      : talent.isVerified
+      ? isId
+        ? 'Terverifikasi'
+        : 'Verified'
+      : `Lv ${talent.tierLevel}`);
+
+  const roleHeadline = talent.careerField || talent.category;
 
   return (
-    <article className="overflow-hidden rounded-3xl border border-line bg-surface shadow-card select-none">
-      {/* Top 140px Deep-Olive Gradient Banner */}
-      <div className="relative flex h-[140px] w-full items-center justify-between overflow-hidden bg-gradient-to-br from-[#3B4D0C] to-[#233008] px-5">
-        {/* Top-left Gold Category Tag */}
-        <span className="absolute top-3.5 left-4 z-10 rounded-full bg-gold px-3 py-1 text-xs font-bold text-gold-fg">
-          {talent.category}
-        </span>
-
-        {/* Top-right Clean White Location / Distance (km) Pill */}
-        <span className="absolute top-3.5 right-4 z-10 inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-bold text-[#1B2408] tabular-nums shadow-xs">
-          <MapPin className="h-3.5 w-3.5 text-[#3B4D0C]" aria-hidden="true" />
-          {locationLabel}
-        </span>
-
-        {/* Center-left Blurred Avatar OR Revealed Crisp Avatar + Privacy Badge */}
-        <div className="mt-7 flex items-center gap-3.5">
-          {isUnlocked && revealedIdentity ? (
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-2 border-gold bg-[#3B4D0C] text-xl font-extrabold text-white">
-              {initials}
-            </div>
-          ) : (
-            <div
-              aria-hidden="true"
-              className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/25 bg-white/10"
-            >
-              <div className="flex flex-col items-center pt-2">
-                <div className="h-6 w-6 rounded-full bg-white/85 blur-[4px]" />
-                <div className="mt-1 h-8 w-11 rounded-t-full bg-white/80 blur-[5px]" />
-              </div>
-            </div>
-          )}
-
-          <div className="min-w-0">
-            {isUnlocked ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white backdrop-blur-xs">
-                <Unlock className="h-3.5 w-3.5 text-gold" aria-hidden="true" />
-                {isId ? 'Identitas Terbuka' : 'Identity Revealed'}
-              </span>
+    <article
+      onMouseEnter={(e) => {
+        animateHoverElevation(e.currentTarget, true);
+        const lock = e.currentTarget.querySelector<HTMLElement>('[data-lock-icon]');
+        if (lock && !prefersReducedMotion()) {
+          animate(lock, { rotate: [0, -12, 8, 0], duration: 480, ease: 'outQuad' });
+        }
+      }}
+      onMouseLeave={(e) => animateHoverElevation(e.currentTarget, false)}
+      className={cn(
+        'flex w-full flex-col justify-between gap-4 rounded-[var(--radius-lg)] border border-line-subtle bg-surface p-5 text-ink shadow-card',
+        className
+      )}
+    >
+      <div className="space-y-4">
+        {/* Top Row: Lock + Candidate Code (or Revealed Name) + Emerald Badge */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            {isUnlocked && revealedIdentity ? (
+              <>
+                <LockOpen
+                  className="h-5 w-5 shrink-0 text-emerald-accent"
+                  weight="bold"
+                  aria-hidden="true"
+                />
+                <span className="truncate font-display text-[15px] font-bold text-ink">
+                  {revealedIdentity.fullName}
+                </span>
+              </>
             ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-white backdrop-blur-xs">
-                <Lock className="h-3.5 w-3.5 text-gold" aria-hidden="true" />
-                {isId ? 'Identitas tersembunyi sampai dibuka' : 'Identity hidden until unlocked'}
-              </span>
+              <>
+                <Lock
+                  data-lock-icon
+                  className="h-5 w-5 shrink-0 text-brand"
+                  weight="bold"
+                  aria-hidden="true"
+                />
+                <span className="truncate text-[14px] leading-[20px] font-bold text-ink">
+                  Kandidat <span className="font-mono-num">{talent.candidateCode}</span>
+                </span>
+              </>
             )}
-            <p className="mt-1.5 text-xs text-[#D5E0BE] truncate">
-              {talent.city} · {availabilityLabel}
-            </p>
           </div>
+
+          <Badge variant="emerald" className="shrink-0">
+            {statusBadgeText}
+          </Badge>
+        </div>
+
+        {/* Role Title & Meta Summary */}
+        <div className="space-y-1.5">
+          <h3 className="type-h3 text-ink">
+            {roleHeadline}
+          </h3>
+          <p className="type-body-sm text-caption">
+            {metaLine}
+          </p>
+          {talent.educationDetail && !previewMode && (
+            <p className="type-body-sm text-muted line-clamp-2">
+              {talent.educationDetail}
+            </p>
+          )}
+        </div>
+
+        {/* Top 3 Skill Chips (flat bg-subtle without borders to prevent box-in-box) */}
+        <div className="flex flex-wrap gap-1.5">
+          {talent.topSkills.slice(0, 3).map((skill) => (
+            <span
+              key={skill}
+              className="inline-flex items-center rounded-[var(--radius-sm)] bg-subtle px-2.5 py-[5px] font-sans text-[11px] leading-[15px] font-semibold tracking-[0.02em] text-muted"
+            >
+              {skill}
+            </span>
+          ))}
         </div>
       </div>
 
-      {/* Pure-White Body with Generous 24px Padding */}
-      <div className="p-5 sm:p-6 space-y-5">
-        {/* Identity & Education Header */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            {isUnlocked && revealedIdentity ? (
-              <div className="flex items-center gap-2">
-                <h2 className="truncate font-display text-xl font-extrabold text-ink">
-                  {revealedIdentity.fullName}
-                </h2>
-                {talent.isVerified && (
-                  <ShieldCheck className="h-5 w-5 shrink-0 text-brand-fresh" aria-hidden="true" />
-                )}
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <h2 className="font-display text-xl font-extrabold text-ink">
-                  {isId ? 'Talenta Anonim' : 'Hidden Talent'}
-                </h2>
-                <Lock className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
-              </div>
-            )}
-            <p className="mt-1 text-sm text-muted leading-snug">{talent.educationDetail}</p>
-          </div>
+      {/* Footer Row: 1 Token Cost / Portfolio Link + Primary CTA */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
+        <div className="flex flex-col gap-0.5">
+          {isUnlocked ? (
+            <span className="type-body-sm font-medium text-emerald-ink">
+              {isId ? 'Kontak & Chat Terbuka' : 'Contact & Chat Unlocked'}
+            </span>
+          ) : (
+            <span className="type-body-sm text-muted">
+              {isId ? 'Buka kontak: ' : 'Unlock: '}
+              <span className="font-mono-num font-bold text-ink">1 Token</span>
+            </span>
+          )}
 
-          <span className="shrink-0 rounded-full bg-subtle px-3 py-1 text-xs font-bold text-ink tabular-nums">
-            {`Lv ${talent.tierLevel}`}
-            {talent.isVerified ? ` · ${isId ? 'Terverifikasi' : 'Verified'}` : ''}
-          </span>
-        </div>
-
-        {/* Top 3 Skills */}
-        <div>
-          <p className="text-xs font-semibold text-muted">
-            {isId ? '3 Keahlian Utama' : 'Top 3 Skills'}
-          </p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {talent.topSkills.slice(0, 3).map((skill) => (
-              <span
-                key={skill}
-                className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1 text-xs font-semibold text-brand-fg"
-              >
-                <Check className="h-3.5 w-3.5 stroke-[2.25]" aria-hidden="true" />
-                {skill}
-              </span>
-            ))}
-          </div>
-        </div>
-
-        {/* Two Neat Subtle Metric Tiles */}
-        <div className="grid grid-cols-2 gap-3">
-          <div className="rounded-xl bg-subtle p-3.5">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-muted">
-              <Award className="h-3.5 w-3.5 text-brand-fresh shrink-0" aria-hidden="true" />
-              <span>{isId ? 'Proyek Selesai' : 'Completed Projects'}</span>
-            </div>
-            <p className="mt-1 text-sm font-bold text-ink tabular-nums">
-              {talent.completedGigsCount} {isId ? 'proyek terverifikasi' : 'verified projects'}
-            </p>
-          </div>
-          <div className="rounded-xl bg-subtle p-3.5">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-muted">
-              <GraduationCap className="h-3.5 w-3.5 text-brand-fresh shrink-0" aria-hidden="true" />
-              <span>{isId ? 'Pelatihan & Sertifikasi' : 'Bootcamp & Training'}</span>
-            </div>
-            <p className="mt-1 truncate text-sm font-bold text-ink" title={talent.bootcampHistory}>
-              {talent.bootcampHistory || (isId ? 'Siap proyek UMKM' : 'Project ready')}
-            </p>
-          </div>
-        </div>
-
-        {/* Experience Summary */}
-        <p className="text-sm leading-relaxed text-muted">{talent.experienceSummary}</p>
-
-        {/* Anonymized Portfolio & Work Modes Row */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 text-xs">
-          <span className="font-medium text-muted">
-            {talent.candidateCode} · {talent.workModes.join(' / ')}
-          </span>
           {!previewMode && talent.portfolioUrl && isSafeExternalUrl(talent.portfolioUrl) && (
             <a
               href={talent.portfolioUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-bold text-brand hover:underline"
+              className="inline-flex items-center gap-1 text-[12px] font-semibold text-brand hover:underline"
             >
-              {isId ? 'Pratinjau Portofolio' : 'Preview Portfolio'}
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isId ? 'Pratinjau Portofolio' : 'Preview Portfolio'}</span>
+              <ArrowSquareOut className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
             </a>
           )}
         </div>
+
+        {ctaHref ? (
+          <Button asChild variant="brand">
+            <Link to={ctaHref}>{ctaLabel || 'Buka Kontak'}</Link>
+          </Button>
+        ) : isUnlocked ? (
+          onInviteClick ? (
+            <Button
+              type="button"
+              variant="brand"
+              data-testid="talent-select-btn"
+              onClick={() => onInviteClick(card)}
+            >
+              {ctaLabel || (isId ? 'Buka Chat & Undang' : 'Chat & Invite')}
+            </Button>
+          ) : null
+        ) : onUnlockClick ? (
+          <Button
+            type="button"
+            variant="brand"
+            data-testid="talent-select-btn"
+            onClick={() => onUnlockClick(card)}
+          >
+            {ctaLabel || (isId ? 'Buka Kontak & Undang (1 Token)' : 'Unlock & Invite (1 Token)')}
+          </Button>
+        ) : previewMode ? (
+          <span className="inline-flex min-h-[44px] items-center justify-center rounded-[var(--radius-md)] bg-brand px-5 py-3 font-sans text-[13px] leading-[18px] font-semibold text-brand-fg">
+            {ctaLabel || 'Buka Kontak'}
+          </span>
+        ) : null}
       </div>
     </article>
   );

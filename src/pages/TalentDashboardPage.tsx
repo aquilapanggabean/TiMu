@@ -1,21 +1,26 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useEntrance, useBarSweep } from '../lib/motion';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle,
-  Award,
+  ArrowRight,
+  ArrowSquareOut,
+  Briefcase,
+  Certificate,
+  ChatCircleText,
   Check,
   Circle,
-  Clock,
-  Download,
-  ExternalLink,
+  Crown,
+  DownloadSimple,
+  FolderOpen,
+  MagnifyingGlass,
   MapPin,
-  MessageCircle,
   Receipt,
-  ShieldAlert,
-  Upload,
+  ShieldWarning,
+  UploadSimple,
   Users,
   Wallet,
-} from 'lucide-react';
+} from '@phosphor-icons/react';
+import { toast } from 'sonner';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type { Opportunity } from '../types/timu';
 import {
@@ -29,27 +34,28 @@ import {
   parseMajorToMinor,
   PROFILE_COMPLETION_EXP_REWARD,
 } from '../lib/domain';
+import { EscrowVaultCard } from '../components/EscrowVaultCard';
 import { Modal } from '../components/Modal';
 import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
-import { EscrowStatusBadge, WorkTypeBadge } from '../components/StatusBadge';
+import { WorkTypeBadge } from '../components/StatusBadge';
 import { DisputeReportModal } from '../components/DisputeReportModal';
+import { Button } from '../components/ui/button';
+import { Badge } from '../components/ui/badge';
+import { Card } from '../components/ui/card';
+import { InputField, Textarea } from '../components/ui/input';
+import { Progress } from '../components/ui/progress';
+import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
 
-function formatDateId(iso?: string): string {
-  if (!iso) return '-';
-  try {
-    return new Intl.DateTimeFormat('id-ID', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(iso));
-  } catch {
-    return iso.slice(0, 10);
-  }
-}
-
+/**
+ * P8 · Dasbor Talenta & Dompet (/talent/dashboard) — Figma node 13:541
+ * - Header: Talent Name · Anonymous Code TM-XXXX · Tier + Mode switch / Withdraw CTAs
+ * - 3 KPI Cards: Saldo Dompet Siap Tarik, Escrow Dalam Peninjauan, Progres EXP & First Quest
+ * - Public Verified Certificate Banner (TIMU-YYYY-XXXXXX)
+ * - Active Contract EscrowVaultCard + First Quest / Profile Boosters + Open Escrow Projects
+ */
 export const TalentDashboardPage: React.FC = () => {
+  useEntrance('section[aria-label="Ringkasan Dompet dan Progres Talenta"] > *', [], { staggerMs: 90 });
+  useBarSweep('[role="progressbar"] > *');
   const navigate = useNavigate();
   const {
     locale,
@@ -71,14 +77,17 @@ export const TalentDashboardPage: React.FC = () => {
     submitDeliverable,
     reportDispute,
     withdrawWallet,
+    sandboxTopUpWallet,
+    switchMode,
   } = useWorkspace();
+  const isTestingTopUpAccount =
+    (profile?.email || '').trim().toLowerCase() === 'alwansuryadi25@gmail.com';
 
-  const isId = locale === 'id';
   const [fieldFilter, setFieldFilter] = useState<'mine' | 'all' | 'remote'>('all');
 
   // Deliverable modal
   const [deliverableOpen, setDeliverableOpen] = useState(false);
-  const [deliverableUrl, setDeliverableUrl] = useState('https://portfolio.example.com/deliverables/menu-v1');
+  const [deliverableUrl, setDeliverableUrl] = useState('');
   const [deliverableNote, setDeliverableNote] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
 
@@ -88,17 +97,18 @@ export const TalentDashboardPage: React.FC = () => {
   // Apply modal
   const [applyOpp, setApplyOpp] = useState<Opportunity | null>(null);
   const [pitch, setPitch] = useState('');
-  const [portfolioLink, setPortfolioLink] = useState(
-    talentProfile?.portfolioUrl || 'https://portfolio.example.com/tm-1024'
-  );
+  const [portfolioLink, setPortfolioLink] = useState(talentProfile?.portfolioUrl || '');
 
-  // Wallet modals
+  // Wallet modals (honest empty initial inputs)
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [ledgerOpen, setLedgerOpen] = useState(false);
-  const [withdrawMajor, setWithdrawMajor] = useState('150000');
-  const [payoutDest, setPayoutDest] = useState('BCA / GoPay 0812-1024-8899');
+  const [withdrawMajor, setWithdrawMajor] = useState('');
+  const [payoutDest, setPayoutDest] = useState('');
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
 
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null
+  );
 
   useEffect(() => {
     if (talentProfile?.portfolioUrl) {
@@ -109,7 +119,7 @@ export const TalentDashboardPage: React.FC = () => {
   const availableWalletMinor = useMemo(() => {
     return walletTransactions.reduce((sum, tx) => {
       if (tx.type === 'escrow_release') return sum + tx.amountMinor;
-      if (tx.type === 'withdrawal') return sum - tx.amountMinor;
+      if (tx.type === 'withdrawal' && tx.status !== 'failed') return sum - tx.amountMinor;
       return sum;
     }, 0);
   }, [walletTransactions]);
@@ -136,27 +146,28 @@ export const TalentDashboardPage: React.FC = () => {
       .reduce((sum, c) => sum + c.netTalentMinor, 0);
   }, [contracts, profile?.id]);
 
-  // Bug Fix: Real Profile Boosters computed from actual talentProfile data
   const boosterItems = useMemo(
     () => [
       {
         id: 'bio',
-        label: 'Lengkapi Ringkasan Pengalaman / Bio',
-        done: Boolean(talentProfile?.experienceSummary && talentProfile.experienceSummary.trim().length >= 10),
+        label: 'Lengkapi ringkasan pengalaman atau bio',
+        done: Boolean(
+          talentProfile?.experienceSummary && talentProfile.experienceSummary.trim().length >= 10
+        ),
       },
       {
         id: 'portfolio',
-        label: 'Tautkan Portofolio Proyek',
+        label: 'Tautkan portofolio proyek nyata',
         done: Boolean(talentProfile?.portfolioUrl && talentProfile.portfolioUrl.trim().length > 8),
       },
       {
         id: 'skills',
-        label: 'Pilih Minimal 3 Keahlian Utama (Custom / Preset)',
+        label: 'Pilih minimal 3 keahlian utama',
         done: Boolean(talentProfile?.topSkills && talentProfile.topSkills.length >= 3),
       },
       {
         id: 'linkedin',
-        label: 'Hubungkan LinkedIn / Riwayat Pelatihan',
+        label: 'Hubungkan LinkedIn atau riwayat pelatihan',
         done: Boolean(
           (talentProfile?.linkedinUrl && talentProfile.linkedinUrl.trim().length > 8) ||
             (talentProfile?.bootcampHistory && talentProfile.bootcampHistory.trim().length > 3)
@@ -170,8 +181,7 @@ export const TalentDashboardPage: React.FC = () => {
   const expPoints = talentProfile?.expPoints ?? 100;
   const tier = getTierFromExp(expPoints);
   const nextExpTarget = tier.nextTierExp ?? 1000;
-  const expPct = Math.min(100, Math.max(8, Math.round((expPoints / nextExpTarget) * 100)));
-  const firstName = (profile?.fullName || 'Aldi').split(' ')[0];
+  const expPct = Math.min(100, Math.max(10, Math.round((expPoints / nextExpTarget) * 100)));
 
   const myCareerField = talentProfile?.careerField || 'Art, Desain & Kreatif';
   const recommendedProjects = useMemo(() => {
@@ -182,13 +192,24 @@ export const TalentDashboardPage: React.FC = () => {
         if (fieldFilter === 'remote') return o.workMode === 'remote';
         return true;
       })
+      .sort((a, b) => Number(b.isPriority) - Number(a.isPriority))
       .slice(0, 4);
   }, [opportunities, fieldFilter, myCareerField]);
 
   const appliedOppIds = useMemo(
-    () => new Set(applications.filter((a) => a.talentId === profile?.id).map((a) => a.opportunityId)),
+    () =>
+      new Set(applications.filter((a) => a.talentId === profile?.id).map((a) => a.opportunityId)),
     [applications, profile?.id]
   );
+
+  const handleSwitchToEmployer = async () => {
+    const ok = await switchMode('employer');
+    if (ok) {
+      navigate('/umkm/dashboard');
+    } else {
+      navigate('/talent/profile');
+    }
+  };
 
   const handleSubmitDeliverable = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -198,14 +219,18 @@ export const TalentDashboardPage: React.FC = () => {
       return;
     }
     setActionBusy(true);
-    const res = await submitDeliverable(activeContract.id, deliverableUrl.trim(), deliverableNote.trim());
+    const res = await submitDeliverable(
+      activeContract.id,
+      deliverableUrl.trim(),
+      deliverableNote.trim()
+    );
     setActionBusy(false);
     if (res.ok) {
       setDeliverableOpen(false);
       setDeliverableNote('');
       setFeedback({
         type: 'success',
-        text: 'Hasil kerja berhasil dikirim! UMKM memiliki batas waktu 3x24 jam untuk memeriksa dan menyetujui pencairan Escrow.',
+        text: 'Hasil kerja terkirim. UMKM memiliki waktu 3×24 jam untuk meninjau dan mencairkan dana Escrow.',
       });
     } else {
       setFeedback({ type: 'error', text: res.error || 'Gagal mengirim hasil kerja.' });
@@ -232,19 +257,40 @@ export const TalentDashboardPage: React.FC = () => {
 
   const handleWithdraw = async (e: React.FormEvent) => {
     e.preventDefault();
+    setWithdrawError(null);
     const amountMinor = parseMajorToMinor(withdrawMajor, 'IDR');
-    if (amountMinor <= 0 || !payoutDest.trim()) return;
+    if (amountMinor < 50000) {
+      const msg = 'Minimal penarikan dana adalah Rp50.000.';
+      setWithdrawError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (amountMinor > availableWalletMinor) {
+      const msg = 'Nominal penarikan melebihi saldo dompet siap tarik.';
+      setWithdrawError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (payoutDest.trim().length < 4) {
+      const msg = 'Masukkan nama bank / e-wallet & nomor rekening tujuan.';
+      setWithdrawError(msg);
+      toast.error(msg);
+      return;
+    }
     setActionBusy(true);
     const res = await withdrawWallet(amountMinor, 'IDR', payoutDest.trim());
     setActionBusy(false);
     if (res.ok) {
       setWithdrawOpen(false);
-      setFeedback({
-        type: 'success',
-        text: `Penarikan ${formatMoney(amountMinor, 'IDR', locale)} berhasil diajukan.`,
-      });
+      setWithdrawMajor('');
+      setPayoutDest('');
+      setWithdrawError(null);
+      toast.success(`Penarikan ${formatMoney(amountMinor, 'IDR', locale)} berhasil diajukan.`);
+      navigate('/talent/wallet');
     } else {
-      setFeedback({ type: 'error', text: res.error || 'Gagal memproses penarikan.' });
+      const msg = res.error || 'Gagal memproses penarikan.';
+      setWithdrawError(msg);
+      toast.error(msg);
     }
   };
 
@@ -252,16 +298,20 @@ export const TalentDashboardPage: React.FC = () => {
   if (error) return <PageErrorState message={error} onRetry={retryLoad} />;
 
   const latestRevision = activeContract?.revisionNotes?.[activeContract.revisionNotes.length - 1];
-  const canSubmitNow = activeContract ? canTalentSubmitDeliverable(activeContract.escrowStatus) : false;
+  const canSubmitNow = activeContract
+    ? canTalentSubmitDeliverable(activeContract.escrowStatus)
+    : false;
+  const latestCertificate = certificates[0];
+  const firstQuestDone = Boolean(talentProfile?.firstQuestCompleted);
 
   return (
     <div className="space-y-6">
       {feedback && (
         <div
           role="status"
-          className={`rounded-2xl px-4 py-3 text-sm font-semibold ${
+          className={`rounded-[var(--radius-md)] px-4 py-3 type-body-sm font-semibold ${
             feedback.type === 'success'
-              ? 'bg-status-success-bg text-status-success-text'
+              ? 'bg-emerald-soft text-emerald-ink'
               : 'bg-status-error-bg text-status-error-text'
           }`}
         >
@@ -269,434 +319,706 @@ export const TalentDashboardPage: React.FC = () => {
         </div>
       )}
 
-      {/* Desktop 2-Column Workspace Grid */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-        {/* Left Main Column */}
-        <div className="lg:col-span-8 space-y-6">
-          {/* Deep Forest-Olive Hero Header */}
-          <section className="rounded-[24px] border border-line/20 bg-wallet p-6 text-white">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">
-                  Halo, {firstName}
+      {/* MODE SEDERHANA: Total Transformation for Talent Dashboard (No Dark Hero / No EXP / No Clutter) */}
+      {easyMode ? (
+        <div className="space-y-6 animate-fade-slide" data-testid="talent-easy-dashboard">
+          {/* Bright Friendly Greeting & Wallet Card */}
+          <Card className="p-6 sm:p-8 border-2 border-brand/30 bg-surface shadow-card space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1.5">
+                <Badge variant="emerald">Mode Sederhana Aktif · Tampilan Ringkas</Badge>
+                <h1 className="type-h1 text-ink">
+                  Halo, {profile?.fullName || 'Talenta TiMu'}!
                 </h1>
-                <p className="mt-1 text-sm text-wallet-muted">
-                  {talentProfile?.category || 'Talenta'} · {talentProfile?.careerField} · {profile?.city || 'Bandung'}
+                <p className="text-base text-muted">
+                  Pilih salah satu menu besar di bawah untuk bekerja, balas pesan UMKM, atau tarik uang.
                 </p>
               </div>
-              {!talentProfile?.firstQuestCompleted && (
-                <Link
-                  to="/talent/first-quest"
-                  className="inline-flex min-h-[40px] items-center rounded-xl bg-gold px-4 text-xs font-extrabold text-gold-fg hover:bg-gold-hover whitespace-nowrap"
-                >
-                  Lanjutkan First Quest (+100 EXP)
-                </Link>
-              )}
             </div>
 
-            <div className="mt-6 flex items-center justify-between gap-3">
-              <span className="inline-flex items-center rounded-full bg-gold px-3.5 py-1 text-xs font-extrabold text-gold-fg">
-                {tier.labelId}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border-2 border-emerald-accent/35 bg-emerald-soft/60 p-5">
+              <div>
+                <p className="text-sm font-bold text-emerald-ink">Uang Anda Siap Ditarik</p>
+                <p className="font-mono-num text-3xl font-extrabold text-ink mt-1">
+                  {formatMoney(Math.max(0, availableWalletMinor), 'IDR', locale)}
+                </p>
+                {pendingEscrowMinor > 0 && (
+                  <p className="text-xs font-bold text-emerald-ink/80 mt-1">
+                    + {formatMoney(pendingEscrowMinor, 'IDR', locale)} sedang aman ditahan untuk proyek aktif
+                  </p>
+                )}
+              </div>
+              <Button
+                type="button"
+                variant="emerald"
+                size="lg"
+                className="font-extrabold text-base shrink-0"
+                onClick={() => {
+                  setWithdrawError(null);
+                  setWithdrawOpen(true);
+                }}
+              >
+                <DownloadSimple className="h-5 w-5" weight="bold" aria-hidden="true" />
+                <span>Tarik Uang ke Rekening</span>
+              </Button>
+            </div>
+          </Card>
+
+          {/* Active Project Spotlight (if any) */}
+          {activeContract && (
+            <Card className="p-6 border-2 border-brand bg-brand-soft/45 shadow-card space-y-4 animate-pop-in">
+              <div className="space-y-1">
+                <p className="text-xs font-extrabold uppercase tracking-wide text-brand">
+                  Pekerjaan Anda Yang Sedang Berjalan
+                </p>
+                <h2 className="type-h2 text-ink">{activeContract.title}</h2>
+                <p className="text-sm font-semibold text-muted">
+                  Dari UMKM: <strong className="text-ink">{activeContract.businessName}</strong> ·
+                  Bayaran bersih Anda:{' '}
+                  <strong className="font-mono-num text-emerald-ink">
+                    {formatMoney(activeContract.netTalentMinor, activeContract.currency, locale)}
+                  </strong>
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-3">
+                <Button asChild variant="brand" size="lg" className="flex-1 font-extrabold">
+                  <Link to={`/workspace/${activeContract.id}`}>
+                    <FolderOpen className="h-5 w-5" weight="bold" />
+                    <span>Buka Ruang Kerja &amp; Ceklis</span>
+                    <ArrowRight className="h-5 w-5" weight="bold" />
+                  </Link>
+                </Button>
+                {canSubmitNow && (
+                  <Button
+                    type="button"
+                    variant="emerald"
+                    size="lg"
+                    className="flex-1 font-extrabold"
+                    onClick={() => {
+                      setDeliverableUrl(activeContract.deliverableUrl || '');
+                      setDeliverableNote(activeContract.deliverableNote || '');
+                      setDeliverableOpen(true);
+                    }}
+                  >
+                    <UploadSimple className="h-5 w-5" weight="bold" />
+                    <span>Kirim Hasil Kerja</span>
+                  </Button>
+                )}
+              </div>
+            </Card>
+          )}
+
+          {/* 4 Giant Menu Cards */}
+          <section
+            aria-label="Menu Utama Talenta Mode Sederhana"
+            className="grid grid-cols-1 gap-4 md:grid-cols-2"
+          >
+            <Link
+              to="/talent/opportunities"
+              className="timu-card-interactive flex min-h-[112px] items-center gap-4 rounded-2xl border-2 border-line-strong bg-surface p-6 shadow-card hover:border-brand"
+            >
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+                <MagnifyingGlass className="h-7 w-7" weight="duotone" aria-hidden="true" />
               </span>
-              <span className="text-sm font-semibold text-white tabular-nums">
+              <div className="space-y-1">
+                <h2 className="type-h2 text-ink">Cari Kerja Baru</h2>
+                <p className="text-sm text-muted">
+                  Lihat daftar pekerjaan UMKM yang sudah aman &amp; langsung lamar.
+                </p>
+              </div>
+            </Link>
+
+            <Link
+              to={activeContract ? `/workspace/${activeContract.id}` : '/workspace'}
+              className="timu-card-interactive flex min-h-[112px] items-center gap-4 rounded-2xl border-2 border-line-strong bg-surface p-6 shadow-card hover:border-brand"
+            >
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-emerald-soft text-emerald-accent">
+                <Briefcase className="h-7 w-7" weight="duotone" aria-hidden="true" />
+              </span>
+              <div className="space-y-1">
+                <h2 className="type-h2 text-ink">Ruang Kerja Saya</h2>
+                <p className="text-sm text-muted">
+                  {activeContract
+                    ? `1 proyek aktif: ${activeContract.title}`
+                    : 'Pantau ceklis tugas dan kirim hasil kerja Anda.'}
+                </p>
+              </div>
+            </Link>
+
+            <Link
+              to="/talent/chat"
+              className="timu-card-interactive flex min-h-[112px] items-center gap-4 rounded-2xl border-2 border-line-strong bg-surface p-6 shadow-card hover:border-brand"
+            >
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+                <ChatCircleText className="h-7 w-7" weight="duotone" aria-hidden="true" />
+              </span>
+              <div className="space-y-1">
+                <h2 className="type-h2 text-ink">Pesan dengan UMKM</h2>
+                <p className="text-sm text-muted">
+                  Balas chat pemilik usaha dengan tombol balas cepat 1-klik.
+                </p>
+              </div>
+            </Link>
+
+            <Link
+              to="/talent/wallet"
+              className="timu-card-interactive flex min-h-[112px] items-center gap-4 rounded-2xl border-2 border-line-strong bg-surface p-6 shadow-card hover:border-brand"
+            >
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gold-soft text-gold">
+                <Wallet className="h-7 w-7" weight="duotone" aria-hidden="true" />
+              </span>
+              <div className="space-y-1">
+                <h2 className="type-h2 text-ink">Dompet &amp; Riwayat Uang</h2>
+                <p className="text-sm text-muted">
+                  Cek uang masuk dan riwayat penarikan ke rekening Anda.
+                </p>
+              </div>
+            </Link>
+          </section>
+        </div>
+      ) : (
+      <>
+      {/* Deep Navy Dompet & EXP Hero Panel */}
+      <section
+        aria-label="Ringkasan Dompet dan Progres Talenta"
+        className="rounded-[24px] bg-[var(--bg-navy)] p-6 sm:p-8 text-white shadow-focal"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-2 max-w-xl">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge className="bg-white/10 text-[#34D399] border-white/15">
+                {profile?.fullName || 'Talenta TiMu'} · Kode{' '}
+                <span className="font-mono-num">{talentProfile?.candidateCode || 'TM-1024'}</span>
+              </Badge>
+              <Badge className="bg-white/10 text-white border-white/15">{tier.labelId}</Badge>
+            </div>
+            <h1 className="type-h1 text-white">Dasbor Talenta &amp; Dompet Bersih</h1>
+            <p className="type-body-sm text-white/75">
+              Pantau saldo siap tarik (<span className="font-mono-num font-semibold text-white">90%</span> hak bersih),
+              progres EXP menuju tier berikutnya, dan proyek UMKM yang sudah mengunci dana Escrow.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Button
+              type="button"
+              variant="emerald"
+              onClick={() => {
+                setWithdrawError(null);
+                setWithdrawOpen(true);
+              }}
+            >
+              <DownloadSimple className="h-4 w-4" weight="bold" aria-hidden="true" />
+              <span>Tarik Dana</span>
+            </Button>
+            {isTestingTopUpAccount && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={actionBusy}
+                onClick={() => {
+                  void (async () => {
+                    setActionBusy(true);
+                    const res = await sandboxTopUpWallet({ amountMinor: 1_000_000 });
+                    setActionBusy(false);
+                    if (res.ok) {
+                      toast.success('Saldo testing +Rp1.000.000 ditambahkan ke Dompet.');
+                    } else {
+                      toast.error(res.error || 'Gagal menambah saldo testing.');
+                    }
+                  })();
+                }}
+                className="border-emerald-300/40 bg-emerald-500/15 text-[#34D399] hover:bg-emerald-500/25 hover:text-white"
+              >
+                <span>+ Rp1 Jt (Testing)</span>
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setLedgerOpen(true)}
+              className="border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text-white"
+            >
+              <Receipt className="h-4 w-4" weight="bold" aria-hidden="true" />
+              <span>Mutasi</span>
+            </Button>
+            {profile?.hasEmployerProfile && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void handleSwitchToEmployer()}
+                className="border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text-white"
+              >
+                Beralih ke Mode UMKM
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3 border-t border-white/15 pt-5">
+          <div className="rounded-xl bg-white/[0.06] px-4 py-3.5">
+            <span className="text-xs font-medium text-white/70">Saldo Dompet Siap Tarik</span>
+            <p className="mt-1 font-mono-num text-2xl font-bold text-[#34D399]">
+              {formatMoney(Math.max(0, availableWalletMinor), 'IDR', locale)}
+            </p>
+            <span className="text-xs text-white/70">
+              Hak bersih <span className="font-mono-num font-semibold text-white">90%</span> · Min.
+              tarik <span className="font-mono-num font-semibold text-white">Rp50.000</span>
+            </span>
+          </div>
+
+          <div className="rounded-xl bg-white/[0.06] px-4 py-3.5">
+            <span className="text-xs font-medium text-white/70">Escrow Dalam Peninjauan</span>
+            <p className="mt-1 font-mono-num text-2xl font-bold text-white">
+              {formatMoney(pendingEscrowMinor, 'IDR', locale)}
+            </p>
+            <span className="text-xs text-white/70 truncate block">
+              {activeContract
+                ? `#${activeContract.id} · ${activeContract.businessName}`
+                : 'Belum ada kontrak tertahan'}
+            </span>
+          </div>
+
+          <div className="rounded-xl bg-white/[0.06] px-4 py-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-white/70">Progres EXP &amp; Tier</span>
+              <span className="font-mono-num text-xs font-bold text-[#FBBF24]">
                 {expPoints} / {nextExpTarget} EXP
               </span>
             </div>
+            <Progress
+              value={firstQuestDone ? expPct : Math.min(100, expPct)}
+              className="h-2 bg-white/15 [&>*]:bg-[#34D399]"
+            />
+            <span className="block text-xs text-white/70">
+              {firstQuestDone ? 'First Quest Selesai (+100 EXP)' : 'Selesaikan First Quest (+100 EXP)'}
+            </span>
+          </div>
+        </div>
+      </section>
 
-            <div
-              role="progressbar"
-              aria-valuenow={expPoints}
-              aria-valuemin={0}
-              aria-valuemax={nextExpTarget}
-              aria-label="Progres EXP Level"
-              className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-white/15"
-            >
-              <div
-                className="h-full rounded-full bg-gold transition-all duration-300"
-                style={{ width: `${expPct}%` }}
-              />
+      {/* Public Verified Certificate Banner TIMU-YYYY-XXXXXX (Figma P8 node 13:593) */}
+      {latestCertificate ? (
+        <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-[var(--radius-lg)] border border-emerald-accent bg-emerald-soft px-6 py-5">
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-surface text-emerald-accent">
+              <Certificate className="h-5 w-5" weight="duotone" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 space-y-0.5">
+              <h2 className="type-h3 text-emerald-ink">
+                Sertifikat Terverifikasi Publik ·{' '}
+                <span className="font-mono-num">{latestCertificate.verificationCode}</span>
+              </h2>
+              <p className="type-body-sm text-muted">
+                {latestCertificate.projectTitle} · Diterbitkan otomatis bersama{' '}
+                {latestCertificate.businessName}.
+              </p>
             </div>
-          </section>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Button asChild variant="emerald">
+              <Link to={`/verify/${encodeURIComponent(latestCertificate.verificationCode)}`}>
+                <span>Lihat Sertifikat &amp; QR</span>
+                <ArrowSquareOut className="h-4 w-4" weight="bold" aria-hidden="true" />
+              </Link>
+            </Button>
+          </div>
+        </section>
+      ) : (
+        <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-[var(--radius-lg)] border border-line-subtle bg-surface px-6 py-5">
+          <div className="flex items-start sm:items-center gap-3.5">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-emerald-soft text-emerald-accent">
+              <Certificate className="h-5 w-5" weight="duotone" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="type-h3 text-ink">
+                Sertifikat Penyelesaian QR Publik (<span className="font-mono-num">TIMU-YYYY-XXXXXX</span>)
+              </h2>
+              <p className="type-body-sm text-muted">
+                Terbit otomatis ke portofolio Anda setiap kali kontrak Escrow selesai dan dana 90%
+                dicairkan.
+              </p>
+            </div>
+          </div>
+          <Button asChild variant="outline" size="sm" className="shrink-0">
+            <Link to="/talent/opportunities">Cari Proyek Ber-Escrow</Link>
+          </Button>
+        </section>
+      )}
 
-          {/* Active Project & Escrow Status Card (Bug Fixed: no fake fallback title when empty!) */}
-          <section className="rounded-[20px] border border-line bg-surface p-5 sm:p-6 space-y-4">
-            {activeContract ? (
-              <>
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-semibold text-muted">
-                      {easyMode ? 'Pekerjaan Berjalan & Rekening Bersama' : 'Proyek Aktif & Status Escrow'}
-                    </p>
-                    <h2 className="mt-1 font-display text-xl font-bold text-ink">
-                      {activeContract.title}
-                    </h2>
-                    <p className="mt-0.5 text-sm text-muted">
-                      {activeContract.businessName} · Total {talentProfile?.completedGigsCount ?? 0}× proyek selesai
-                    </p>
-                  </div>
-                  <EscrowStatusBadge status={activeContract.escrowStatus} easyMode={easyMode} />
-                </div>
-
-                {/* Pre-Funded Lock Warning if pending_funding */}
-                {activeContract.escrowStatus === 'pending_funding' && (
-                  <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/50 bg-amber-50 p-3.5 text-xs font-semibold text-amber-950 dark:bg-amber-950/60 dark:text-amber-100">
-                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-                    <p>
-                      Dana Escrow belum masuk. Anda belum dapat memulai atau mengirim hasil kerja sampai UMKM mengonfirmasi dana ke Rekening Bersama.
-                    </p>
-                  </div>
+      {/* Main Two-Column Grid: Left Active Contract & Open Projects, Right First Quest & Boosters */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+        <div className="lg:col-span-8 space-y-6">
+          {/* Active Escrow Contract Showcase */}
+          {activeContract ? (
+            <div className="space-y-4">
+              <EscrowVaultCard
+                projectCode={`#${activeContract.id}`}
+                title={activeContract.title}
+                grossFormatted={formatMoney(
+                  activeContract.grossAmountMinor,
+                  activeContract.currency,
+                  locale
                 )}
+                netTalentFormatted={formatMoney(
+                  activeContract.netTalentMinor,
+                  activeContract.currency,
+                  locale
+                )}
+                reviewStatusText={
+                  activeContract.escrowStatus === 'deliverable_submitted'
+                    ? 'Menunggu pemeriksaan UMKM (3×24 jam)'
+                    : activeContract.escrowStatus === 'revision_requested'
+                    ? 'Perlu revisi sesuai catatan UMKM'
+                    : `${activeContract.businessName}`
+                }
+                escrowStatus={activeContract.escrowStatus}
+              />
 
-                {/* Revision Requested Notice */}
+              <div className="rounded-[var(--radius-lg)] border border-line-subtle bg-surface p-5 space-y-3.5">
                 {activeContract.escrowStatus === 'revision_requested' && latestRevision && (
-                  <div className="rounded-xl border border-amber-600/50 bg-amber-50 p-3.5 text-xs text-amber-950 dark:bg-amber-950/60 dark:text-amber-100 space-y-1">
-                    <p className="font-extrabold">Catatan Revisi dari {activeContract.businessName}:</p>
-                    <p className="leading-relaxed">{latestRevision.note}</p>
+                  <div className="rounded-[var(--radius-md)] bg-gold-soft p-3.5 type-body-sm text-gold-ink space-y-1">
+                    <p className="font-bold">Catatan revisi dari {activeContract.businessName}:</p>
+                    <p>{latestRevision.note}</p>
                   </div>
                 )}
 
-                {/* Deliverable Submitted 3x24h Notice */}
-                {activeContract.escrowStatus === 'deliverable_submitted' && (
-                  <div className="flex items-start gap-2.5 rounded-xl border border-indigo-500/40 bg-indigo-50 p-3.5 text-xs font-semibold text-indigo-950 dark:bg-indigo-950/60 dark:text-indigo-100">
-                    <Clock className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-                    <p>
-                      Hasil kerja telah diunggah pada{' '}
-                      <strong>{formatDateId(activeContract.deliverableSubmittedAt || activeContract.updatedAt)}</strong>.
-                      Menunggu pemeriksaan UMKM hingga{' '}
-                      <strong>{formatDateId(activeContract.reviewDeadlineAt)}</strong>.
-                    </p>
-                  </div>
-                )}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Button asChild variant="brand">
+                    <Link to={`/workspace/${activeContract.id}`}>Buka Ruang Kerja</Link>
+                  </Button>
 
-                {/* Disputed Freeze Banner */}
-                {activeContract.escrowStatus === 'disputed' && (
-                  <div className="rounded-xl border border-rose-500/40 bg-rose-50 p-3.5 text-xs font-semibold text-rose-900 dark:bg-rose-950/50 dark:text-rose-200 space-y-1">
-                    <p className="font-extrabold">Status: Dalam Peninjauan — Dana Escrow Dibekukan</p>
-                    {activeContract.dispute && <p>Alasan laporan: {activeContract.dispute.reason}</p>}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-subtle px-4 py-3 text-xs">
-                  <span className="text-muted">Penerimaan bersih Anda (90% setelah biaya admin 10%)</span>
-                  <span className="font-bold text-ink tabular-nums">
-                    {formatMoney(activeContract.netTalentMinor, activeContract.currency, locale)}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap gap-2.5">
-                  <button
+                  <Button
                     type="button"
+                    variant="outline"
                     onClick={() => navigate('/talent/my-projects?tab=chat')}
-                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-line bg-canvas px-4 text-sm font-bold text-ink hover:bg-subtle whitespace-nowrap"
                   >
-                    <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                    Chat UMKM
-                  </button>
+                    <ChatCircleText className="h-4 w-4" weight="bold" aria-hidden="true" />
+                    <span>Chat UMKM</span>
+                  </Button>
 
                   {canSubmitNow && (
-                    <button
+                    <Button
                       type="button"
+                      variant="emerald"
                       data-testid="talent-submit-deliverable-btn"
                       onClick={() => setDeliverableOpen(true)}
-                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-gold px-4 text-sm font-extrabold text-gold-fg hover:bg-gold-hover whitespace-nowrap"
                     >
-                      <Upload className="h-4 w-4" aria-hidden="true" />
-                      {activeContract.escrowStatus === 'revision_requested'
-                        ? 'Kirim Ulang Hasil Revisi'
-                        : 'Kirim Hasil Kerja'}
-                    </button>
+                      <UploadSimple className="h-4 w-4" weight="bold" aria-hidden="true" />
+                      <span>
+                        {activeContract.escrowStatus === 'revision_requested'
+                          ? 'Kirim Ulang Revisi'
+                          : 'Kirim Hasil Kerja'}
+                      </span>
+                    </Button>
                   )}
 
                   {canFileDispute(activeContract.escrowStatus) && (
-                    <button
+                    <Button
                       type="button"
+                      variant="destructive"
+                      size="sm"
                       data-testid="talent-report-dispute-btn"
                       onClick={() => setDisputeOpen(true)}
-                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-50 px-4 text-xs font-bold text-rose-800 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-200 whitespace-nowrap"
                     >
-                      <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-                      Laporkan Masalah
-                    </button>
+                      <ShieldWarning className="h-4 w-4" weight="bold" aria-hidden="true" />
+                      <span>Laporkan Masalah</span>
+                    </Button>
                   )}
                 </div>
-              </>
-            ) : (
-              <div className="text-center py-4 space-y-3">
-                <p className="font-display text-lg font-bold text-ink">
-                  Belum ada proyek ber-Escrow yang sedang berjalan
-                </p>
-                <p className="text-sm text-muted">
-                  Lamar proyek terbuka dari UMKM di bawah ini untuk mulai menghasilkan dan mengumpulkan +75 EXP.
-                </p>
-                <Link
-                  to="/talent/opportunities"
-                  className="inline-flex min-h-[44px] items-center rounded-xl bg-gold px-5 text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
-                >
-                  Cari Proyek Terbuka
-                </Link>
               </div>
-            )}
-          </section>
+            </div>
+          ) : (
+            <div className="rounded-[var(--radius-lg)] border border-line-subtle bg-surface p-6 text-center space-y-3">
+              <h2 className="type-h3 text-ink">Belum ada kontrak Escrow yang sedang berjalan</h2>
+              <p className="type-body-sm text-muted max-w-md mx-auto">
+                Lamar proyek terbuka di bawah ini untuk bekerja dengan jaminan dana terkunci
+                pra-tayang dan sertifikat penyelesaian QR publik.
+              </p>
+              <Button asChild variant="brand">
+                <Link to="/talent/opportunities">Jelajahi Proyek Terbuka</Link>
+              </Button>
+            </div>
+          )}
 
-          {/* Recommended Projects */}
+          {/* Open Pre-Funded Escrow Opportunities */}
           <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="type-h2 text-ink">Rekomendasi Proyek</h2>
-                <p className="text-xs text-muted">
-                  Proyek, Part-Time, & Full-Time terbuka dengan jaminan Escrow
+                <h2 className="type-h2 text-ink">Proyek Ber-Escrow Terbuka</h2>
+                <p className="type-body-sm text-caption">
+                  Seluruh proyek di bawah ini telah mengunci dana pra-tayang di Rekening Bersama
                 </p>
               </div>
-              <div className="inline-flex rounded-xl bg-subtle p-1">
-                {(
-                  [
-                    { id: 'all', label: 'Semua' },
-                    { id: 'mine', label: 'Bidang saya' },
-                    { id: 'remote', label: 'Remote' },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setFieldFilter(tab.id)}
-                    className={`min-h-[36px] rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
-                      fieldFilter === tab.id ? 'bg-surface text-ink shadow-xs' : 'text-muted hover:text-ink'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
+
+              <Tabs
+                value={fieldFilter}
+                onValueChange={(v) => setFieldFilter(v as typeof fieldFilter)}
+              >
+                <TabsList aria-label="Filter rekomendasi proyek">
+                  <TabsTrigger value="all">Semua</TabsTrigger>
+                  <TabsTrigger value="mine">Bidang Saya</TabsTrigger>
+                  <TabsTrigger value="remote">Remote</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </div>
+
+            {recommendedProjects.length === 0 ? (
+              <div className="rounded-[var(--radius-lg)] border border-line-subtle bg-surface p-6 text-center space-y-1.5">
+                <p className="type-label-ui text-ink">Belum ada lowongan sesuai filter ini</p>
+                <p className="type-body-sm text-caption">
+                  Pilih tab Semua untuk meninjau proyek ber-Escrow di bidang lainnya.
+                </p>
               </div>
-            </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 items-stretch">
+                {recommendedProjects.map((opp) => {
+                  const dist = profile
+                    ? calculateDistanceKm(profile.lat, profile.lng, opp.lat, opp.lng)
+                    : 1.0;
+                  const alreadyApplied = appliedOppIds.has(opp.id);
+                  const netShare = Math.round(opp.budgetMinor * 0.9);
+                  return (
+                    <article
+                      key={opp.id}
+                      className={`flex flex-col justify-between gap-4 rounded-[var(--radius-lg)] border bg-surface p-5 hover:border-brand transition-colors ${
+                        opp.isPriority ? 'border-brand/40 ring-1 ring-brand/10' : 'border-line-subtle'
+                      }`}
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <WorkTypeBadge type={opp.opportunityType} easyMode={easyMode} />
+                            {opp.isPriority && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                                <Crown className="h-3 w-3" weight="fill" aria-hidden="true" />
+                                Prioritas
+                              </span>
+                            )}
+                          </div>
+                          <span className="type-mono-num text-ink">
+                            {formatMoney(opp.budgetMinor, opp.currency, locale)}
+                          </span>
+                        </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {recommendedProjects.map((opp) => {
-                const dist = profile
-                  ? calculateDistanceKm(profile.lat, profile.lng, opp.lat, opp.lng)
-                  : 1.0;
-                const alreadyApplied = appliedOppIds.has(opp.id);
-                return (
-                  <article
-                    key={opp.id}
-                    className="flex flex-col justify-between rounded-[20px] border border-line bg-surface p-5 transition-all hover:border-line-strong hover:shadow-card"
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <WorkTypeBadge type={opp.opportunityType} easyMode={easyMode} />
-                        <span className="shrink-0 font-display text-base font-extrabold text-brand tabular-nums">
-                          {formatMoney(opp.budgetMinor, opp.currency, locale)}
-                        </span>
+                        <div>
+                          <h3 className="type-h3 text-ink">{opp.title}</h3>
+                          <p className="mt-1 inline-flex flex-wrap items-center gap-1.5 type-body-sm text-caption">
+                            <span>{opp.businessName}</span>
+                            <span aria-hidden="true">·</span>
+                            <MapPin className="h-3.5 w-3.5" weight="duotone" aria-hidden="true" />
+                            <span className="font-mono-num">
+                              {opp.workMode === 'remote'
+                                ? `Remote · ${opp.timezone}`
+                                : `${dist} km`}
+                            </span>
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-between rounded-[var(--radius-sm)] bg-canvas px-3 py-2">
+                          <span className="type-body-sm text-caption">Hak Bersih (90%)</span>
+                          <span className="type-mono-num text-emerald-ink">
+                            {formatMoney(netShare, opp.currency, locale)}
+                          </span>
+                        </div>
+
+                        <p className="inline-flex items-center gap-1.5 type-body-sm font-medium text-muted">
+                          <Users
+                            className="h-4 w-4 text-brand"
+                            weight="duotone"
+                            aria-hidden="true"
+                          />
+                          {formatQuotaLabel(opp.quotaTotal || 1, opp.quotaFilled || 0)}
+                        </p>
                       </div>
-                      <h3 className="font-display text-base font-bold text-ink leading-snug">
-                        {opp.title}
-                      </h3>
-                      <p className="inline-flex flex-wrap items-center gap-1.5 text-xs text-muted">
-                        <span>{opp.businessName}</span>
-                        <span aria-hidden="true">·</span>
-                        <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span className="tabular-nums">
-                          {opp.workMode === 'remote' ? `Remote · ${opp.timezone}` : `${dist} km`}
-                        </span>
-                      </p>
-                      <p className="inline-flex items-center gap-1 text-xs font-semibold text-ink">
-                        <Users className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
-                        {formatQuotaLabel(opp.quotaTotal || 1, opp.quotaFilled || 0)}
-                      </p>
-                    </div>
 
-                    <div className="mt-4 flex items-center justify-between gap-2 border-t border-line pt-4">
-                      <span className="truncate rounded-lg bg-subtle px-2.5 py-1 text-xs font-semibold text-ink">
-                        {opp.careerField}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={alreadyApplied}
-                        onClick={() => setApplyOpp(opp)}
-                        className={`min-h-[40px] rounded-xl px-4 text-xs font-extrabold transition-colors whitespace-nowrap ${
-                          alreadyApplied
-                            ? 'bg-subtle text-muted'
-                            : 'bg-gold text-gold-fg hover:bg-gold-hover'
-                        }`}
-                      >
-                        {alreadyApplied ? 'Sudah Dilamar' : 'Lamar'}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+                      <div className="flex items-center justify-between gap-2 pt-3 border-t border-line-subtle">
+                        <span className="truncate type-body-sm text-caption">
+                          {opp.careerField}
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={alreadyApplied ? 'secondary' : 'brand'}
+                          disabled={alreadyApplied}
+                          onClick={() => setApplyOpp(opp)}
+                        >
+                          {alreadyApplied ? 'Sudah Dilamar' : 'Lamar'}
+                        </Button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </section>
         </div>
 
-        {/* Right Column: Escrow Wallet + Real Profile Boosters + Certificates */}
-        <div className="lg:col-span-4 space-y-6">
-          <section className="rounded-[24px] border border-line/20 bg-wallet p-6 text-white shadow-card space-y-5">
-            <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-2 text-xs font-semibold text-wallet-muted">
-                <Wallet className="h-4 w-4 text-brand-fresh" aria-hidden="true" />
-                {easyMode ? 'Dompet Rekening Bersama' : 'Dompet Escrow'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setLedgerOpen(true)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-wallet-muted hover:text-white"
-              >
-                <Receipt className="h-3.5 w-3.5" aria-hidden="true" />
-                Rincian 10%
-              </button>
+        {/* Right Column (4/12): First Quest Progress, Profile Boosters, & Certificate Archive */}
+        <div className="lg:col-span-4 space-y-5">
+          {/* First Quest 5 Langkah Progress Card */}
+          <Card className="p-5 space-y-4 shadow-card">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="type-h3 text-ink">First Quest 5 Langkah</h2>
+              <Badge variant="emerald" className="font-mono-num">
+                {firstQuestDone ? '5 / 5 Selesai' : '+100 EXP'}
+              </Badge>
             </div>
 
-            <div>
-              <p className="text-xs text-wallet-muted">Saldo Siap Tarik</p>
-              <p className="mt-1 font-display text-3xl font-extrabold tracking-tight text-white tabular-nums">
-                {formatMoney(Math.max(0, availableWalletMinor), 'IDR', locale)}
-              </p>
-            </div>
+            <Progress
+              value={firstQuestDone ? 100 : expPct}
+              aria-label="Progres EXP Level"
+              className="h-2.5 bg-subtle [&>*]:bg-emerald-accent"
+            />
 
-            <div className="flex items-center justify-between border-t border-white/15 pt-4 text-xs">
-              <span className="text-wallet-muted">Dana Ditahan di Escrow</span>
-              <span className="font-bold text-white tabular-nums">
-                {formatMoney(pendingEscrowMinor, 'IDR', locale)}
-              </span>
-            </div>
+            <p className="type-body-sm text-muted">
+              {firstQuestDone ? (
+                <>
+                  Profil Anonim <span className="font-mono-num font-semibold text-ink">{talentProfile?.candidateCode || 'TM-1024'}</span>{' '}
+                  aktif dalam kuota tampil adil <span className="font-mono-num font-semibold text-ink">30%</span>{' '}
+                  Rotasi Pemula.
+                </>
+              ) : (
+                'Lengkapi 5 langkah First Quest untuk mengaktifkan kartu profil anonim TM-XXXX di pencarian UMKM.'
+              )}
+            </p>
 
-            <button
-              type="button"
-              onClick={() => setWithdrawOpen(true)}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-gold text-sm font-extrabold text-gold-fg transition-colors hover:bg-gold-hover"
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              Tarik Dana
-            </button>
-          </section>
+            {!firstQuestDone && (
+              <Button asChild variant="brand" className="w-full">
+                <Link to="/talent/first-quest">Lanjutkan First Quest</Link>
+              </Button>
+            )}
+          </Card>
 
-          {/* Real Profile Boosters Checklist (Connected to real profile data + +20 EXP reward) */}
-          <section className="rounded-[20px] border border-line bg-surface p-5 space-y-3.5">
-            <div className="flex items-baseline justify-between">
+          {/* Profile Boosters Checklist (flat surface contrast, no box-in-box) */}
+          <section className="rounded-[var(--radius-lg)] border border-line-subtle bg-surface p-5 space-y-3.5">
+            <div className="flex items-baseline justify-between gap-2">
               <div>
-                <h2 className="font-display text-base font-bold text-ink">Penguat Profil</h2>
-                <p className="text-[11px] text-muted">
-                  Lengkapi semua untuk bonus +{PROFILE_COMPLETION_EXP_REWARD} EXP otomatis
+                <h2 className="type-h3 text-ink">Penguat Profil</h2>
+                <p className="type-body-sm text-caption">
+                  Bonus <span className="font-mono-num font-semibold">+{PROFILE_COMPLETION_EXP_REWARD} EXP</span>
                 </p>
               </div>
-              <span className="text-xs font-bold text-brand tabular-nums">
+              <Badge variant="brand" className="font-mono-num">
                 {completedBoosterCount}/{boosterItems.length}
-              </span>
+              </Badge>
             </div>
+
             <div className="space-y-2">
               {boosterItems.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => navigate('/talent/profile')}
-                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left text-xs transition-colors ${
+                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-[var(--radius-md)] px-3.5 py-2.5 text-left type-body-sm transition-colors ${
                     item.done
-                      ? 'border-line bg-subtle text-muted'
-                      : 'border-line bg-canvas text-ink hover:border-brand'
+                      ? 'bg-subtle text-caption'
+                      : 'bg-canvas text-ink hover:bg-subtle'
                   }`}
                 >
                   <span
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
-                      item.done ? 'bg-brand text-brand-fg' : 'bg-gold-soft text-gold-soft-fg'
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] ${
+                      item.done
+                        ? 'bg-emerald-soft text-emerald-ink'
+                        : 'bg-brand-soft text-brand'
                     }`}
                   >
-                    {item.done ? <Check className="h-3.5 w-3.5 stroke-[2.5]" /> : <Circle className="h-3.5 w-3.5" />}
+                    {item.done ? (
+                      <Check className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
+                    ) : (
+                      <Circle className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
+                    )}
                   </span>
-                  <span className={item.done ? 'line-through' : 'font-semibold'}>{item.label}</span>
+                  <span className={item.done ? 'line-through' : 'font-medium'}>{item.label}</span>
                 </button>
               ))}
             </div>
           </section>
 
-          {/* Certificates & Skill Badges */}
-          <section className="rounded-[20px] border border-line bg-surface p-5 space-y-3.5">
-            <div className="flex items-center justify-between">
-              <h2 className="inline-flex items-center gap-2 font-display text-base font-bold text-ink">
-                <Award className="h-4 w-4 text-brand-fresh" aria-hidden="true" />
-                Sertifikat & Lencana
-              </h2>
-              <Link to="/talent/profile" className="text-xs font-bold text-brand hover:underline">
-                Semua
-              </Link>
-            </div>
-
-            {skillBadges.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {skillBadges.map((b) => (
-                  <span
-                    key={b.id}
-                    className="rounded-full bg-subtle px-3 py-1 text-xs font-semibold text-ink"
-                  >
-                    {b.badgeName}
-                  </span>
-                ))}
+          {/* Skill Badges & Certificates List */}
+          {(skillBadges.length > 0 || certificates.length > 1) && (
+            <section className="rounded-[var(--radius-lg)] border border-line-subtle bg-surface p-5 space-y-3.5">
+              <div className="flex items-center justify-between">
+                <h2 className="type-h3 text-ink">Arsip Sertifikat &amp; Lencana</h2>
+                <Link
+                  to="/talent/profile"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-end type-label-ui text-brand hover:underline"
+                >
+                  Semua
+                </Link>
               </div>
-            )}
 
-            <div className="space-y-2">
-              {certificates.slice(0, 2).map((cert) => (
+              {skillBadges.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {skillBadges.map((b) => (
+                    <Badge key={b.id} variant="neutral">
+                      {b.badgeName}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+
+              {certificates.slice(0, 3).map((cert) => (
                 <Link
                   key={cert.id}
-                  to={`/verify/${cert.verificationCode}`}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-line bg-canvas p-3 hover:border-line-strong"
+                  to={`/verify/${encodeURIComponent(cert.verificationCode)}`}
+                  className="flex min-h-[48px] items-center justify-between gap-2 rounded-[var(--radius-md)] bg-canvas px-3.5 py-2.5 hover:bg-subtle transition-colors"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-xs font-bold text-ink">{cert.projectTitle}</p>
-                    <p className="text-[11px] text-muted tabular-nums">
-                      {cert.businessName} · {cert.verificationCode}
+                    <p className="truncate type-label-ui text-ink">{cert.projectTitle}</p>
+                    <p className="font-mono-num text-[11px] text-caption">
+                      {cert.verificationCode}
                     </p>
                   </div>
-                  <ExternalLink className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
+                  <ArrowSquareOut
+                    className="h-4 w-4 shrink-0 text-brand"
+                    weight="bold"
+                    aria-hidden="true"
+                  />
                 </Link>
               ))}
-            </div>
-          </section>
+            </section>
+          )}
         </div>
       </div>
+      </>
+      )}
 
       {/* Submit Deliverable Modal */}
       <Modal
         open={deliverableOpen}
         onClose={() => setDeliverableOpen(false)}
+        badge={<Badge variant="emerald">Serah Terima Deliverable</Badge>}
         title="Kirim Hasil Kerja"
-        description="Bagikan tautan hasil kerja agar UMKM dapat meninjau dalam 3x24 jam dan mencairkan dana Escrow."
+        description="Bagikan tautan hasil kerja agar UMKM dapat meninjau dalam 3×24 jam dan mencairkan dana Escrow."
       >
         <form onSubmit={handleSubmitDeliverable} className="space-y-4">
-          <div>
-            <label htmlFor="dash-deliv-url" className="block text-xs font-bold text-ink mb-1.5">
-              Tautan Hasil Kerja (Google Drive / Figma / GitHub)
-            </label>
-            <input
-              id="dash-deliv-url"
-              type="url"
-              required
-              value={deliverableUrl}
-              onChange={(e) => setDeliverableUrl(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
-            />
-          </div>
-          <div>
-            <label htmlFor="dash-deliv-note" className="block text-xs font-bold text-ink mb-1.5">
+          <InputField
+            id="dash-deliv-url"
+            label="Tautan Hasil Kerja (Google Drive / Figma / GitHub)"
+            type="url"
+            required
+            value={deliverableUrl}
+            onChange={(e) => setDeliverableUrl(e.target.value)}
+            placeholder="https://..."
+          />
+          <div className="space-y-1.5">
+            <label htmlFor="dash-deliv-note" className="block type-label-ui text-ink">
               Catatan Ringkas (Min. 5 Karakter)
             </label>
-            <textarea
+            <Textarea
               id="dash-deliv-note"
               rows={3}
               required
               minLength={5}
               value={deliverableNote}
               onChange={(e) => setDeliverableNote(e.target.value)}
-              placeholder="Semua file PDF siap cetak dan PNG sudah lengkap sesuai brief."
-              className="w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink"
+              placeholder="Ringkasan berkas yang diserahkan sesuai brief proyek..."
             />
           </div>
-          <button
-            type="submit"
-            disabled={actionBusy}
-            className="w-full min-h-[48px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
-          >
+          <Button type="submit" variant="brand" disabled={actionBusy} className="w-full">
             {actionBusy ? 'Mengirim...' : 'Kirim Hasil Kerja'}
-          </button>
+          </Button>
         </form>
       </Modal>
 
@@ -704,19 +1026,24 @@ export const TalentDashboardPage: React.FC = () => {
       <Modal
         open={Boolean(applyOpp)}
         onClose={() => setApplyOpp(null)}
+        badge={<Badge variant="brand">Lamaran Proyek Ber-Escrow</Badge>}
         title={applyOpp ? `Lamar Proyek: ${applyOpp.title}` : ''}
         description={
           applyOpp
-            ? `${applyOpp.businessName} · ${formatMoney(applyOpp.budgetMinor, applyOpp.currency, locale)}`
+            ? `${applyOpp.businessName} · ${formatMoney(
+                applyOpp.budgetMinor,
+                applyOpp.currency,
+                locale
+              )}`
             : undefined
         }
       >
         <form onSubmit={handleApply} className="space-y-4">
-          <div>
-            <label htmlFor="dash-pitch" className="block text-xs font-bold text-ink mb-1.5">
+          <div className="space-y-1.5">
+            <label htmlFor="dash-pitch" className="block type-label-ui text-ink">
               Pesan Singkat untuk UMKM (Min. 10 Karakter)
             </label>
-            <textarea
+            <Textarea
               id="dash-pitch"
               rows={3}
               required
@@ -724,112 +1051,122 @@ export const TalentDashboardPage: React.FC = () => {
               value={pitch}
               onChange={(e) => setPitch(e.target.value)}
               placeholder="Jelaskan pengalaman relevan dan estimasi penyelesaian..."
-              className="w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink"
             />
           </div>
-          <div>
-            <label htmlFor="dash-port" className="block text-xs font-bold text-ink mb-1.5">
-              Tautan Portofolio
-            </label>
-            <input
-              id="dash-port"
-              type="url"
-              value={portfolioLink}
-              onChange={(e) => setPortfolioLink(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={actionBusy}
-            className="w-full min-h-[48px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
-          >
+          <InputField
+            id="dash-port"
+            label="Tautan Portofolio"
+            type="url"
+            value={portfolioLink}
+            onChange={(e) => setPortfolioLink(e.target.value)}
+            placeholder="https://..."
+          />
+          <Button type="submit" variant="brand" disabled={actionBusy} className="w-full">
             {actionBusy ? 'Mengirim...' : 'Kirim Lamaran'}
-          </button>
+          </Button>
         </form>
       </Modal>
 
       {/* Withdraw Funds Modal */}
       <Modal
         open={withdrawOpen}
-        onClose={() => setWithdrawOpen(false)}
+        onClose={() => {
+          setWithdrawError(null);
+          setWithdrawOpen(false);
+        }}
+        badge={<Badge variant="emerald">Penarikan Hak Bersih 90%</Badge>}
         title="Tarik Dana Dompet"
-        description={`Saldo tersedia: ${formatMoney(Math.max(0, availableWalletMinor), 'IDR', locale)}`}
+        description={`Saldo siap tarik: ${formatMoney(
+          Math.max(0, availableWalletMinor),
+          'IDR',
+          locale
+        )}`}
       >
         <form onSubmit={handleWithdraw} className="space-y-4">
-          <div>
-            <label htmlFor="wd-amount" className="block text-xs font-bold text-ink mb-1.5">
-              Nominal Penarikan (IDR)
-            </label>
-            <input
-              id="wd-amount"
-              type="number"
-              min={10000}
-              max={Math.max(10000, availableWalletMinor)}
-              required
-              value={withdrawMajor}
-              onChange={(e) => setWithdrawMajor(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink tabular-nums"
-            />
-          </div>
-          <div>
-            <label htmlFor="wd-dest" className="block text-xs font-bold text-ink mb-1.5">
-              Rekening Bank / E-Wallet Tujuan
-            </label>
-            <input
-              id="wd-dest"
-              type="text"
-              required
-              value={payoutDest}
-              onChange={(e) => setPayoutDest(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
-            />
-          </div>
-          <button
+          {withdrawError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-status-error-text/30 bg-status-error-bg px-3.5 py-2.5 text-xs font-semibold text-status-error-text"
+            >
+              {withdrawError}
+            </div>
+          )}
+          <InputField
+            id="wd-amount"
+            label="Nominal Penarikan (IDR, min. Rp50.000)"
+            type="number"
+            min={50000}
+            max={Math.max(50000, availableWalletMinor)}
+            required
+            value={withdrawMajor}
+            onChange={(e) => {
+              setWithdrawError(null);
+              setWithdrawMajor(e.target.value);
+            }}
+            placeholder="50000"
+            className="font-mono-num"
+          />
+          <InputField
+            id="wd-dest"
+            label="Rekening Bank atau E-Wallet Tujuan"
+            type="text"
+            required
+            value={payoutDest}
+            onChange={(e) => {
+              setWithdrawError(null);
+              setPayoutDest(e.target.value);
+            }}
+            placeholder="Nama Bank / E-Wallet & Nomor Rekening"
+          />
+          <Button
             type="submit"
-            disabled={actionBusy || availableWalletMinor <= 0}
-            className="w-full min-h-[48px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+            variant="emerald"
+            disabled={actionBusy || availableWalletMinor < 50000}
+            className="w-full"
           >
-            {actionBusy ? 'Memproses...' : 'Konfirmasi Penarikan'}
-          </button>
+            {actionBusy ? 'Memproses...' : 'Konfirmasi Penarikan Dana'}
+          </Button>
         </form>
       </Modal>
 
-      {/* Transparent 10% Fee Ledger Modal */}
+      {/* Wallet Ledger Modal */}
       <Modal
         open={ledgerOpen}
         onClose={() => setLedgerOpen(false)}
-        title="Riwayat Transaksi & Biaya Admin 10%"
+        title="Riwayat Mutasi Dompet & Hak Bersih 90%"
       >
-        <div className="divide-y divide-line">
-          {walletTransactions.map((tx) => (
-            <div key={tx.id} className="flex items-center justify-between gap-3 py-3 text-sm">
-              <div>
-                <p className="font-semibold text-ink">{tx.description}</p>
-                <p className="text-xs text-muted">{tx.status}</p>
+        {walletTransactions.length === 0 ? (
+          <p className="py-4 type-body-sm text-caption text-center">
+            Belum ada mutasi pencairan atau penarikan dana pada akun ini.
+          </p>
+        ) : (
+          <div className="divide-y divide-line-subtle">
+            {walletTransactions.map((tx) => (
+              <div key={tx.id} className="flex items-center justify-between gap-3 py-3">
+                <div>
+                  <p className="type-label-ui text-ink">{tx.description}</p>
+                  <p className="type-body-sm text-caption">{tx.status}</p>
+                </div>
+                <span
+                  className={`shrink-0 type-mono-num ${
+                    tx.type === 'escrow_release' ? 'text-emerald-ink' : 'text-ink'
+                  }`}
+                >
+                  {tx.type === 'escrow_release' ? '+' : '-'}
+                  {formatMoney(tx.amountMinor, tx.currency, locale)}
+                </span>
               </div>
-              <span
-                className={`shrink-0 font-bold tabular-nums ${
-                  tx.type === 'escrow_release' ? 'text-status-success-text' : 'text-muted'
-                }`}
-              >
-                {tx.type === 'escrow_release' ? '+' : '-'}
-                {formatMoney(tx.amountMinor, tx.currency, locale)}
-              </span>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </Modal>
 
-      {/* Two-Way Dispute Modal (Talent Side) */}
       {disputeOpen && activeContract && (
         <DisputeReportModal
           contract={activeContract}
           role="talent"
           easyMode={easyMode}
-          conversationId={
-            conversations.find((c) => c.contractId === activeContract.id)?.id
-          }
+          conversationId={conversations.find((c) => c.contractId === activeContract.id)?.id}
           chatMessageCount={
             (
               messagesByConversation[
@@ -843,7 +1180,7 @@ export const TalentDashboardPage: React.FC = () => {
             if (res.ok) {
               setFeedback({
                 type: 'success',
-                text: 'Laporan Anda diterima! Status proyek berubah menjadi Dalam Peninjauan dan dana Escrow dibekukan hingga mediasi selesai.',
+                text: 'Laporan sengketa diterima. Status kontrak berubah menjadi Dalam Peninjauan dan dana Escrow dibekukan hingga mediasi selesai.',
               });
             }
             return res;

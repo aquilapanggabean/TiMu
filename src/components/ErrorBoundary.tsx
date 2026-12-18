@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { ArrowCounterClockwise, Warning } from '@phosphor-icons/react';
 
 interface State {
   hasError: boolean;
@@ -26,7 +26,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
         <div className="min-h-screen bg-canvas text-ink flex items-center justify-center p-6">
           <div className="max-w-md w-full rounded-2xl border border-line bg-surface p-6 text-center shadow-card">
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-status-error-bg text-status-error-text">
-              <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+              <Warning className="h-6 w-6" aria-hidden="true" />
             </div>
             <h1 className="type-h2 text-ink">Something went wrong</h1>
             <p className="mt-2 text-sm text-muted">
@@ -37,7 +37,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
               onClick={() => window.location.reload()}
               className="mt-5 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-brand-fg hover:bg-brand-hover transition-colors"
             >
-              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              <ArrowCounterClockwise className="h-4 w-4" aria-hidden="true" />
               Reload TIMU
             </button>
           </div>

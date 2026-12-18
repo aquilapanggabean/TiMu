@@ -1,19 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle,
-  Award,
+  ArrowSquareOut as ExternalLink,
   Briefcase,
-  CheckCircle2,
+  Certificate as Award,
+  ChatCircle as MessageCircle,
+  CheckCircle as CheckCircle2,
   Clock,
-  ExternalLink,
   FileText,
-  MessageCircle,
-  Search,
-  ShieldAlert,
-  Upload,
+  MagnifyingGlass as Search,
+  ShieldWarning as ShieldAlert,
+  UploadSimple as Upload,
   Users,
-} from 'lucide-react';
+  Warning as AlertTriangle,
+} from '@phosphor-icons/react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type { ApplicationStatus, EscrowContract } from '../types/timu';
 import {
@@ -21,6 +21,7 @@ import {
   canTalentSubmitDeliverable,
   formatMoney,
   formatQuotaLabel,
+  isSafeExternalUrl,
 } from '../lib/domain';
 import { Modal } from '../components/Modal';
 import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
@@ -55,19 +56,19 @@ const APPLICATION_STATUS_STYLE: Record<
 > = {
   applied: {
     label: 'Lamaran Terkirim',
-    badgeClass: 'bg-sky-50 text-sky-900 border-sky-300 dark:bg-sky-950/60 dark:text-sky-200 dark:border-sky-700',
+    badgeClass: 'bg-brand-soft text-brand border-brand/25',
   },
   shortlisted: {
     label: 'Masuk Shortlist',
-    badgeClass: 'bg-amber-50 text-amber-900 border-amber-300 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700',
+    badgeClass: 'bg-status-warning-bg text-status-warning-text border-status-warning-text/25',
   },
   hired: {
     label: 'Diterima',
-    badgeClass: 'bg-emerald-50 text-emerald-900 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-700',
+    badgeClass: 'bg-status-success-bg text-status-success-text border-status-success-text/25',
   },
   closed: {
     label: 'Ditutup',
-    badgeClass: 'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-600',
+    badgeClass: 'bg-subtle text-muted border-line',
   },
 };
 
@@ -105,9 +106,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
 
   // Deliverable submission modal state
   const [deliverableContract, setDeliverableContract] = useState<EscrowContract | null>(null);
-  const [deliverableUrl, setDeliverableUrl] = useState(
-    'https://portfolio.example.com/deliverables/final-v1'
-  );
+  const [deliverableUrl, setDeliverableUrl] = useState('');
   const [deliverableNote, setDeliverableNote] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
 
@@ -424,14 +423,14 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
 
                   {/* Pre-Funded Lock Alert */}
                   {contract.escrowStatus === 'pending_funding' && (
-                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs font-semibold text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+                    <div className="rounded-xl border border-status-warning-text/25 bg-status-warning-bg p-3.5 text-xs font-semibold text-status-warning-text">
                       Menunggu UMKM menyetor dana ke {escrowWord}. Jangan mulai bekerja atau mengirim file sebelum dana berstatus Ditahan di {escrowWord}.
                     </div>
                   )}
 
                   {/* Revision Request Note */}
                   {contract.escrowStatus === 'revision_requested' && latestRevision && (
-                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200 space-y-1">
+                    <div className="rounded-xl border border-status-warning-text/25 bg-status-warning-bg p-4 text-xs text-status-warning-text space-y-1">
                       <p className="font-extrabold flex items-center gap-1.5">
                         <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
                         Permintaan Revisi dari {contract.businessName}:
@@ -442,17 +441,17 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
 
                   {/* Deliverable Submitted 3x24h Review Window */}
                   {contract.escrowStatus === 'deliverable_submitted' && (
-                    <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3.5 text-xs text-indigo-950 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-200 flex flex-wrap items-center justify-between gap-2">
+                    <div className="rounded-xl border border-brand/25 bg-brand-soft p-3.5 text-xs text-brand flex flex-wrap items-center justify-between gap-2">
                       <span className="flex items-center gap-2 font-semibold">
                         <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
                         Hasil kerja dikirim pada {formatDateId(contract.deliverableSubmittedAt)}. Menunggu pemeriksaan UMKM sebelum{' '}
                         <strong>{formatDateId(contract.reviewDeadlineAt)}</strong> (batas 3×24 jam).
                       </span>
-                      {contract.deliverableUrl && (
+                      {contract.deliverableUrl && isSafeExternalUrl(contract.deliverableUrl) && (
                         <a
                           href={contract.deliverableUrl}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 font-bold underline"
                         >
                           Lihat Tautan
@@ -464,35 +463,22 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
 
                   {/* Disputed Notice */}
                   {contract.escrowStatus === 'disputed' && (
-                    <div className="rounded-xl border border-rose-300 bg-rose-50 p-3.5 text-xs font-semibold text-rose-950 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-200">
+                    <div className="rounded-xl border border-status-error-text/25 bg-status-error-bg p-3.5 text-xs font-semibold text-status-error-text">
                       Proyek sedang Dalam Peninjauan tim mediasi TiMu. Dana {escrowWord} dibekukan sementara hingga keputusan selesai.
                     </div>
                   )}
 
-                  {/* Action Buttons: Prominent Chat + Submit Deliverable + Dispute */}
+                  {/* Action Buttons: Harmonized Primary Deliverable + Calm Secondary Chat & Dispute */}
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
                     <div className="flex flex-wrap items-center gap-2.5">
-                      <button
-                        type="button"
-                        data-testid={`open-project-chat-${contract.id}`}
-                        onClick={() => openProjectChat(contract)}
-                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-brand px-4 text-sm font-extrabold text-brand-fg hover:bg-brand-hover transition-colors"
-                      >
-                        <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                        {easyMode ? 'Buka Pesan UMKM' : 'Buka Chat Proyek'}
-                      </button>
-
                       {canSubmit && (
                         <button
                           type="button"
                           onClick={() => {
                             setDeliverableContract(contract);
-                            setDeliverableUrl(
-                              contract.deliverableUrl ||
-                                'https://portfolio.example.com/deliverables/final-v1'
-                            );
+                            setDeliverableUrl(contract.deliverableUrl || '');
                           }}
-                          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-gold px-4 text-sm font-extrabold text-gold-fg hover:bg-gold-hover transition-colors"
+                          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-brand px-4 text-sm font-extrabold text-brand-fg hover:bg-brand-hover transition-colors"
                         >
                           <Upload className="h-4 w-4" aria-hidden="true" />
                           {contract.escrowStatus === 'revision_requested'
@@ -500,13 +486,23 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
                             : 'Kirim Hasil Kerja'}
                         </button>
                       )}
+
+                      <button
+                        type="button"
+                        data-testid={`open-project-chat-${contract.id}`}
+                        onClick={() => openProjectChat(contract)}
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-line bg-surface px-4 text-sm font-bold text-ink hover:bg-subtle transition-colors"
+                      >
+                        <MessageCircle className="h-4 w-4 text-brand" aria-hidden="true" />
+                        {easyMode ? 'Buka Pesan UMKM' : 'Buka Chat Proyek'}
+                      </button>
                     </div>
 
                     {canFileDispute(contract.escrowStatus) && (
                       <button
                         type="button"
                         onClick={() => setDisputeContract(contract)}
-                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-rose-300 px-3.5 text-xs font-bold text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/40"
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 text-xs font-semibold text-status-error-text hover:bg-status-error-bg hover:border-status-error-text/30 transition-colors"
                       >
                         <ShieldAlert className="h-4 w-4" aria-hidden="true" />
                         Laporkan Masalah

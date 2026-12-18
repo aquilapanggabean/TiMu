@@ -1,12 +1,27 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Award, CheckCircle2, ChevronDown, ChevronUp, Eye, Sparkles } from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  CheckCircle as CheckCircle2,
+  Eye,
+  PlusCircle as Sparkles,
+} from '@phosphor-icons/react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { BlindTalentCard } from '../components/BlindTalentCard';
 import { CareerFieldCombobox } from '../components/CareerFieldCombobox';
 import { Modal } from '../components/Modal';
 import { LoadingSkeleton, ErrorState } from '../components/StateBlocks';
 import { SkillTagInput } from '../components/SkillTagInput';
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from '../components/ui/accordion';
+import { Badge } from '../components/ui/badge';
+import { Button } from '../components/ui/button';
+import { Checkbox } from '../components/ui/checkbox';
+import { Progress } from '../components/ui/progress';
 import {
   calculateFirstQuestExp,
   COLLABORATION_INTEREST_OPTIONS,
@@ -32,7 +47,6 @@ export const TalentFirstQuestPage: React.FC = () => {
   } = useWorkspace();
   const navigate = useNavigate();
 
-  // Safely sanitize existing interests against the 7 streamlined UMKM chips (preserving up to 3)
   const initialInterests = useMemo(() => {
     const existing = talentProfile?.interests || [];
     const matched = existing.filter((i) =>
@@ -43,33 +57,56 @@ export const TalentFirstQuestPage: React.FC = () => {
   }, [talentProfile?.interests]);
 
   const [draft, setDraft] = useState<FirstQuestDraft>(() => ({
-    fullName: profile?.fullName || 'Aldi Pratama',
-    phonePrivate: '+6281210248899',
-    city: talentProfile?.city || 'Bandung',
-    countryCode: talentProfile?.countryCode || 'ID',
-    timezone: talentProfile?.timezone || 'UTC+7',
+    fullName: profile?.fullName || '',
+    phonePrivate: '',
+    city: talentProfile?.city || profile?.city || 'Bandung',
+    countryCode: talentProfile?.countryCode || profile?.countryCode || 'ID',
+    timezone: talentProfile?.timezone || profile?.timezone || 'UTC+7',
     workModes: talentProfile?.workModes?.length ? talentProfile.workModes : ['remote', 'hybrid'],
     category: talentProfile?.category || 'Mahasiswa Tingkat Akhir',
-    educationDetail: talentProfile?.educationDetail || 'S1 Desain Komunikasi Visual, Bandung',
+    educationDetail: talentProfile?.educationDetail || '',
     hasNoFormalExperience: talentProfile?.hasNoFormalExperience ?? false,
-    experienceSummary:
-      talentProfile?.experienceSummary ||
-      'Merancang katalog media sosial dan buku menu cetak untuk 2 kedai kopi lokal di Bandung.',
-    bootcampHistory: talentProfile?.bootcampHistory || 'Kelas Desain Produk UMKM (2025)',
+    experienceSummary: talentProfile?.experienceSummary || '',
+    bootcampHistory: talentProfile?.bootcampHistory || '',
     interests: initialInterests,
     careerField: talentProfile?.careerField || 'Desain Grafis & Feed Medsos',
     topSkills: talentProfile?.topSkills?.length
       ? talentProfile.topSkills.slice(0, 10)
       : ['Desain Feed IG/Canva', 'Desain Kemasan & Menu'],
-    portfolioUrl: talentProfile?.portfolioUrl || 'https://portfolio.example.com/tm-1024',
+    portfolioUrl: talentProfile?.portfolioUrl || '',
   }));
 
-  const [openStep, setOpenStep] = useState<number>(4);
+  const hydratedRef = useRef(false);
+  useEffect(() => {
+    if (hydratedRef.current || (!profile && !talentProfile)) return;
+    hydratedRef.current = true;
+    setDraft((prev) => ({
+      ...prev,
+      fullName: prev.fullName || profile?.fullName || '',
+      city: talentProfile?.city || profile?.city || prev.city,
+      countryCode: talentProfile?.countryCode || profile?.countryCode || prev.countryCode,
+      timezone: talentProfile?.timezone || profile?.timezone || prev.timezone,
+      workModes: talentProfile?.workModes?.length ? talentProfile.workModes : prev.workModes,
+      category: talentProfile?.category || prev.category,
+      educationDetail: prev.educationDetail || talentProfile?.educationDetail || '',
+      hasNoFormalExperience:
+        talentProfile?.hasNoFormalExperience ?? prev.hasNoFormalExperience,
+      experienceSummary: prev.experienceSummary || talentProfile?.experienceSummary || '',
+      bootcampHistory: prev.bootcampHistory || talentProfile?.bootcampHistory || '',
+      interests: initialInterests.length ? initialInterests : prev.interests,
+      careerField: talentProfile?.careerField || prev.careerField,
+      topSkills: talentProfile?.topSkills?.length
+        ? talentProfile.topSkills.slice(0, 10)
+        : prev.topSkills,
+      portfolioUrl: prev.portfolioUrl || talentProfile?.portfolioUrl || '',
+    }));
+  }, [profile, talentProfile, initialInterests]);
+
+  const [openStep, setOpenStep] = useState<string>('step-5');
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
   const [interestLimitHint, setInterestLimitHint] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [levelUpSuccess, setLevelUpSuccess] = useState(false);
 
   const stepDone = useMemo(() => evaluateFirstQuestSteps(draft), [draft]);
   const questExp = useMemo(() => calculateFirstQuestExp(stepDone), [stepDone]);
@@ -161,7 +198,8 @@ export const TalentFirstQuestPage: React.FC = () => {
       setSubmitError(res.error || 'Gagal menyimpan First Quest.');
       return;
     }
-    setLevelUpSuccess(true);
+    toast.success('First Quest selesai! +100 EXP — Rookie Lv 1 terbuka.');
+    navigate('/talent/dashboard', { replace: true });
   };
 
   if (loading) return <LoadingSkeleton label="Memuat First Quest..." variant="split" />;
@@ -171,401 +209,363 @@ export const TalentFirstQuestPage: React.FC = () => {
     { idx: 0, title: '1. Identitas, WhatsApp Privat & Mode Kerja', exp: FIRST_QUEST_STEP_EXP[0] },
     { idx: 1, title: '2. Pendidikan & Status Saat Ini', exp: FIRST_QUEST_STEP_EXP[1] },
     { idx: 2, title: '3. Pengalaman & Pelatihan', exp: FIRST_QUEST_STEP_EXP[2] },
-    { idx: 3, title: '4. Primary Career Field & Role', exp: FIRST_QUEST_STEP_EXP[3] },
+    { idx: 3, title: '4. Bidang Karier & Peran Utama', exp: FIRST_QUEST_STEP_EXP[3] },
     {
       idx: 4,
-      title: `5. Skills & Minat Proyek (${draft.topSkills.length} skill · ${draft.interests.length} minat)`,
+      title: `5. Skill & Minat Proyek (${draft.topSkills.length} skill · ${draft.interests.length} minat)`,
       exp: FIRST_QUEST_STEP_EXP[4],
     },
   ];
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div className="space-y-1">
+          <Badge variant="brand">Onboarding Talenta · +100 EXP</Badge>
           <h1 className="type-h1 text-ink">{dict.firstQuest.title}</h1>
-          <p className="mt-1 text-sm text-muted">
+          <p className="text-sm text-muted">
             Selesaikan 5 langkah ringkas untuk meraih +100 EXP (Rookie Lv 1) dan tampil di pencarian UMKM.
           </p>
         </div>
 
-        <button
+        <Button
           type="button"
+          variant="outline"
           onClick={() => setPreviewModalOpen(true)}
-          className="lg:hidden inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border-[1.5px] border-line-strong bg-surface px-4 text-sm font-semibold text-ink hover:bg-subtle self-start"
+          className="lg:hidden self-start"
         >
-          <Eye className="h-4 w-4" aria-hidden="true" />
+          <Eye className="h-4 w-4" weight="bold" aria-hidden="true" />
           Pratinjau Kartu Blind
-        </button>
+        </Button>
       </div>
 
-      {levelUpSuccess && (
-        <div
-          role="status"
-          className="rounded-2xl border border-status-success-text/30 bg-status-success-bg p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-        >
-          <div className="flex items-start gap-3 text-status-success-text">
-            <Award className="h-6 w-6 shrink-0 mt-0.5" aria-hidden="true" />
-            <div>
-              <h2 className="text-base font-bold">Rookie Lv 1 Terbuka (100 EXP)</h2>
-              <p className="text-sm opacity-90">
-                Kartu Talenta Blind Anda sudah aktif dengan peran, keahlian, dan minat proyek terbaru.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate('/talent/dashboard')}
-            className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl bg-brand px-5 text-sm font-bold text-brand-fg hover:bg-brand-hover"
-          >
-            Buka Beranda
-          </button>
-        </div>
-      )}
-
-      {/* Desktop 2-Column Split */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
         <div className="lg:col-span-7 space-y-4">
-          {/* Sticky EXP Progress Header */}
-          <div className="sticky top-14 lg:top-4 z-20 rounded-2xl bg-wallet p-4 text-white shadow-card">
+          {/* Deep Navy EXP Progress Header */}
+          <div className="sticky top-16 lg:top-20 z-20 rounded-2xl bg-[var(--bg-navy)] p-5 text-white shadow-card space-y-3">
             <div className="flex items-center justify-between gap-3 text-sm">
-              <span className="inline-flex items-center gap-1.5 font-bold text-white">
-                <Sparkles className="h-4 w-4 text-gold" aria-hidden="true" />
+              <span className="inline-flex items-center gap-2 font-bold text-white">
+                <Sparkles className="h-4 w-4 text-[#34D399]" weight="fill" aria-hidden="true" />
                 Progres First Quest (5 Langkah)
               </span>
-              <span data-testid="first-quest-exp-counter" className="font-bold text-white tabular-nums">
+              <span data-testid="first-quest-exp-counter" className="font-mono-num font-bold text-white">
                 {questExp} / 100 EXP {questExp >= 100 ? '· Rookie Lv 1' : '· Starter Lv 0'}
               </span>
             </div>
-            <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-white/15">
-              <div
-                className="h-full rounded-full bg-gold transition-[width] duration-300 ease-out"
-                style={{ width: `${Math.min(100, questExp)}%` }}
-              />
-            </div>
+            <Progress value={Math.min(100, questExp)} className="h-2.5 bg-white/15 [&>*]:bg-[#34D399]" />
           </div>
 
-          {/* 5-Step Minimalist Green-Accented Accordion */}
-          <div className="space-y-3" data-testid="first-quest-accordion">
+          <Accordion
+            type="single"
+            collapsible
+            value={openStep}
+            onValueChange={setOpenStep}
+            className="space-y-3"
+            data-testid="first-quest-accordion"
+          >
             {stepsMeta.map((step) => {
-              const isOpen = openStep === step.idx;
               const isDone = stepDone[step.idx];
               return (
-                <section
+                <AccordionItem
                   key={step.idx}
+                  value={`step-${step.idx + 1}`}
                   data-testid={`first-quest-step-${step.idx + 1}`}
-                  className={`rounded-2xl border bg-surface transition-colors ${
-                    isDone ? 'border-brand/35' : 'border-line'
-                  } ${isOpen ? 'overflow-visible' : 'overflow-hidden'}`}
+                  className={`rounded-2xl border bg-surface px-5 transition-colors ${
+                    isDone ? 'border-brand/35' : 'border-line-subtle'
+                  }`}
                 >
-                  <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    onClick={() => setOpenStep(isOpen ? -1 : step.idx)}
-                    className="flex w-full min-h-[56px] items-center justify-between gap-3 px-5 py-3.5 text-left hover:bg-subtle/60 transition-colors rounded-2xl"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <CheckCircle2
-                        data-completed={isDone ? 'true' : 'false'}
-                        className={`h-5 w-5 shrink-0 ${
-                          isDone ? 'text-status-success-text' : 'text-muted opacity-50'
-                        }`}
-                        aria-hidden="true"
-                      />
-                      <span className="text-sm font-bold text-ink truncate">{step.title}</span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                  <AccordionTrigger className="min-h-[58px] py-3.5 hover:no-underline">
+                    <div className="flex items-center justify-between gap-3 w-full pr-2 min-w-0">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <CheckCircle2
+                          data-completed={isDone ? 'true' : 'false'}
+                          weight={isDone ? 'fill' : 'regular'}
+                          className={`h-5 w-5 shrink-0 ${
+                            isDone ? 'text-emerald-accent' : 'text-muted opacity-50'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span className="text-sm font-bold text-ink truncate">{step.title}</span>
+                      </div>
                       <span
-                        className={`text-xs font-bold tabular-nums ${
-                          isDone ? 'text-status-success-text' : 'text-muted'
+                        className={`font-mono-num text-xs font-bold shrink-0 ${
+                          isDone ? 'text-emerald-accent' : 'text-muted'
                         }`}
                       >
                         +{step.exp} EXP
                       </span>
-                      {isOpen ? (
-                        <ChevronUp className="h-4 w-4 text-muted" aria-hidden="true" />
-                      ) : (
-                        <ChevronDown className="h-4 w-4 text-muted" aria-hidden="true" />
-                      )}
                     </div>
-                  </button>
+                  </AccordionTrigger>
 
-                  {isOpen && (
-                    <div className="border-t border-line-subtle px-5 py-4 space-y-4">
-                      {step.idx === 0 && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                          <div>
-                            <label htmlFor="fq-name" className="block text-sm font-medium text-ink mb-1">
-                              Nama Lengkap (disembunyikan sebelum dibuka)
-                            </label>
-                            <input
-                              id="fq-name"
-                              type="text"
-                              value={draft.fullName}
-                              onChange={(e) => setDraft({ ...draft, fullName: e.target.value })}
-                              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
-                            />
-                          </div>
-                          <div>
-                            <label htmlFor="fq-phone" className="block text-sm font-medium text-ink mb-1">
-                              Nomor WhatsApp Privat (dibagikan jika setuju)
-                            </label>
-                            <input
-                              id="fq-phone"
-                              type="tel"
-                              value={draft.phonePrivate}
-                              onChange={(e) => setDraft({ ...draft, phonePrivate: e.target.value })}
-                              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
-                            />
-                          </div>
-                          <div>
-                            <label htmlFor="fq-city" className="block text-sm font-medium text-ink mb-1">
-                              Kota
-                            </label>
-                            <input
-                              id="fq-city"
-                              type="text"
-                              value={draft.city}
-                              onChange={(e) => setDraft({ ...draft, city: e.target.value })}
-                              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
-                            />
-                          </div>
-                          <div>
-                            <label htmlFor="fq-tz" className="block text-sm font-medium text-ink mb-1">
-                              Zona Waktu
-                            </label>
-                            <select
-                              id="fq-tz"
-                              value={draft.timezone}
-                              onChange={(e) => setDraft({ ...draft, timezone: e.target.value })}
-                              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
-                            >
-                              <option value="UTC+7">UTC+7 (WIB)</option>
-                              <option value="UTC+8">UTC+8 (WITA)</option>
-                              <option value="UTC+9">UTC+9 (WIT)</option>
-                            </select>
-                          </div>
-                          <div className="sm:col-span-2">
-                            <span className="block text-sm font-medium text-ink mb-2">
-                              Mode Kerja Pilihan
-                            </span>
-                            <div className="flex flex-wrap gap-2">
-                              {(['remote', 'onsite', 'hybrid'] as WorkMode[]).map((wm) => {
-                                const active = draft.workModes.includes(wm);
-                                return (
-                                  <button
-                                    key={wm}
-                                    type="button"
-                                    aria-pressed={active}
-                                    onClick={() => toggleWorkMode(wm)}
-                                    className={`min-h-[42px] rounded-xl px-4 text-xs font-bold border transition-colors ${
-                                      active
-                                        ? 'border-brand bg-brand text-brand-fg'
-                                        : 'border-line-strong bg-canvas text-ink hover:bg-subtle'
-                                    }`}
-                                  >
-                                    {wm === 'onsite' ? 'On-site' : wm === 'remote' ? 'Remote' : 'Hybrid'}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {step.idx === 1 && (
-                        <div className="space-y-4">
-                          <div>
-                            <label htmlFor="fq-cat" className="block text-sm font-medium text-ink mb-1">
-                              Status Saat Ini
-                            </label>
-                            <select
-                              id="fq-cat"
-                              value={draft.category}
-                              onChange={(e) => setDraft({ ...draft, category: e.target.value })}
-                              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
-                            >
-                              <option value="Mahasiswa">Mahasiswa</option>
-                              <option value="Mahasiswa Tingkat Akhir">Mahasiswa Tingkat Akhir</option>
-                              <option value="Fresh Graduate">Fresh Graduate</option>
-                              <option value="Alumni Bootcamp">Alumni Bootcamp</option>
-                              <option value="Freelancer Pemula">Freelancer Pemula</option>
-                            </select>
-                          </div>
-                          <div>
-                            <label htmlFor="fq-edu" className="block text-sm font-medium text-ink mb-1">
-                              Pendidikan / Jurusan / Kampus
-                            </label>
-                            <input
-                              id="fq-edu"
-                              type="text"
-                              value={draft.educationDetail}
-                              onChange={(e) => setDraft({ ...draft, educationDetail: e.target.value })}
-                              placeholder="Contoh: Teknik Informatika, Semester 6"
-                              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      {step.idx === 2 && (
-                        <div className="space-y-4">
-                          <label
-                            htmlFor="fq-no-exp"
-                            className="flex items-center gap-3 rounded-xl border border-line bg-canvas p-3.5 text-sm font-semibold text-ink"
-                          >
-                            <input
-                              id="fq-no-exp"
-                              type="checkbox"
-                              checked={draft.hasNoFormalExperience}
-                              onChange={(e) =>
-                                setDraft({ ...draft, hasNoFormalExperience: e.target.checked })
-                              }
-                              className="h-5 w-5 accent-[var(--brand-primary)]"
-                            />
-                            <span>Belum memiliki pengalaman kerja formal (siap proyek UMKM pemula)</span>
+                  <AccordionContent className="border-t border-line-subtle pt-4 pb-5 space-y-4">
+                    {step.idx === 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label htmlFor="fq-name" className="block text-sm font-medium text-ink mb-1">
+                            Nama Lengkap (disembunyikan sebelum dibuka)
                           </label>
-
-                          {!draft.hasNoFormalExperience && (
-                            <div>
-                              <label htmlFor="fq-exp-summary" className="block text-sm font-medium text-ink mb-1">
-                                Ringkasan Pengalaman / Proyek Kampus
-                              </label>
-                              <textarea
-                                id="fq-exp-summary"
-                                rows={3}
-                                value={draft.experienceSummary}
-                                onChange={(e) =>
-                                  setDraft({ ...draft, experienceSummary: e.target.value })
-                                }
-                                className="w-full rounded-xl border border-line-strong bg-canvas p-3 text-sm text-ink"
-                              />
-                            </div>
-                          )}
-
-                          <div>
-                            <label htmlFor="fq-bootcamp" className="block text-sm font-medium text-ink mb-1">
-                              Pelatihan / Sertifikasi (opsional)
-                            </label>
-                            <input
-                              id="fq-bootcamp"
-                              type="text"
-                              value={draft.bootcampHistory}
-                              onChange={(e) => setDraft({ ...draft, bootcampHistory: e.target.value })}
-                              placeholder="Contoh: Kelas Desain Produk UMKM 2025"
-                              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
-                            />
-                          </div>
-
-                          <div>
-                            <label htmlFor="fq-portfolio" className="block text-sm font-medium text-ink mb-1">
-                              Tautan Portofolio (opsional)
-                            </label>
-                            <input
-                              id="fq-portfolio"
-                              type="url"
-                              value={draft.portfolioUrl}
-                              onChange={(e) => setDraft({ ...draft, portfolioUrl: e.target.value })}
-                              placeholder="https://portfolio.example.com/..."
-                              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      {step.idx === 3 && (
-                        <div className="space-y-3">
-                          <CareerFieldCombobox
-                            id="fq-career-field"
-                            value={draft.careerField}
-                            onChange={(nextField) => setDraft((prev) => ({ ...prev, careerField: nextField }))}
-                            label="Bidang Karier & Peran Utama (6 Kelompok + Input Bebas)"
+                          <input
+                            id="fq-name"
+                            type="text"
+                            value={draft.fullName}
+                            onChange={(e) => setDraft({ ...draft, fullName: e.target.value })}
+                            placeholder="Nama lengkap sesuai identitas"
+                            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
                           />
                         </div>
-                      )}
-
-                      {step.idx === 4 && (
-                        <div className="space-y-6">
-                          {/* Sub-section A: Top Skills (Min 3, can add more) */}
-                          <div className="space-y-3">
-                            <p
-                              className={`text-xs font-semibold ${
-                                skillValidation.valid ? 'text-status-success-text' : 'text-muted'
-                              }`}
-                            >
-                              Pilih minimal 3 skill utama (boleh tambah lebih hingga 10) yang relevan dengan peran Anda.
-                            </p>
-                            <SkillTagInput
-                              selectedSkills={draft.topSkills}
-                              onChange={(nextSkills) =>
-                                setDraft((prev) => ({ ...prev, topSkills: nextSkills.slice(0, 10) }))
-                              }
-                              minSkills={3}
-                              maxSkills={10}
-                              presets={dynamicSkillPresets}
-                              label="A. Top Skills (Minimal 3 skill)"
-                              recommendationLabel={
-                                detectedCareerGroup
-                                  ? `Rekomendasi skill untuk bidang ${detectedCareerGroup} (klik untuk menambah):`
-                                  : 'Rekomendasi skill populer UMKM (klik untuk menambah):'
-                              }
-                            />
-                          </div>
-
-                          {/* Sub-section B: Minat Kolaborasi / Jenis Proyek (1-3 chips) */}
-                          <div className="border-t border-line pt-4 space-y-2.5">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-sm font-bold text-ink">
-                                B. Minat Kolaborasi / Jenis Proyek
-                              </span>
-                              <span
-                                data-testid="interest-count-badge"
-                                className={`rounded-lg px-2.5 py-0.5 text-xs font-bold tabular-nums ${
-                                  draft.interests.length >= 1
-                                    ? 'bg-status-success-bg text-status-success-text'
-                                    : 'bg-subtle text-muted'
-                                }`}
-                              >
-                                {draft.interests.length}/{MAX_INTEREST_SELECTIONS} dipilih (min. 1)
-                              </span>
-                            </div>
-                            <p className="text-xs text-muted">
-                              Pilih 1 hingga 3 jenis proyek UMKM yang paling ingin Anda kerjakan.
-                            </p>
-                            <div className="flex flex-wrap gap-2">
-                              {COLLABORATION_INTEREST_OPTIONS.map((item) => {
-                                const active = draft.interests.includes(item);
-                                return (
-                                  <button
-                                    key={item}
-                                    type="button"
-                                    aria-pressed={active}
-                                    onClick={() => toggleInterest(item)}
-                                    className={`min-h-[40px] rounded-xl px-3.5 text-xs font-bold border transition-colors ${
-                                      active
-                                        ? 'border-brand bg-brand text-brand-fg'
-                                        : 'border-line bg-canvas text-ink hover:bg-subtle'
-                                    }`}
-                                  >
-                                    {item}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                            {interestLimitHint && (
-                              <p className="text-xs font-semibold text-status-error-text">
-                                Maksimal {MAX_INTEREST_SELECTIONS} minat proyek dapat dipilih. Hapus salah satu untuk mengganti.
-                              </p>
-                            )}
+                        <div>
+                          <label htmlFor="fq-phone" className="block text-sm font-medium text-ink mb-1">
+                            Nomor WhatsApp Privat (dibagikan jika setuju)
+                          </label>
+                          <input
+                            id="fq-phone"
+                            type="tel"
+                            value={draft.phonePrivate}
+                            onChange={(e) => setDraft({ ...draft, phonePrivate: e.target.value })}
+                            placeholder="Contoh: +6281234567890"
+                            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="fq-city" className="block text-sm font-medium text-ink mb-1">
+                            Kota
+                          </label>
+                          <input
+                            id="fq-city"
+                            type="text"
+                            value={draft.city}
+                            onChange={(e) => setDraft({ ...draft, city: e.target.value })}
+                            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="fq-tz" className="block text-sm font-medium text-ink mb-1">
+                            Zona Waktu
+                          </label>
+                          <select
+                            id="fq-tz"
+                            value={draft.timezone}
+                            onChange={(e) => setDraft({ ...draft, timezone: e.target.value })}
+                            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                          >
+                            <option value="UTC+7">UTC+7 (WIB)</option>
+                            <option value="UTC+8">UTC+8 (WITA)</option>
+                            <option value="UTC+9">UTC+9 (WIT)</option>
+                          </select>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <span className="block text-sm font-medium text-ink mb-2">
+                            Mode Kerja Pilihan
+                          </span>
+                          <div className="flex flex-wrap gap-2">
+                            {(['remote', 'onsite', 'hybrid'] as WorkMode[]).map((wm) => {
+                              const active = draft.workModes.includes(wm);
+                              return (
+                                <button
+                                  key={wm}
+                                  type="button"
+                                  aria-pressed={active}
+                                  onClick={() => toggleWorkMode(wm)}
+                                  className={`min-h-[42px] rounded-xl px-4 text-xs font-bold border transition-colors ${
+                                    active
+                                      ? 'border-brand bg-brand text-brand-fg'
+                                      : 'border-line-strong bg-canvas text-ink hover:bg-subtle'
+                                  }`}
+                                >
+                                  {wm === 'onsite' ? 'On-site' : wm === 'remote' ? 'Remote' : 'Hybrid'}
+                                </button>
+                              );
+                            })}
                           </div>
                         </div>
-                      )}
-                    </div>
-                  )}
-                </section>
+                      </div>
+                    )}
+
+                    {step.idx === 1 && (
+                      <div className="space-y-4">
+                        <div>
+                          <label htmlFor="fq-cat" className="block text-sm font-medium text-ink mb-1">
+                            Status Saat Ini
+                          </label>
+                          <select
+                            id="fq-cat"
+                            value={draft.category}
+                            onChange={(e) => setDraft({ ...draft, category: e.target.value })}
+                            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                          >
+                            <option value="Mahasiswa">Mahasiswa</option>
+                            <option value="Mahasiswa Tingkat Akhir">Mahasiswa Tingkat Akhir</option>
+                            <option value="Fresh Graduate">Fresh Graduate</option>
+                            <option value="Alumni Bootcamp">Alumni Bootcamp</option>
+                            <option value="Freelancer Pemula">Freelancer Pemula</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor="fq-edu" className="block text-sm font-medium text-ink mb-1">
+                            Pendidikan / Jurusan / Kampus
+                          </label>
+                          <input
+                            id="fq-edu"
+                            type="text"
+                            value={draft.educationDetail}
+                            onChange={(e) => setDraft({ ...draft, educationDetail: e.target.value })}
+                            placeholder="Contoh: Teknik Informatika, Semester 6"
+                            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {step.idx === 2 && (
+                      <div className="space-y-4">
+                        <label
+                          htmlFor="fq-no-exp"
+                          className="flex items-center gap-3 rounded-xl border border-line bg-canvas p-3.5 text-sm font-semibold text-ink cursor-pointer"
+                        >
+                          <Checkbox
+                            id="fq-no-exp"
+                            checked={draft.hasNoFormalExperience}
+                            onCheckedChange={(checked) =>
+                              setDraft({ ...draft, hasNoFormalExperience: checked === true })
+                            }
+                          />
+                          <span>Belum memiliki pengalaman kerja formal (siap proyek UMKM pemula)</span>
+                        </label>
+
+                        {!draft.hasNoFormalExperience && (
+                          <div>
+                            <label htmlFor="fq-exp-summary" className="block text-sm font-medium text-ink mb-1">
+                              Ringkasan Pengalaman / Proyek Kampus
+                            </label>
+                            <textarea
+                              id="fq-exp-summary"
+                              rows={3}
+                              value={draft.experienceSummary}
+                              onChange={(e) =>
+                                setDraft({ ...draft, experienceSummary: e.target.value })
+                              }
+                              placeholder="Ceritakan proyek kampus, organisasi, magang, atau karya freelance Anda"
+                              className="w-full rounded-xl border border-line-strong bg-canvas p-3 text-sm text-ink"
+                            />
+                          </div>
+                        )}
+
+                        <div>
+                          <label htmlFor="fq-bootcamp" className="block text-sm font-medium text-ink mb-1">
+                            Pelatihan / Sertifikasi (opsional)
+                          </label>
+                          <input
+                            id="fq-bootcamp"
+                            type="text"
+                            value={draft.bootcampHistory}
+                            onChange={(e) => setDraft({ ...draft, bootcampHistory: e.target.value })}
+                            placeholder="Contoh: Kelas Desain Produk UMKM 2025"
+                            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                          />
+                        </div>
+
+                        <div>
+                          <label htmlFor="fq-portfolio" className="block text-sm font-medium text-ink mb-1">
+                            Tautan Portofolio (opsional)
+                          </label>
+                          <input
+                            id="fq-portfolio"
+                            type="url"
+                            value={draft.portfolioUrl}
+                            onChange={(e) => setDraft({ ...draft, portfolioUrl: e.target.value })}
+                            placeholder="https://..."
+                            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {step.idx === 3 && (
+                      <div className="space-y-3">
+                        <CareerFieldCombobox
+                          id="fq-career-field"
+                          value={draft.careerField}
+                          onChange={(nextField) => setDraft((prev) => ({ ...prev, careerField: nextField }))}
+                          label="Bidang Karier & Peran Utama (6 Kelompok + Input Bebas)"
+                        />
+                      </div>
+                    )}
+
+                    {step.idx === 4 && (
+                      <div className="space-y-6">
+                        <div className="space-y-3">
+                          <p
+                            className={`text-xs font-semibold ${
+                              skillValidation.valid ? 'text-emerald-accent' : 'text-muted'
+                            }`}
+                          >
+                            Pilih minimal 3 skill utama (boleh tambah lebih hingga 10) yang relevan dengan peran Anda.
+                          </p>
+                          <SkillTagInput
+                            selectedSkills={draft.topSkills}
+                            onChange={(nextSkills) =>
+                              setDraft((prev) => ({ ...prev, topSkills: nextSkills.slice(0, 10) }))
+                            }
+                            minSkills={3}
+                            maxSkills={10}
+                            presets={dynamicSkillPresets}
+                            label="A. Top Skills (Minimal 3 skill)"
+                            recommendationLabel={
+                              detectedCareerGroup
+                                ? `Rekomendasi skill untuk bidang ${detectedCareerGroup} (klik untuk menambah):`
+                                : 'Rekomendasi skill populer UMKM (klik untuk menambah):'
+                            }
+                          />
+                        </div>
+
+                        <div className="border-t border-line pt-4 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-sm font-bold text-ink">
+                              B. Minat Kolaborasi / Jenis Proyek
+                            </span>
+                            <Badge variant={draft.interests.length >= 1 ? 'emerald' : 'neutral'} data-testid="interest-count-badge">
+                              <span className="font-mono-num">
+                                {draft.interests.length}/{MAX_INTEREST_SELECTIONS}
+                              </span>{' '}
+                              dipilih (min. 1)
+                            </Badge>
+                          </div>
+                          <p className="text-xs text-muted">
+                            Pilih 1 hingga 3 jenis proyek UMKM yang paling ingin Anda kerjakan.
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            {COLLABORATION_INTEREST_OPTIONS.map((item) => {
+                              const active = draft.interests.includes(item);
+                              return (
+                                <button
+                                  key={item}
+                                  type="button"
+                                  aria-pressed={active}
+                                  onClick={() => toggleInterest(item)}
+                                  className={`min-h-[40px] rounded-xl px-3.5 text-xs font-bold border transition-colors ${
+                                    active
+                                      ? 'border-brand bg-brand text-brand-fg'
+                                      : 'border-line bg-canvas text-ink hover:bg-subtle'
+                                  }`}
+                                >
+                                  {item}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {interestLimitHint && (
+                            <p className="text-xs font-semibold text-status-error-text">
+                              Maksimal {MAX_INTEREST_SELECTIONS} minat proyek dapat dipilih. Hapus salah satu untuk mengganti.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </AccordionContent>
+                </AccordionItem>
               );
             })}
-          </div>
+          </Accordion>
 
           {submitError && (
             <div
@@ -577,20 +577,21 @@ export const TalentFirstQuestPage: React.FC = () => {
           )}
 
           <div className="pt-2">
-            <button
+            <Button
               type="button"
+              variant="gold"
+              size="lg"
               data-testid="submit-first-quest-btn"
               disabled={!allStepsComplete || saving}
               onClick={() => void handleSubmit()}
-              className="w-full min-h-[48px] rounded-xl bg-gold px-6 py-3 text-sm font-extrabold text-gold-fg hover:bg-gold-hover transition-colors"
+              className="w-full"
             >
               {saving ? 'Menyimpan First Quest...' : 'Selesaikan First Quest (+100 EXP)'}
-            </button>
+            </Button>
           </div>
         </div>
 
-        {/* Desktop Right Sticky Preview */}
-        <div className="hidden lg:block lg:col-span-5 lg:sticky lg:top-6 space-y-3">
+        <div className="hidden lg:block lg:col-span-5 lg:sticky lg:top-20 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-ink">Pratinjau Kartu Blind Anda</h2>
             <span className="text-xs text-muted">Diperbarui otomatis</span>

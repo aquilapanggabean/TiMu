@@ -1,8 +1,5 @@
 import React from 'react';
 
-const LIGHT_LOGO_SRC = '/assets/aistudio/IMG_1153_0507ea40.PNG';
-const DARK_LOGO_SRC = '/assets/aistudio/IMG_1154_3aaa0c6d.PNG';
-
 interface TimuLogoProps {
   size?: 'sm' | 'md' | 'lg';
   showTagline?: boolean;
@@ -10,43 +7,67 @@ interface TimuLogoProps {
   className?: string;
 }
 
-const SIZE_CLASSES: Record<'sm' | 'md' | 'lg', string> = {
-  sm: 'h-[46px] w-[104px]',
-  md: 'h-[62px] w-[138px]',
-  lg: 'h-[98px] w-[220px]',
+const SYMBOL_PX: Record<'sm' | 'md' | 'lg', number> = {
+  sm: 36,
+  md: 36,
+  lg: 42,
 };
 
 /**
- * Official TIMU (Titik Temu) brand logo rendered from the provided
- * light-mode and dark-mode artwork assets, cropped cleanly to the wordmark
- * bounding box and blended seamlessly into light and dark editorial surfaces.
+ * Brand / Logo (Figma node 2:193):
+ * Uses official `timu-symbol.svg` (36×36px) paired with `TiMu` (Heading/H3 18/25 Bold)
+ * and `TITIK TEMU` (Label/Micro 11/15 SemiBold +0.02em).
  */
 export const TimuLogo: React.FC<TimuLogoProps> = ({
-  size = 'sm',
+  size = 'md',
+  showTagline = true,
   tone = 'auto',
   className = '',
 }) => {
-  const boxClass = `relative inline-flex items-center justify-center shrink-0 overflow-hidden select-none leading-none ${SIZE_CLASSES[size]} ${className}`;
-  const imgBase = 'h-full w-full object-cover object-center pointer-events-none';
+  const px = SYMBOL_PX[size];
+
+  const textToneClass =
+    tone === 'dark'
+      ? 'text-[#F8FAFC]'
+      : tone === 'light'
+      ? 'text-[#111827]'
+      : 'text-ink';
+
+  const subToneClass =
+    tone === 'dark'
+      ? 'text-[#94A3B8]'
+      : tone === 'light'
+      ? 'text-[#6B7280]'
+      : 'text-caption';
 
   return (
-    <span className={boxClass}>
-      {tone !== 'dark' && (
-        <img
-          src={LIGHT_LOGO_SRC}
-          alt="TIMU Titik Temu"
-          decoding="async"
-          className={`${imgBase} mix-blend-multiply ${tone === 'auto' ? 'dark:hidden' : ''}`}
-        />
-      )}
-      {tone !== 'light' && (
-        <img
-          src={DARK_LOGO_SRC}
-          alt="TIMU Titik Temu"
-          decoding="async"
-          className={`${imgBase} mix-blend-lighten ${tone === 'auto' ? 'hidden dark:block' : ''}`}
-        />
-      )}
+    <span
+      className={`inline-flex items-center gap-[10px] shrink-0 select-none ${className}`}
+    >
+      <img
+        src="/timu-symbol.svg"
+        alt=""
+        width={px}
+        height={px}
+        aria-hidden="true"
+        className="shrink-0 object-contain"
+        style={{ width: `${px}px`, height: `${px}px` }}
+      />
+
+      <span className="flex flex-col items-start justify-center whitespace-nowrap">
+        <span
+          className={`font-display text-[18px] leading-[25px] font-bold tracking-[-0.01em] ${textToneClass}`}
+        >
+          TiMu
+        </span>
+        {showTagline && (
+          <span
+            className={`font-sans text-[11px] leading-[15px] font-semibold uppercase tracking-[0.02em] ${subToneClass}`}
+          >
+            TITIK TEMU
+          </span>
+        )}
+      </span>
     </span>
   );
 };

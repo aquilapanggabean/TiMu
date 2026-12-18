@@ -48,14 +48,18 @@ export interface DisputeReport {
   createdAt: string;
 }
 
+export type PlatformRole = 'user' | 'mediator' | 'admin';
+
 export interface UserProfile {
   id: string;
   fullName: string;
   email: string;
   avatarUrl: string;
   activeMode: WorkspaceMode;
+  platformRole?: PlatformRole;
   hasTalentProfile: boolean;
   hasEmployerProfile: boolean;
+  easyMode?: boolean;
   countryCode: string;
   city: string;
   lat: number;
@@ -237,6 +241,8 @@ export interface VerifiableCertificate {
   projectTitle: string;
   skillsValidated: string[];
   issuedAt: string;
+  revokedAt?: string;
+  revocationReason?: string;
 }
 
 export interface SkillBadge {
@@ -285,9 +291,26 @@ export interface WalletTransaction {
   description: string;
   amountMinor: number;
   currency: CurrencyCode;
-  status: 'pending' | 'available' | 'completed';
+  status: 'pending' | 'available' | 'completed' | 'failed';
   payoutDestination?: string;
   createdAt: string;
+}
+
+export interface ContactConsentStatusResponse {
+  conversationId: string;
+  status: string;
+  channel: string;
+  employerConsented: boolean;
+  talentConsented: boolean;
+  mutualUnlocked: boolean;
+}
+
+export interface SharedContactsResponse {
+  conversationId: string;
+  channel: string;
+  employerPhone: string;
+  talentPhone: string;
+  whatsappDeepLink: string;
 }
 
 export interface FirstQuestDraft {
@@ -306,4 +329,170 @@ export interface FirstQuestDraft {
   careerField: string;
   topSkills: string[];
   portfolioUrl: string;
+}
+
+export interface AdminDailyVolumePoint {
+  date: string;
+  settledMinor: number;
+  escrowLockedMinor: number;
+  txCount: number;
+}
+
+export interface AdminOverviewStats {
+  totalUsers: number;
+  openOpportunities: number;
+  fundedContractsCount: number;
+  lockedEscrowMinor: number;
+  openDisputesCount: number;
+  pendingWithdrawalsCount: number;
+  pendingWithdrawalsMinor: number;
+  failedWebhooksCount: number;
+  dailyVolume7d: AdminDailyVolumePoint[];
+}
+
+export interface AdminDisputeItem {
+  id: string;
+  contractId: string;
+  opportunityId: string;
+  contractTitle: string;
+  grossAmountMinor: number;
+  currency: CurrencyCode;
+  escrowStatus: EscrowStatus;
+  employerId: string;
+  businessName: string;
+  talentId: string;
+  talentName: string;
+  reportedByUserId: string;
+  reportedByRole: 'employer' | 'talent';
+  reason: string;
+  chronology: string;
+  evidenceFileName?: string;
+  evidenceS3Key?: string;
+  evidenceUrl?: string;
+  chatTranscriptAttached: boolean;
+  conversationId?: string;
+  status: 'under_review' | 'resolved';
+  resolutionOutcome?: 'release_to_talent' | 'refund_to_employer' | 'split_settlement';
+  resolutionNote?: string;
+  talentPayoutMinor?: number;
+  employerRefundMinor?: number;
+  resolvedAt?: string;
+  createdAt: string;
+}
+
+export interface AdminWithdrawalItem {
+  id: string;
+  talentId: string;
+  talentName: string;
+  contractId?: string;
+  description: string;
+  amountMinor: number;
+  currency: CurrencyCode;
+  status: 'pending' | 'available' | 'completed' | 'failed';
+  payoutDestination?: string;
+  createdAt: string;
+}
+
+export interface AdminUserItem {
+  id: string;
+  email?: string;
+  fullName: string;
+  platformRole: PlatformRole;
+  activeMode: WorkspaceMode;
+  hasTalentProfile: boolean;
+  hasEmployerProfile: boolean;
+  city: string;
+  tokenBalance: number;
+  createdAt: string;
+}
+
+export interface AdminAuditLogItem {
+  seqId: number;
+  actorUserId?: string;
+  actorRole?: string;
+  entityType: string;
+  entityId: string;
+  action: string;
+  prevHash: string;
+  entryHash: string;
+  occurredAtWib: string;
+  chainKey?: string;
+}
+
+export type LegalEntityType = 'individual' | 'company_pt' | 'company_cv';
+
+export interface ComplianceFlags {
+  directPayoutMode: boolean;
+  enablePmk37Pph22: boolean;
+  isPkpPpnEnabled: boolean;
+  pjpProvider: string;
+  pjpIsSandbox: boolean;
+}
+
+export interface ComplianceProfile {
+  legalEntityType: LegalEntityType;
+  nikNpwpMasked?: string;
+  hasTaxAddress: boolean;
+  payoutBankCode?: string;
+  payoutAccountMasked?: string;
+  payoutAccountHolderName?: string;
+  pmk37Under500mDeclared: boolean;
+  pmk37DeclarationS3Key?: string;
+  pmk37SkbS3Key?: string;
+  annualGrossMinor: number;
+  flags: ComplianceFlags;
+}
+
+export interface PayoutLedgerItem {
+  id: string;
+  contractId: string;
+  provider: string;
+  providerPayoutId?: string;
+  grossAmountMinor: number;
+  platformFeeMinor: number;
+  pph22WithheldMinor: number;
+  ppnOnFeeMinor: number;
+  netTalentMinor: number;
+  currency: CurrencyCode;
+  destinationMasked?: string;
+  status: 'queued' | 'disbursed' | 'failed' | 'requires_bank_details';
+  failureReason?: string;
+  createdAt: string;
+  disbursedAt?: string;
+}
+
+export interface ContractTaxDocuments {
+  contractId: string;
+  contractTitle: string;
+  contractType: string;
+  escrowStatus: string;
+  currency: CurrencyCode;
+  issuedAt: string;
+  clickwrapVersion?: string;
+  clickwrapSummaryHash?: string;
+  talentServiceInvoice: {
+    documentNumber: string;
+    issuerName: string;
+    issuerEntityType: string;
+    issuerTaxIdMasked?: string;
+    recipientName: string;
+    recipientEntityType: string;
+    recipientTaxIdMasked?: string;
+    grossServiceMinor: number;
+    pph22WithheldMinor: number;
+    netAfterTaxMinor: number;
+    taxGuidanceNote: string;
+  };
+  platformFeeReceipt: {
+    documentNumber: string;
+    issuerName: string;
+    recipientName: string;
+    feeBaseMinor: number;
+    dppNilaiLainMinor: number;
+    ppnMinor: number;
+    totalWithPpnMinor: number;
+    isPkpActive: boolean;
+    vatNote: string;
+  };
+  psak115Note: string;
 }

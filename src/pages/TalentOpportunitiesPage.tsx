@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Crown, MapPin, Search, Users } from 'lucide-react';
+import { Crown, MagnifyingGlass, MapPin, Users } from '@phosphor-icons/react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type { Opportunity } from '../types/timu';
 import {
@@ -12,7 +12,7 @@ import { Modal } from '../components/Modal';
 import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
 import { OpportunityStatusBadge, WorkTypeBadge } from '../components/StatusBadge';
 
-type FilterChip = 'all' | 'mine' | 'escrow_gig' | 'part_time' | 'full_time' | 'remote';
+type FilterChip = 'all' | 'priority' | 'mine' | 'escrow_gig' | 'part_time' | 'full_time' | 'remote';
 
 export const TalentOpportunitiesPage: React.FC = () => {
   const {
@@ -34,7 +34,7 @@ export const TalentOpportunitiesPage: React.FC = () => {
   const [applyOpp, setApplyOpp] = useState<Opportunity | null>(null);
   const [pitch, setPitch] = useState('');
   const [portfolioLink, setPortfolioLink] = useState(
-    talentProfile?.portfolioUrl || 'https://portfolio.example.com/tm-1024'
+    talentProfile?.portfolioUrl || ''
   );
   const [applyBusy, setApplyBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -58,6 +58,7 @@ export const TalentOpportunitiesPage: React.FC = () => {
     return opportunities
       .filter((o) => isOpportunityVisibleToTalent(o.status))
       .filter((o) => {
+        if (activeChip === 'priority') return o.isPriority;
         if (activeChip === 'mine') return o.careerField === myCareerField;
         if (activeChip === 'escrow_gig') return o.opportunityType === 'escrow_gig';
         if (activeChip === 'part_time') return o.opportunityType === 'part_time';
@@ -100,6 +101,7 @@ export const TalentOpportunitiesPage: React.FC = () => {
 
   const chips: { id: FilterChip; label: string }[] = [
     { id: 'all', label: 'Semua' },
+    { id: 'priority', label: 'Prioritas' },
     { id: 'mine', label: `Bidang Saya (${myCareerField})` },
     { id: 'escrow_gig', label: 'Proyek' },
     { id: 'part_time', label: 'Part-Time' },
@@ -122,7 +124,7 @@ export const TalentOpportunitiesPage: React.FC = () => {
       {/* Prominent Search + Unified Work Type Filter Chips */}
       <div className="space-y-3.5">
         <div className="relative max-w-xl">
-          <Search
+          <MagnifyingGlass
             className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-muted"
             aria-hidden="true"
           />
@@ -195,13 +197,21 @@ export const TalentOpportunitiesPage: React.FC = () => {
             return (
               <article
                 key={opp.id}
-                className="flex flex-col justify-between rounded-[20px] border border-line bg-surface p-5 sm:p-6 transition-all hover:border-line-strong hover:shadow-card"
+                className={`flex flex-col justify-between rounded-[20px] border bg-surface p-5 sm:p-6 transition-all hover:border-line-strong hover:shadow-card ${
+                  opp.isPriority ? 'border-brand/40 ring-1 ring-brand/10' : 'border-line'
+                }`}
               >
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <OpportunityStatusBadge status={opp.status} easyMode={easyMode} />
                       <WorkTypeBadge type={opp.opportunityType} easyMode={easyMode} />
+                      {opp.isPriority && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                          <Crown className="h-3 w-3" weight="fill" aria-hidden="true" />
+                          Prioritas
+                        </span>
+                      )}
                     </div>
                     <span className="font-display text-lg font-extrabold text-brand tabular-nums">
                       {formatMoney(opp.budgetMinor, opp.currency, locale)}
@@ -209,15 +219,7 @@ export const TalentOpportunitiesPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <p className="text-xs font-medium text-muted">
-                      {opp.businessName}
-                      {opp.isPriority && (
-                        <span className="ml-2 inline-flex items-center gap-1 font-bold text-gold-soft-fg">
-                          <Crown className="h-3 w-3" aria-hidden="true" />
-                          Prioritas
-                        </span>
-                      )}
-                    </p>
+                    <p className="text-xs font-medium text-muted">{opp.businessName}</p>
                     <h2 className="mt-1 font-display text-lg font-bold text-ink leading-snug">
                       {opp.title}
                     </h2>

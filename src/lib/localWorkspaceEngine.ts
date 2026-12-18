@@ -49,8 +49,8 @@ import type {
   WorkMode,
 } from '../types/timu';
 
-// Bump storage key to v6 for opt-in single-mode -> dual-mode role activation
-const STORAGE_PREFIX = 'timu_local_workspace_v6_';
+// Bump storage key to v7 for expanded Indonesian Talenta & UMKM dummy dataset
+const STORAGE_PREFIX = 'timu_local_workspace_v7_';
 
 function randomId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
@@ -471,10 +471,14 @@ export const localWorkspaceEngine = {
       currency: CurrencyCode;
       deadline: string;
       quotaTotal?: number;
+      isPriority?: boolean;
     }
   ) {
     const ws = loadState(sessionKey);
-    const quotaTotal = Math.max(1, Math.min(20, Math.floor(payload.quotaTotal || 1)));
+    const isPassiveJobBoard = payload.opportunityType !== 'escrow_gig';
+    const quotaTotal = isPassiveJobBoard
+      ? 1
+      : Math.max(1, Math.min(20, Math.floor(payload.quotaTotal || 1)));
     const opportunity: Opportunity = {
       id: randomId('opp'),
       employerId: ws.profile.id,
@@ -495,7 +499,7 @@ export const localWorkspaceEngine = {
       deadline: payload.deadline,
       quotaTotal,
       quotaFilled: 0,
-      isPriority: ws.employerProfile.isPremium,
+      isPriority: Boolean(payload.isPriority) || ws.employerProfile.isPremium,
       status: 'pending_payment',
       createdAt: new Date().toISOString(),
     };
@@ -571,6 +575,38 @@ export const localWorkspaceEngine = {
     }
     saveState(sessionKey, ws);
     return { ok: true as const, opportunity: opp, refundedMinor: wasPaid ? opp.escrowFundedMinor || opp.budgetMinor : 0 };
+  },
+
+  toggleOpportunityPriority(sessionKey: string, opportunityId: string, isPriority: boolean) {
+    const ws = loadState(sessionKey);
+    const opp = ws.opportunities.find((o) => o.id === opportunityId);
+    if (!opp) return { ok: false as const, error: 'Proyek tidak ditemukan.' };
+    opp.isPriority = isPriority;
+    saveState(sessionKey, ws);
+    return { ok: true as const, opportunity: { ...opp } };
+  },
+
+  deleteOpportunity(sessionKey: string, opportunityId: string) {
+    const ws = loadState(sessionKey);
+    const opp = ws.opportunities.find((o) => o.id === opportunityId);
+    if (!opp) return { ok: false as const, error: 'Proyek tidak ditemukan.' };
+    const hasActiveContract = ws.contracts.some(
+      (c) =>
+        c.opportunityId === opportunityId &&
+        ['funded', 'deliverable_submitted', 'revision_requested', 'disputed'].includes(
+          c.escrowStatus
+        )
+    );
+    if (hasActiveContract || (opp.quotaFilled || 0) > 0) {
+      return {
+        ok: false as const,
+        error: 'Proyek yang memiliki kontrak Escrow aktif atau talenta terpilih tidak dapat dihapus.',
+      };
+    }
+    ws.opportunities = ws.opportunities.filter((o) => o.id !== opportunityId);
+    ws.applications = ws.applications.filter((a) => a.opportunityId !== opportunityId);
+    saveState(sessionKey, ws);
+    return { ok: true as const, deletedId: opportunityId };
   },
 
   applyToOpportunity(sessionKey: string, opportunityId: string, pitch: string, portfolioLink: string) {
@@ -1063,6 +1099,57 @@ export const localWorkspaceEngine = {
     });
     saveState(sessionKey, ws);
     return { ok: true as const, walletTransactions: ws.walletTransactions };
+  },
+
+  sandboxTopUpWallet(
+    sessionKey: string,
+    opts?: { amountMinor?: number; addTokens?: number }
+  ) {
+    const ws = loadState(sessionKey);
+    if ((ws.profile.email || '').trim().toLowerCase() !== 'alwansuryadi25@gmail.com') {
+      return {
+        ok: false as const,
+        error: 'Fitur top-up testing hanya diizinkan untuk akun testing yang terdaftar.',
+      };
+    }
+    const rawAmount = opts?.amountMinor ?? 0;
+    const addTokens = Math.max(0, Math.min(500, Math.floor(opts?.addTokens ?? 0)));
+    const creditedMinor =
+      rawAmount === 0 && addTokens === 0
+        ? 1_000_000
+        : Math.max(0, Math.min(10_000_000, Math.round(rawAmount)));
+    const nowIso = new Date().toISOString();
+
+    if (creditedMinor > 0) {
+      ws.walletTransactions.unshift({
+        id: randomId('wtx'),
+        talentId: ws.profile.id,
+        type: 'escrow_release',
+        description: 'Top-Up Saldo Testing',
+        amountMinor: creditedMinor,
+        currency: 'IDR',
+        status: 'available',
+        createdAt: nowIso,
+      });
+    }
+    if (addTokens > 0) {
+      ws.employerProfile.tokenBalance += addTokens;
+      ws.tokenLedger.unshift({
+        id: randomId('tok'),
+        employerId: ws.profile.id,
+        delta: addTokens,
+        reason: 'Top-Up Token Testing',
+        referenceId: 'sandbox_topup',
+        createdAt: nowIso,
+      });
+    }
+    saveState(sessionKey, ws);
+    return {
+      ok: true as const,
+      walletTransactions: ws.walletTransactions,
+      employerProfile: ws.employerProfile,
+      tokenLedger: ws.tokenLedger,
+    };
   },
 
   buyTokenPack(sessionKey: string, packId: 'pack_1' | 'pack_5' | 'pack_15', currency: CurrencyCode) {
