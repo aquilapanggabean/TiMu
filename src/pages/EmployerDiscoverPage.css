@@ -1,0 +1,481 @@
+/* Adapted from E:/desaintimu/TiMu-Polaroid.css, including its geometry notes.
+ * Only the swipe deck is scoped here; shared UI, grid and dialogs keep their styles.
+ * A 600px card at 75.7% needs a wider stage, not a second reduction of the card.
+ */
+.tf-deck-shell { width: 100%; min-width: 0; }
+
+#timu-deck {
+  --ink: #171924;
+  --secondarytext: #545d70;
+  --accentcolor: #3e33a4;
+  --paper: linear-gradient(125deg, #fffef8 0%, #fbfaf1 100%);
+  color-scheme: light;
+  container-type: inline-size;
+  isolation: isolate;
+  position: relative;
+  width: 100%;
+  max-width: calc(600px / .757);
+  color: var(--ink);
+}
+
+#timu-deck .tf-stage {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at 94% 2%, #e7ffc8 0, transparent 50%),
+    radial-gradient(ellipse at 8% 20%, #ebe4ff 0%, transparent 66%),
+    #f5f6ff;
+}
+
+#timu-deck .tf-board {
+  width: 75.7%;
+  max-width: 600px;
+  margin: 0 auto;
+  padding: 10px 0 var(--air, 52px);
+}
+
+#timu-deck .tf-info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 5px;
+  min-height: 39px;
+  margin-bottom: var(--info-gap, 70px);
+  font-size: .78125rem;
+  line-height: 1.35;
+  color: #212740;
+  font-weight: 660;
+  font-variant-numeric: tabular-nums;
+}
+
+#timu-deck .tf-match {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+#timu-deck .tf-match b { font-weight: 780; color: #393096; }
+#timu-deck .tf-rookie { white-space: normal; line-height: 1.4; margin-inline-start: calc(var(--spacing, .25rem) * -2.5); }
+
+#timu-deck .tf-distance {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 7px;
+  max-width: 100%;
+  padding: 5px 9px;
+  background: #ffffffce;
+  border: 1px solid #e3e7de;
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+}
+
+#timu-deck .tf-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--accentcolor);
+  font-size: .75rem;
+  line-height: 1.35;
+  font-weight: 650;
+}
+
+#timu-deck .tf-hint svg { width: .875rem; height: .875rem; }
+#timu-deck #tf-hint { font-size: .8125rem; line-height: 1.3; font-weight: 650; text-align: center; }
+#timu-deck .tf-stack { position: relative; isolation: isolate; }
+
+/* The action row is a sibling of the clipped stage, so its shadows and focus rings
+ * remain visible. Only the mobile placeholder occupies space inside the board.
+ */
+#timu-deck .tf-bubble-slot {
+  height: var(--bubble-row-height, 44px);
+  margin-bottom: var(--info-gap, 70px);
+}
+
+#timu-deck:not([data-bubbles="side"]) .tf-info { margin-bottom: 12px; }
+#timu-deck[data-bubbles="side"] .tf-bubble-slot { display: none; }
+
+#timu-deck .tf-bubble-actions {
+  position: absolute;
+  z-index: 5;
+  left: var(--bubble-row-left, 12.15%);
+  top: var(--bubble-row-top, 0px);
+  width: var(--bubble-row-width, 75.7%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+#timu-deck .tf-bubble {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--bubble-border);
+  border-radius: 999px;
+  background: var(--bubble-background);
+  color: var(--bubble-ink);
+  font: 650 .8125rem/1.4 var(--font-sans);
+  box-shadow: 0 5px 16px -5px #21172724, 0 2px 5px #2117270a;
+  transform: scale(max(var(--bubble-hover-scale, 1), calc(1 + var(--bubble-progress, 0) * .1)));
+  transition: transform .18s ease-out, box-shadow .18s ease-out;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+#timu-deck .tf-bubble::before {
+  position: absolute;
+  content: "";
+  inset: 0;
+  border-radius: inherit;
+  background: var(--bubble-highlight);
+  opacity: calc(var(--bubble-progress, 0) * .65);
+  transition: opacity .18s ease-out;
+  pointer-events: none;
+}
+
+#timu-deck .tf-bubble > * { position: relative; }
+#timu-deck .tf-bubble svg { width: 1rem; height: 1rem; flex-shrink: 0; }
+#timu-deck .tf-bubble-pass {
+  --bubble-background: #FFF1F2;
+  --bubble-ink: #BE123C;
+  --bubble-border: #fecdd3;
+  --bubble-highlight: #fecdd3;
+}
+
+#timu-deck .tf-bubble-contact {
+  --bubble-background: #ECFDF5;
+  --bubble-ink: #047857;
+  --bubble-border: #a7f3d0;
+  --bubble-highlight: #a7f3d0;
+}
+
+#timu-deck[data-bubbles="side"] .tf-bubble-pass { transform-origin: right center; }
+#timu-deck[data-bubbles="side"] .tf-bubble-contact { transform-origin: left center; }
+#timu-deck .tf-bubble-actions[data-dragging] .tf-bubble,
+#timu-deck .tf-bubble-actions[data-dragging] .tf-bubble::before { transition: none; }
+
+#timu-deck .tf-card {
+  position: relative;
+  width: 100%;
+  padding: 2.7% 2.7% 3.9%;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow: 0 1px 4px #21172724, 0 9px 17px -7px #241a3a38, inset 0 0 0 1px #6c543616;
+  transform-origin: center center;
+  transition: transform .32s cubic-bezier(.21, .8, .35, 1), opacity .18s ease-out, box-shadow .28s;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#timu-deck .tf-card[data-layer="0"] {
+  z-index: 3;
+  cursor: grab;
+  transform: rotate(0deg);
+  box-shadow: 0 2px 4px #2a223527, 0 13px 25px -11px #271e3a47, inset 0 0 0 1px #58492712;
+}
+
+#timu-deck .tf-card[data-drag] { cursor: grabbing; }
+#timu-deck .tf-card[data-layer="1"],
+#timu-deck .tf-card[data-layer="2"] {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+#timu-deck .tf-card[data-layer="1"] {
+  z-index: 2;
+  transform: translate(calc(-1 * var(--shift, 8%)), var(--drop, -2%)) rotate(calc(-1 * var(--angle, 9deg)));
+}
+
+#timu-deck .tf-card[data-layer="2"] {
+  z-index: 1;
+  transform: translate(calc(1.055 * var(--shift, 8%)), var(--drop, -2%)) rotate(calc(.95 * var(--angle, 9deg)));
+}
+
+#timu-deck .tf-paper {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: #fff;
+  border: 1px solid #e4e3dc;
+  overflow: hidden;
+}
+
+#timu-deck .tf-paper::after {
+  position: absolute;
+  content: "";
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 3px #241d3410;
+  background: #29223800;
+  transition: background .23s;
+}
+
+#timu-deck .tf-card[data-layer="1"] .tf-paper::after,
+#timu-deck .tf-card[data-layer="2"] .tf-paper::after { background: #29223813; }
+#timu-deck .tf-card[data-layer="1"] .tf-person { background: #e6e2f7; }
+#timu-deck .tf-card[data-layer="2"] .tf-person { background: #e0f2da; }
+
+#timu-deck .tf-person {
+  flex-shrink: 0;
+  padding: 16px 13px 14px;
+  background: #f7f6f4;
+  border-bottom: 1px solid #e3e2de;
+}
+
+#timu-deck .tf-person-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#timu-deck .tf-lockdisc {
+  width: 39px;
+  height: 39px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #edf0ff;
+  color: #3930a1;
+  flex: none;
+}
+
+#timu-deck .tf-unlocked { background: var(--accent-emerald-soft); color: var(--accent-emerald-ink); }
+#timu-deck .tf-identity { flex: 1 1 180px; min-width: 0; }
+#timu-deck .tf-minor { color: #686b75; font-weight: 730; font-size: .71875rem; line-height: 1.4; letter-spacing: .45px; }
+#timu-deck .tf-privacy { font-weight: 560; letter-spacing: .1px; font-size: .6875rem; color: #666974; }
+#timu-deck .tf-name {
+  margin: 4px 0 0;
+  letter-spacing: -.8px;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  line-height: 1.2;
+  font-weight: 800;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+#timu-deck .tf-level {
+  padding: 5px 9px;
+  border-radius: 5px;
+  border: 0;
+  color: #0c684e;
+  font-weight: 600;
+  font-size: .71875rem;
+  background: #eafbf4;
+  white-space: normal;
+}
+
+#timu-deck .tf-location { color: #434853; font-size: .78125rem; margin-top: 12px; line-height: 1.52; text-wrap: pretty; overflow-wrap: anywhere; }
+#timu-deck .tf-main { padding: 18px 13px 14px; flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#timu-deck .tf-role {
+  font-family: var(--font-display);
+  font-weight: 760;
+  font-size: 1.3125rem;
+  line-height: 1.25;
+  color: var(--ink);
+  letter-spacing: -.65px;
+  margin: 4px 0 16px;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+#timu-deck .tf-skills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#timu-deck .tf-skills span { background: #eef1ff; color: #38329a; font-size: .75rem; font-weight: 690; border-radius: 7px; padding: 6px 9px; max-width: 100%; overflow-wrap: anywhere; }
+#timu-deck .tf-stats { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 11px; margin: 16px 0 15px; }
+#timu-deck .tf-fact { min-width: 0; display: flex; align-items: flex-start; justify-content: center; flex-direction: column; gap: 8px; padding: 12px 11px; border: 1px solid #e2e2df; border-radius: 12px; background: #faf9f6; overflow-wrap: anywhere; }
+#timu-deck .tf-fact .tf-minor { display: flex; align-items: center; gap: 7px; color: #656976; font-size: .6875rem; letter-spacing: .1px; }
+#timu-deck .tf-project { color: var(--ink); font-size: .9375rem; font-weight: 725; letter-spacing: -.28px; line-height: 1.35; }
+#timu-deck .tf-cert { color: var(--ink); font-size: .78125rem; line-height: 1.4; font-weight: 520; }
+#timu-deck .tf-summary { font-size: .84375rem; line-height: 1.6; color: #515761; margin: 0 0 14px; overflow-wrap: anywhere; }
+#timu-deck .tf-reference { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 6px; border-top: 1px solid #e6e5ee; margin-top: auto; padding-top: 2px; }
+#timu-deck .tf-code { font: 500 .75rem/1.4 var(--font-mono); color: #656a79; overflow-wrap: anywhere; }
+#timu-deck .tf-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--accentcolor); font-size: .8125rem; font-weight: 600; gap: 5px; }
+#timu-deck .tf-link:hover { text-decoration: underline; }
+#timu-deck .tf-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; margin-top: 7px; }
+#timu-deck .tf-button {
+  min-height: 48px;
+  min-width: 0;
+  font-size: .875rem;
+  font-weight: 650;
+  border-radius: 11px;
+  padding: 8px 9px;
+  line-height: 1.35;
+  white-space: normal;
+  text-wrap: balance;
+  touch-action: manipulation;
+  transition: background .16s, transform .16s;
+}
+
+#timu-deck .tf-button:active { transform: scale(.985); }
+#timu-deck .tf-pass { color: #1a2137; border: 1px solid #d9dbe6; background: white; }
+#timu-deck .tf-pass:hover { background: #f5f4ff; }
+#timu-deck .tf-contact { background: var(--accentcolor); color: white; border: 1px solid transparent; }
+#timu-deck .tf-contact:hover { background: #33278e; }
+#timu-deck .tf-stage svg { flex-shrink: 0; }
+#timu-deck .tf-footer { max-width: 600px; margin-inline: auto; color: var(--secondarytext); }
+#timu-deck .tf-footer button { min-height: 44px; }
+
+#timu-deck .tf-token-note {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 6px;
+  max-width: 600px;
+  margin-inline: auto;
+  padding-inline: 4px;
+  color: var(--secondarytext);
+  font-size: .75rem;
+  line-height: 1.5;
+}
+
+#timu-deck .tf-token-note svg { width: .875rem; height: .875rem; margin-top: 2px; flex-shrink: 0; }
+
+/* Opacity follows pointer distance, capped at 8% so profile text stays legible. */
+#timu-deck .tf-swipe-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .18s ease-out;
+}
+
+#timu-deck .tf-swipe-overlay-pass { background: #e11d48; }
+#timu-deck .tf-swipe-overlay-contact { background: #059669; }
+
+#timu-deck .tf-stamp {
+  position: absolute;
+  top: 20px;
+  z-index: 4;
+  max-width: calc(100% - 40px);
+  border: 2px solid;
+  border-radius: 8px;
+  padding: 4px 12px;
+  pointer-events: none;
+  font-size: .75rem;
+  font-weight: 800;
+  letter-spacing: .05em;
+  opacity: 0;
+  transition: opacity .18s ease-out, transform .18s ease-out;
+}
+
+#timu-deck .tf-card[data-drag] .tf-swipe-overlay,
+#timu-deck .tf-card[data-drag] .tf-stamp { transition: none; }
+#timu-deck .tf-stamp-label { display: flex; align-items: center; gap: 5px; }
+#timu-deck .tf-stamp-label svg { width: .875rem; height: .875rem; }
+#timu-deck .tf-stamp-token { display: block; margin-top: 1px; font-size: .6875rem; font-weight: 600; letter-spacing: 0; }
+#timu-deck .tf-stamp-pass { right: 20px; border-color: #f43f5e; background: #fff1f2f2; color: #be123c; }
+#timu-deck .tf-stamp-contact { left: 20px; border-color: #059669; background: #ecfdf5f2; color: #065f46; }
+
+@container (max-width: 705px) {
+  /* Keep the centered hint clear of match and distance on narrow decks. */
+  #timu-deck .tf-info { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  #timu-deck .tf-match { grid-column: 1; grid-row: 1; }
+  #timu-deck .tf-distance { grid-column: 2; grid-row: 1; }
+  #timu-deck .tf-hint { grid-column: 1 / -1; grid-row: 2; }
+  #timu-deck .tf-board { width: 78%; }
+  #timu-deck .tf-person { padding: 16px; }
+  #timu-deck .tf-main { padding: 16px 16px 12px; }
+  #timu-deck .tf-button { font-size: .84375rem; }
+  #timu-deck .tf-fact { padding: 12px 10px; }
+}
+
+@container (max-width: 584px) {
+  #timu-deck .tf-board { width: 82%; }
+  #timu-deck .tf-person-top { gap: 7px 9px; }
+  #timu-deck .tf-person { padding: 14px; }
+  #timu-deck .tf-lockdisc { height: 33px; width: 33px; }
+  #timu-deck .tf-name { font-size: 1.1875rem; }
+  #timu-deck .tf-level { padding: 4px 8px; }
+  #timu-deck .tf-location { margin-top: 8px; }
+  #timu-deck .tf-card { padding: 8px 8px 13px; border-radius: 5px; }
+  #timu-deck .tf-role { font-size: 1.1875rem; margin-bottom: 14px; }
+  #timu-deck .tf-main { padding: 15px 14px 12px; }
+  #timu-deck .tf-stats { gap: 7px; margin: 13px 0; }
+  #timu-deck .tf-project { font-size: .875rem; }
+  #timu-deck .tf-minor { font-size: .6875rem; letter-spacing: .2px; }
+  #timu-deck .tf-cert, #timu-deck .tf-summary { font-size: .8125rem; }
+  #timu-deck .tf-code { font-size: .6875rem; }
+  #timu-deck .tf-reference .tf-link { font-size: .75rem; gap: 3px; }
+  #timu-deck .tf-button { gap: 4px; font-size: .8125rem; padding: 7px; }
+  #timu-deck .tf-pair { gap: 7px; grid-template-columns: minmax(0, .86fr) minmax(0, 2fr); }
+  #timu-deck .tf-skills span { padding: 5px 8px; }
+  #timu-deck .tf-info { font-size: .75rem; gap: 4px; }
+  #timu-deck .tf-hint { gap: 5px; }
+  #timu-deck #tf-hint { font-size: .75rem; }
+}
+
+@container (max-width: 448px) {
+  #timu-deck .tf-board { width: 84%; }
+  #timu-deck .tf-stats { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+  #timu-deck .tf-fact { padding: 9px 10px; gap: 4px; }
+  #timu-deck .tf-fact:first-child { flex-flow: row wrap; justify-content: space-between; align-items: center; }
+  #timu-deck .tf-project { font-size: .8125rem; }
+  #timu-deck .tf-info { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 5px 8px; min-height: 37px; }
+  #timu-deck .tf-match { flex: 1 1 110px; }
+  #timu-deck .tf-hint { order: 3; width: 100%; gap: 9px; }
+  #timu-deck .tf-distance { padding: 3px 7px; }
+  #timu-deck .tf-lockdisc { height: 27px; width: 27px; }
+  #timu-deck .tf-person-top { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  #timu-deck .tf-identity { grid-column: 2; }
+  #timu-deck .tf-level { grid-column: 2; justify-self: start; }
+  #timu-deck .tf-name { font-size: 1.0625rem; }
+  #timu-deck .tf-card { padding: 6px 6px 11px; }
+  #timu-deck .tf-fact .tf-cert { font-size: .78125rem; }
+  #timu-deck .tf-summary { margin-bottom: 12px; }
+  #timu-deck .tf-reference { padding-top: 7px; }
+  #timu-deck .tf-button { font-size: .78125rem; }
+}
+
+@container (max-width: 371px) {
+  #timu-deck .tf-hint { gap: 6px; font-size: .6875rem; }
+  #timu-deck #tf-hint { font-size: .6875rem; }
+  #timu-deck .tf-main, #timu-deck .tf-person { padding: 12px; }
+  #timu-deck .tf-role, #timu-deck .tf-name { font-size: 1.125rem; }
+  #timu-deck .tf-privacy { letter-spacing: 0; }
+  #timu-deck .tf-lockdisc { display: none; }
+  #timu-deck .tf-person-top { display: flex; }
+}
+
+/* Elevation only: hover/focus must never compete with the drag/exit transform. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  #timu-deck .tf-bubble:hover {
+    --bubble-hover-scale: 1.05;
+    box-shadow: 0 8px 20px -6px #21172730, 0 2px 5px #2117270a;
+  }
+  #timu-deck .tf-card[data-layer="0"]:not([data-drag]):not([data-exiting]):is(:hover, :focus-within) {
+    box-shadow: 0 3px 6px #281a381a, 0 18px 30px -13px #2b234745, inset 0 0 0 1px #68533115;
+  }
+}
+
+/* rem typography respects TiMu's +20% Easy Mode; keep the larger touch targets. */
+html[data-easy-mode="true"] #timu-deck .tf-button,
+html.easy-mode #timu-deck .tf-button,
+html[data-easy-mode="true"] #timu-deck .tf-bubble,
+html.easy-mode #timu-deck .tf-bubble { min-height: 52px; }
+
+@media (prefers-reduced-motion: reduce) {
+  #timu-deck .tf-stage *, #timu-deck .tf-stage *::after { transition: none !important; }
+  #timu-deck .tf-bubble, #timu-deck .tf-bubble::before { transition: none !important; }
+  #timu-deck .tf-bubble { transform: none; }
+}
