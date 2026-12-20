@@ -4,7 +4,17 @@ on:
   push:
     branches: [main, backend]
   pull_request:
-    paths: ["backend/**"]
+    paths:
+      - "backend/**"
+      - "src/**"
+      - "public/**"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - "vite.config.ts"
+      - "components.json"
+      - ".github/workflows/security-ci.yml"
 
 jobs:
   rust-security-gate:
@@ -34,3 +44,115 @@ jobs:
           # Both crates are only in Cargo.lock as unused optional sqlx driver dependencies
           # (sqlx-mysql -> rsa, sqlx-sqlite -> libsqlite3-sys); Cargo.toml only enables postgres.
           ignore: RUSTSEC-2023-0071,RUSTSEC-2026-0459
+
+  migrations-gate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: timu_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d timu_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGPASSWORD: postgres
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/timu_ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ensure psql client and wait for Postgres
+        run: |
+          set -euo pipefail
+          command -v psql >/dev/null || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+          for i in $(seq 1 30); do
+            if pg_isready -h 127.0.0.1 -p 5432 -U postgres -d timu_ci; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Postgres tidak siap setelah 60 detik"
+          exit 1
+
+      - name: Fail on duplicate migration version prefixes
+        run: |
+          set -euo pipefail
+          dups="$(ls backend/migrations/*.sql | xargs -n1 basename | cut -d_ -f1 | sort | uniq -d)"
+          if [ -n "$dups" ]; then
+            echo "::error::Duplicate migration version(s): $dups"
+            echo "Setiap migration wajib punya prefix versi unik (mis. 0012, 0013)."
+            exit 1
+          fi
+
+      - name: Apply migrations in order
+        run: |
+          set -euo pipefail
+          for f in $(ls backend/migrations/*.sql | sort); do
+            echo "::group::Applying $f"
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$f"
+            echo "::endgroup::"
+          done
+
+      - name: Assert escrow_status constraint and active-contract index
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE
+            n integer;
+            defs text;
+            idx text;
+          BEGIN
+            SELECT count(*), coalesce(string_agg(pg_get_constraintdef(oid), ' '), '')
+              INTO n, defs
+            FROM pg_constraint
+            WHERE conrelid = 'escrow_contracts'::regclass
+              AND contype = 'c'
+              AND pg_get_constraintdef(oid) LIKE '%escrow_status%';
+
+            IF n <> 1 THEN
+              RAISE EXCEPTION 'escrow_status harus punya tepat 1 CHECK, ditemukan %', n;
+            END IF;
+
+            IF defs NOT LIKE '%awaiting_acceptance%' OR defs NOT LIKE '%cancelled%' THEN
+              RAISE EXCEPTION 'CHECK escrow_status tidak memuat status baru: %', defs;
+            END IF;
+
+            SELECT indexdef INTO idx
+            FROM pg_indexes
+            WHERE tablename = 'escrow_contracts'
+              AND indexname = 'uq_escrow_contracts_active_project_talent';
+
+            IF idx IS NULL THEN
+              RAISE EXCEPTION 'Index uq_escrow_contracts_active_project_talent tidak ada';
+            END IF;
+
+            IF idx NOT LIKE '%cancelled%' OR idx NOT LIKE '%direct_hire%' THEN
+              RAISE EXCEPTION 'Predikat index aktif belum benar: %', idx;
+            END IF;
+
+            RAISE NOTICE 'Migration gate OK: constraint dan index sesuai.';
+          END
+          $$;
+          SQL
+
+  web-quality-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm run lint
+      - name: Production build
+        run: npm run build
