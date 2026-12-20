@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 import {
   ArrowSquareOut as ExternalLink,
   Certificate as Award,
@@ -74,42 +75,38 @@ export const TalentProfilePage: React.FC = () => {
     e.target.value = '';
     if (!file) return;
     setAvatarBusy(true);
-    setFeedback(null);
     const res = await uploadProfileAvatar(file);
     setAvatarBusy(false);
     if (res.ok) {
-      setFeedback({ type: 'success', text: 'Foto profil berhasil diperbarui.' });
+      toast.success('Foto profil berhasil diperbarui.');
     } else {
-      setFeedback({ type: 'error', text: res.error || 'Gagal mengunggah foto profil.' });
+      toast.error(res.error || 'Gagal mengunggah foto profil.');
     }
   };
 
   const handleRemoveAvatar = async () => {
     setAvatarBusy(true);
-    setFeedback(null);
     const res = await removeProfileAvatar();
     setAvatarBusy(false);
     if (res.ok) {
-      setFeedback({ type: 'success', text: 'Foto profil dihapus.' });
+      toast.success('Foto profil dihapus.');
     } else {
-      setFeedback({ type: 'error', text: res.error || 'Gagal menghapus foto profil.' });
+      toast.error(res.error || 'Gagal menghapus foto profil.');
     }
   };
 
   const handleToggleOpenToWork = async (next: boolean) => {
     setOpenToWorkBusy(true);
-    setFeedback(null);
     const res = await setOpenToWork(next);
     setOpenToWorkBusy(false);
     if (res.ok) {
-      setFeedback({
-        type: 'success',
-        text: next
+      toast.success(
+        next
           ? 'Status Open to Work aktif. UMKM sekarang bisa menemukan profil & mengajak Anda kerja.'
-          : 'Status Open to Work nonaktif. Profil Anda disembunyikan dari pencarian & undangan baru UMKM.',
-      });
+          : 'Status Open to Work nonaktif. Profil Anda disembunyikan dari pencarian & undangan baru UMKM.'
+      );
     } else {
-      setFeedback({ type: 'error', text: res.error || 'Gagal memperbarui status Open to Work.' });
+      toast.error(res.error || 'Gagal memperbarui status Open to Work.');
     }
   };
 
@@ -124,7 +121,6 @@ export const TalentProfilePage: React.FC = () => {
   const [careerField, setCareerField] = useState<string>(CAREER_FIELD_OPTIONS[1]);
   const [topSkills, setTopSkills] = useState<string[]>([]);
   const [interests, setInterests] = useState<string[]>([]);
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Bug Fix: Always hydrate edit modal form fields from the latest workspace state when opened
   useEffect(() => {
@@ -155,11 +151,10 @@ export const TalentProfilePage: React.FC = () => {
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (topSkills.length === 0) {
-      setFeedback({ type: 'error', text: 'Tambahkan minimal 1 keahlian utama.' });
+      toast.error('Tambahkan minimal 1 keahlian utama.');
       return;
     }
     setBusy(true);
-    setFeedback(null);
     const res = await saveTalentProfile({
       fullName: fullName.trim(),
       educationDetail: educationDetail.trim(),
@@ -176,15 +171,13 @@ export const TalentProfilePage: React.FC = () => {
     setBusy(false);
     if (res.ok) {
       setEditOpen(false);
-      setFeedback({
-        type: 'success',
-        text:
-          res.expAwarded && res.expAwarded > 0
-            ? `Profil berhasil diperbarui! Anda mendapat bonus +${res.expAwarded} EXP karena melengkapi profil.`
-            : 'Profil talenta, bidang karier, dan keahlian berhasil diperbarui.',
-      });
+      toast.success(
+        res.expAwarded && res.expAwarded > 0
+          ? `Profil berhasil diperbarui! Anda mendapat bonus +${res.expAwarded} EXP karena melengkapi profil.`
+          : 'Profil talenta, bidang karier, dan keahlian berhasil diperbarui.'
+      );
     } else {
-      setFeedback({ type: 'error', text: res.error || 'Gagal menyimpan profil.' });
+      toast.error(res.error || 'Gagal menyimpan profil.');
     }
   };
 
@@ -193,12 +186,9 @@ export const TalentProfilePage: React.FC = () => {
     const res = await activateSubscription('verification_badge', currency, 'talent');
     setBusy(false);
     if (res.ok) {
-      setFeedback({
-        type: 'success',
-        text: 'Lencana Verifikasi Talenta aktif.',
-      });
+      toast.success('Lencana Verifikasi Talenta aktif.');
     } else {
-      setFeedback({ type: 'error', text: res.error || 'Gagal mengaktifkan lencana.' });
+      toast.error(res.error || 'Gagal mengaktifkan lencana.');
     }
   };
 
@@ -224,25 +214,7 @@ export const TalentProfilePage: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <div>
-        <h1 className="type-h1 text-ink">Profil, Keahlian & Sertifikat</h1>
-        <p className="mt-1 text-sm text-muted">
-          Kelola bidang karier, keahlian khusus (custom), minat kolaborasi UMKM, dan sertifikat proyek.
-        </p>
-      </div>
-
-      {feedback && (
-        <div
-          role="status"
-          className={`rounded-[var(--radius-lg)] px-4 py-3 text-sm font-semibold ${
-            feedback.type === 'success'
-              ? 'bg-status-success-bg text-status-success-text'
-              : 'bg-status-error-bg text-status-error-text'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
+      <h1 className="type-h1 text-ink">Profil, Keahlian &amp; Sertifikat</h1>
 
       {/* 1. Identity Header Card + 2. Dual-Mode Switcher */}
       <div className="grid grid-cols-1 gap-6 md:grid-cols-12 md:items-start">
