@@ -17,7 +17,8 @@ use crate::domain::first_quest::{
 use crate::domain::money::CurrencyCode;
 use crate::domain::ranking::{calculate_distance_km, calculate_timezone_overlap_hours};
 use crate::domain::state_machine::{
-    can_cancel_opportunity_with_refund, can_cancel_shortlist, ApplicationStatus, OpportunityStatus,
+    can_cancel_opportunity_with_refund, can_cancel_shortlist, total_escrow_required_minor,
+    ApplicationStatus, OpportunityStatus,
 };
 use crate::error::AppError;
 use crate::infrastructure::db::{
@@ -37,6 +38,30 @@ use crate::presentation::dto::{
 };
 use crate::presentation::middleware::auth::AuthContext;
 use crate::presentation::state::AppState;
+
+/// Clears the "closed without agreement" flag after the employer re-engages
+/// (new unlock, applicant chat, or accepted application).
+async fn reopen_conversation(
+    conn: &mut sqlx::PgConnection,
+    conversation_id: &str,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE conversations SET closed_at = NULL WHERE id = $1 AND closed_at IS NOT NULL",
+    )
+    .bind(conversation_id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// `(id, contract_id, last_message_preview, last_message_at, closed_at)` of an existing conversation.
+type ExistingConversationRow = (
+    String,
+    Option<String>,
+    String,
+    chrono::DateTime<Utc>,
+    Option<chrono::DateTime<Utc>>,
+);
 
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -260,7 +285,8 @@ pub async fn unlock_talent(
         || sqlx::query_scalar::<_, bool>(
             r#"
             SELECT EXISTS(
-                SELECT 1 FROM conversations WHERE employer_id = $1 AND talent_id = $2
+                SELECT 1 FROM conversations
+                WHERE employer_id = $1 AND talent_id = $2 AND closed_at IS NULL
             ) OR EXISTS(
                 SELECT 1 FROM applications
                 WHERE employer_id = $1 AND talent_id = $2 AND status IN ('shortlisted', 'hired')
@@ -329,15 +355,19 @@ pub async fn unlock_talent(
     .await?;
 
     let conv_id = format!("conv_{}_{}", auth.user_id, cand.user_id);
-    let existing_conv: Option<(String, Option<String>, String, chrono::DateTime<Utc>)> = sqlx::query_as(
-        "SELECT id, contract_id, last_message_preview, last_message_at FROM conversations WHERE employer_id = $1 AND talent_id = $2 LIMIT 1",
+    let existing_conv: Option<ExistingConversationRow> = sqlx::query_as(
+        "SELECT id, contract_id, last_message_preview, last_message_at, closed_at FROM conversations WHERE employer_id = $1 AND talent_id = $2 LIMIT 1",
     )
     .bind(&auth.user_id)
     .bind(&cand.user_id)
     .fetch_optional(&mut *tx)
     .await?;
 
-    let conversation = if let Some((cid, contract_id, preview, last_at)) = existing_conv {
+    let conversation = if let Some((cid, contract_id, preview, last_at, closed_at)) = existing_conv
+    {
+        if closed_at.is_some() {
+            reopen_conversation(&mut tx, &cid).await?;
+        }
         Conversation {
             id: cid,
             employer_id: auth.user_id.clone(),
@@ -349,6 +379,7 @@ pub async fn unlock_talent(
             contract_id,
             last_message_preview: preview,
             last_message_at: last_at.to_rfc3339(),
+            closed_at: None,
         }
     } else {
         let preview =
@@ -392,6 +423,7 @@ pub async fn unlock_talent(
             contract_id: None,
             last_message_preview: preview.to_string(),
             last_message_at: now.to_rfc3339(),
+            closed_at: None,
         }
     };
 
@@ -556,7 +588,7 @@ pub async fn refund_unlock_no_deal(
         ));
     }
 
-    let unlock: UnlockRow = sqlx::query_as(
+    let unlock: Option<UnlockRow> = sqlx::query_as(
         r#"
         SELECT id, tokens_spent, refunded_at, created_at
         FROM talent_unlocks
@@ -567,12 +599,161 @@ pub async fn refund_unlock_no_deal(
     .bind(&conv.employer_id)
     .bind(&conv.talent_id)
     .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| {
-        AppError::not_found(
-            "Tidak ditemukan transaksi Jemput Bola (1 Token) aktif untuk kandidat ini.",
+    .await?;
+
+    // Free chat opened by "ACC Pelamar" has no token unlock to refund. "Tidak
+    // Sepakat" there simply closes the shortlisted application(s) with no token
+    // movement.
+    let Some(unlock) = unlock else {
+        let active_contracts: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM escrow_contracts WHERE employer_id = $1 AND talent_id = $2 AND escrow_status NOT IN ('refunded','cancelled')",
         )
-    })?;
+        .bind(&conv.employer_id)
+        .bind(&conv.talent_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if active_contracts > 0 {
+            return Err(AppError::conflict(
+                "Kesepakatan kontrak Escrow sudah terbentuk dengan kandidat ini sehingga tidak dapat ditandai tidak sepakat.",
+            ));
+        }
+
+        let mutual_shared: Option<String> = sqlx::query_scalar(
+            "SELECT status FROM conversation_contact_consents WHERE conversation_id = $1 AND status = 'mutual_active'",
+        )
+        .bind(&conv.id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if mutual_shared.is_some() {
+            return Err(AppError::conflict(
+                "Kontak WhatsApp/telepon sudah saling dibagikan bersama kandidat ini sehingga tidak dapat ditandai tidak sepakat.",
+            ));
+        }
+
+        let closed = sqlx::query(
+            "UPDATE applications SET status = 'closed' WHERE employer_id = $1 AND talent_id = $2 AND status = 'shortlisted'",
+        )
+        .bind(&conv.employer_id)
+        .bind(&conv.talent_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if closed == 0 {
+            return Err(AppError::not_found(
+                "Tidak ada lamaran shortlist atau transaksi Token aktif untuk kandidat ini.",
+            ));
+        }
+
+        let now = Utc::now();
+        let sys_msg_id = format!("msg_{}", &Uuid::new_v4().simple().to_string()[..8]);
+        let sys_body =
+            "Diskusi ditutup tanpa kesepakatan kerja. Lamaran ditandai selesai. Tidak ada Token yang terpotong atau dikembalikan karena chat ini gratis."
+                .to_string();
+        sqlx::query(
+            "INSERT INTO chat_messages (id, conversation_id, sender_id, sender_name, body, created_at) VALUES ($1, $2, 'system', 'Sistem TiMu', $3, $4)",
+        )
+        .bind(&sys_msg_id)
+        .bind(&conv.id)
+        .bind(&sys_body)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+
+        let preview = "Diskusi ditutup tanpa kesepakatan kerja.";
+        sqlx::query(
+            "UPDATE conversations SET last_message_preview = $1, last_message_at = $2, closed_at = $2 WHERE id = $3",
+        )
+        .bind(preview)
+        .bind(now)
+        .bind(&conv.id)
+        .execute(&mut *tx)
+        .await?;
+
+        append_audit_log(
+            &mut tx,
+            AuditLogInput {
+                actor_user_id: Some(&auth.user_id),
+                actor_role: Some("employer"),
+                entity_type: "conversation",
+                entity_id: &conv.id,
+                action: "NO_DEAL_FREE_CHAT",
+                before_state: Some(json!({ "applicationStatus": "shortlisted" })),
+                after_state: json!({
+                    "applicationStatus": "closed",
+                    "closedApplications": closed,
+                    "employerId": conv.employer_id,
+                    "talentId": conv.talent_id
+                }),
+            },
+        )
+        .await?;
+
+        let emp_row: EmployerProfileRow = sqlx::query_as(
+            "SELECT user_id, business_name, industry, city, country_code, timezone, token_balance, is_verified, is_premium, premium_expires_at FROM employer_profiles WHERE user_id = $1",
+        )
+        .bind(&conv.employer_id)
+        .fetch_one(&mut *tx)
+        .await?;
+
+        let token_ledger: Vec<TokenLedgerEntry> = sqlx::query_as::<_, TokenLedgerEntryRowCompat>(
+            "SELECT id, employer_id, delta, reason, reference_id, created_at FROM token_ledger WHERE employer_id = $1 ORDER BY created_at DESC",
+        )
+        .bind(&conv.employer_id)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(Into::into)
+        .collect();
+
+        tx.commit().await?;
+
+        let message = ChatMessage {
+            id: sys_msg_id,
+            conversation_id: conv.id.clone(),
+            sender_id: "system".to_string(),
+            sender_name: "Sistem TiMu".to_string(),
+            body: sys_body,
+            attachment_url: None,
+            shared_contact_payload: None,
+            read_at: None,
+            created_at: now.to_rfc3339(),
+        };
+
+        let conversation = Conversation {
+            id: conv.id.clone(),
+            employer_id: conv.employer_id,
+            business_name: conv.business_name,
+            talent_id: conv.talent_id.clone(),
+            talent_name: conv.talent_name,
+            talent_avatar_url: conv.talent_avatar_url,
+            talent_candidate_code: conv.talent_candidate_code,
+            contract_id: None,
+            last_message_preview: preview.to_string(),
+            last_message_at: now.to_rfc3339(),
+            closed_at: Some(now.to_rfc3339()),
+        };
+
+        state
+            .ws_broker
+            .broadcast_room(
+                &conversation.id,
+                json!({
+                    "type": "message:created",
+                    "message": &message,
+                })
+                .to_string(),
+            )
+            .await;
+
+        return Ok(Json(RefundUnlockNoDealResponse {
+            employer_profile: employer_row_to_dto(&emp_row),
+            token_ledger,
+            conversation,
+            message,
+            talent_id: conv.talent_id,
+            refunded_tokens: 0,
+        }));
+    };
 
     if unlock.refunded_at.is_some() {
         return Err(AppError::conflict(
@@ -670,7 +851,7 @@ pub async fn refund_unlock_no_deal(
 
     let preview = "Auto-Refund 1 Token (tidak terjadi kesepakatan kerja).";
     sqlx::query(
-        "UPDATE conversations SET last_message_preview = $1, last_message_at = $2 WHERE id = $3",
+        "UPDATE conversations SET last_message_preview = $1, last_message_at = $2, closed_at = $2 WHERE id = $3",
     )
     .bind(preview)
     .bind(now)
@@ -731,6 +912,7 @@ pub async fn refund_unlock_no_deal(
         contract_id: None,
         last_message_preview: preview.to_string(),
         last_message_at: now.to_rfc3339(),
+        closed_at: Some(now.to_rfc3339()),
     };
 
     state
@@ -976,7 +1158,28 @@ pub async fn confirm_opportunity_escrow(
     Path(opp_id): Path<String>,
     State(state): State<AppState>,
 ) -> Result<Json<ConfirmEscrowResponse>, AppError> {
-    let opp = fetch_opportunity_by_id(&state.db, &opp_id).await?;
+    let mut tx = state.db.begin().await?;
+
+    #[derive(FromRow)]
+    struct OppLock {
+        id: String,
+        employer_id: String,
+        opportunity_type: String,
+        quota_total: i32,
+        budget_minor: i64,
+        currency: String,
+        title: String,
+        status: String,
+    }
+
+    let opp: OppLock = sqlx::query_as(
+        "SELECT id, employer_id, opportunity_type, quota_total, budget_minor, currency, title, status FROM opportunities WHERE id = $1 FOR UPDATE",
+    )
+    .bind(&opp_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("Proyek tidak ditemukan."))?;
+
     if opp.employer_id != auth.user_id {
         return Err(AppError::forbidden("Tidak memiliki akses ke proyek ini."));
     }
@@ -993,10 +1196,10 @@ pub async fn confirm_opportunity_escrow(
     let tier_label = get_opportunity_post_tier_label(&opp.opportunity_type, opp.quota_total);
 
     let emp_before: EmployerProfileRow = sqlx::query_as(
-        "SELECT user_id, business_name, industry, city, country_code, timezone, token_balance, is_verified, is_premium, premium_expires_at FROM employer_profiles WHERE user_id = $1",
+        "SELECT user_id, business_name, industry, city, country_code, timezone, token_balance, is_verified, is_premium, premium_expires_at FROM employer_profiles WHERE user_id = $1 FOR UPDATE",
     )
     .bind(&auth.user_id)
-    .fetch_one(&state.db)
+    .fetch_one(&mut *tx)
     .await?;
 
     if emp_before.token_balance < required_tokens {
@@ -1009,63 +1212,115 @@ pub async fn confirm_opportunity_escrow(
         ));
     }
 
-    let currency = CurrencyCode::from_str_code(&opp.currency).unwrap_or(CurrencyCode::IDR);
-    let order_id = format!(
-        "TIMU-ESC-{}-{}",
-        opp.id,
-        &Uuid::new_v4().simple().to_string()[..8]
-    );
-    let (full_name, customer_email) =
-        fetch_user_checkout_identity(&state.db, &state.pii_cipher, &auth.user_id).await?;
-    let customer_name = if emp_before.business_name.trim().is_empty() {
-        full_name
-    } else {
-        emp_before.business_name.clone()
-    };
-    let provider = state.payments.resolve(currency)?;
-    let checkout = provider
-        .create_checkout(CheckoutRequest {
-            order_id: order_id.clone(),
-            amount_minor: opp.budget_minor,
-            currency,
-            description: format!("Escrow Proyek: {}", opp.title),
-            customer_name,
-            customer_email,
-        })
-        .await?;
+    let total_escrow_minor = total_escrow_required_minor(opp.budget_minor, opp.quota_total)
+        .ok_or_else(|| {
+            AppError::unprocessable(
+                "TOTAL_ESCROW_OVERFLOW",
+                "Nilai Escrow proyek terlalu besar.",
+            )
+        })?;
 
-    let mut tx = state.db.begin().await?;
-    sqlx::query(
+    // Reuse a checkout that is already waiting for payment. This is what makes a
+    // second tab, retry, or distinct idempotency key harmless.
+    #[derive(FromRow)]
+    struct PendingIntent {
+        id: String,
+        amount_minor: i64,
+        snap_token: Option<String>,
+        redirect_url: Option<String>,
+    }
+    let existing: Option<PendingIntent> = sqlx::query_as(
         r#"
-        INSERT INTO payment_intents (
-            id, user_id, purpose, reference_id, provider, amount_minor, currency,
-            status, snap_token, redirect_url, payment_type
-        ) VALUES ($1, $2, 'escrow_opportunity', $3, $4, $5, $6, 'pending', $7, $8, $9)
+        SELECT id, amount_minor, snap_token, redirect_url
+        FROM payment_intents
+        WHERE purpose = 'escrow_opportunity' AND reference_id = $1 AND status = 'pending'
+        ORDER BY created_at DESC
+        LIMIT 1
         "#,
     )
-    .bind(&order_id)
-    .bind(&auth.user_id)
     .bind(&opp.id)
-    .bind(&checkout.provider_name)
-    .bind(opp.budget_minor)
-    .bind(currency.as_str())
-    .bind(&checkout.snap_token)
-    .bind(&checkout.redirect_url)
-    .bind(&checkout.payment_type)
-    .execute(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
 
-    // Auto-settle only for synchronous sandbox simulator; AsyncSnap (both Midtrans Sandbox & Production) settles via webhook/status poll.
-    if checkout.status != "pending" {
-        settle_payment_intent_tx(
-            &mut tx,
-            &order_id,
-            None,
-            Some("sandbox_auto_captured"),
-            None,
-        )
-        .await?;
-    }
+    // A pending checkout created before multi-quota billing may only cover the
+    // single-unit budget. Expire it so the employer is charged the correct total.
+    let existing = match existing {
+        Some(intent) if intent.amount_minor == total_escrow_minor => Some(intent),
+        Some(_) => {
+            sqlx::query(
+                "UPDATE payment_intents SET status = 'expired', updated_at = NOW() WHERE purpose = 'escrow_opportunity' AND reference_id = $1 AND status = 'pending'",
+            )
+            .bind(&opp.id)
+            .execute(&mut *tx)
+            .await?;
+            None
+        }
+        None => None,
+    };
+
+    let (order_id, snap_token, redirect_url) = match existing {
+        Some(intent) => (intent.id, intent.snap_token, intent.redirect_url),
+        None => {
+            let order_id = format!(
+                "TIMU-ESC-{}-{}",
+                opp.id,
+                &Uuid::new_v4().simple().to_string()[..8]
+            );
+            let (full_name, customer_email) =
+                fetch_user_checkout_identity(&state.db, &state.pii_cipher, &auth.user_id).await?;
+            let customer_name = if emp_before.business_name.trim().is_empty() {
+                full_name
+            } else {
+                emp_before.business_name.clone()
+            };
+            let currency = CurrencyCode::from_str_code(&opp.currency).unwrap_or(CurrencyCode::IDR);
+            let provider = state.payments.resolve(currency)?;
+            let checkout = provider
+                .create_checkout(CheckoutRequest {
+                    order_id: order_id.clone(),
+                    amount_minor: total_escrow_minor,
+                    currency,
+                    description: format!("Escrow Proyek: {}", opp.title),
+                    customer_name,
+                    customer_email,
+                })
+                .await?;
+
+            sqlx::query(
+                r#"
+                INSERT INTO payment_intents (
+                    id, user_id, purpose, reference_id, provider, amount_minor, currency,
+                    status, snap_token, redirect_url, payment_type
+                ) VALUES ($1, $2, 'escrow_opportunity', $3, $4, $5, $6, 'pending', $7, $8, $9)
+                "#,
+            )
+            .bind(&order_id)
+            .bind(&auth.user_id)
+            .bind(&opp.id)
+            .bind(&checkout.provider_name)
+            .bind(total_escrow_minor)
+            .bind(currency.as_str())
+            .bind(&checkout.snap_token)
+            .bind(&checkout.redirect_url)
+            .bind(&checkout.payment_type)
+            .execute(&mut *tx)
+            .await?;
+
+            // Auto-settle only for synchronous sandbox simulator; AsyncSnap (both Midtrans Sandbox & Production) settles via webhook/status poll.
+            if checkout.status != "pending" {
+                settle_payment_intent_tx(
+                    &mut tx,
+                    &order_id,
+                    None,
+                    Some("sandbox_auto_captured"),
+                    None,
+                )
+                .await?;
+            }
+
+            (order_id, checkout.snap_token, checkout.redirect_url)
+        }
+    };
 
     let emp_after: EmployerProfileRow = sqlx::query_as(
         "SELECT user_id, business_name, industry, city, country_code, timezone, token_balance, is_verified, is_premium, premium_expires_at FROM employer_profiles WHERE user_id = $1",
@@ -1091,8 +1346,8 @@ pub async fn confirm_opportunity_escrow(
         opportunity: updated_opp,
         employer_profile: employer_row_to_dto(&emp_after),
         token_ledger,
-        snap_token: checkout.snap_token,
-        redirect_url: checkout.redirect_url,
+        snap_token,
+        redirect_url,
         order_id: Some(order_id),
     }))
 }
@@ -1390,8 +1645,8 @@ pub async fn open_applicant_chat(
     }
 
     let mut tx = state.db.begin().await?;
-    let existing: Option<(String, Option<String>, String, chrono::DateTime<Utc>)> = sqlx::query_as(
-        "SELECT id, contract_id, last_message_preview, last_message_at FROM conversations WHERE employer_id = $1 AND talent_id = $2 LIMIT 1",
+    let existing: Option<ExistingConversationRow> = sqlx::query_as(
+        "SELECT id, contract_id, last_message_preview, last_message_at, closed_at FROM conversations WHERE employer_id = $1 AND talent_id = $2 LIMIT 1",
     )
     .bind(&auth.user_id)
     .bind(&app_rec.talent_id)
@@ -1399,7 +1654,10 @@ pub async fn open_applicant_chat(
     .await?;
 
     let now = Utc::now();
-    let conversation = if let Some((cid, contract_id, preview, last_at)) = existing {
+    let conversation = if let Some((cid, contract_id, preview, last_at, closed_at)) = existing {
+        if closed_at.is_some() {
+            reopen_conversation(&mut tx, &cid).await?;
+        }
         Conversation {
             id: cid,
             employer_id: auth.user_id.clone(),
@@ -1411,6 +1669,7 @@ pub async fn open_applicant_chat(
             contract_id,
             last_message_preview: preview,
             last_message_at: last_at.to_rfc3339(),
+            closed_at: None,
         }
     } else {
         let conv_id = format!("conv_{}_{}", auth.user_id, app_rec.talent_id);
@@ -1455,6 +1714,7 @@ pub async fn open_applicant_chat(
             contract_id: None,
             last_message_preview: preview,
             last_message_at: now.to_rfc3339(),
+            closed_at: None,
         }
     };
 
@@ -1557,7 +1817,7 @@ pub async fn update_application_status(
 
     if leaving_committed {
         let active_contract: Option<String> = sqlx::query_scalar(
-            "SELECT id FROM escrow_contracts WHERE opportunity_id = $1 AND talent_id = $2 AND escrow_status != 'refunded' LIMIT 1",
+            "SELECT id FROM escrow_contracts WHERE opportunity_id = $1 AND talent_id = $2 AND escrow_status NOT IN ('refunded','cancelled') LIMIT 1",
         )
         .bind(&app_rec.opportunity_id)
         .bind(&app_rec.talent_id)
@@ -1615,16 +1875,19 @@ pub async fn update_application_status(
 
         if let Some(m) = meta {
             let now = Utc::now();
-            let existing_conv: Option<(String, Option<String>, String, chrono::DateTime<Utc>)> =
-                sqlx::query_as(
-                    "SELECT id, contract_id, last_message_preview, last_message_at FROM conversations WHERE employer_id = $1 AND talent_id = $2 LIMIT 1",
-                )
-                .bind(&auth.user_id)
-                .bind(&app_rec.talent_id)
-                .fetch_optional(&mut *tx)
-                .await?;
+            let existing_conv: Option<ExistingConversationRow> = sqlx::query_as(
+                "SELECT id, contract_id, last_message_preview, last_message_at, closed_at FROM conversations WHERE employer_id = $1 AND talent_id = $2 LIMIT 1",
+            )
+            .bind(&auth.user_id)
+            .bind(&app_rec.talent_id)
+            .fetch_optional(&mut *tx)
+            .await?;
 
-            let conv = if let Some((cid, contract_id, preview, last_at)) = existing_conv {
+            let conv = if let Some((cid, contract_id, preview, last_at, closed_at)) = existing_conv
+            {
+                if closed_at.is_some() {
+                    reopen_conversation(&mut tx, &cid).await?;
+                }
                 Conversation {
                     id: cid,
                     employer_id: auth.user_id.clone(),
@@ -1636,6 +1899,7 @@ pub async fn update_application_status(
                     contract_id,
                     last_message_preview: preview,
                     last_message_at: last_at.to_rfc3339(),
+                    closed_at: None,
                 }
             } else {
                 let conv_id = format!("conv_{}_{}", auth.user_id, app_rec.talent_id);
@@ -1680,6 +1944,7 @@ pub async fn update_application_status(
                     contract_id: None,
                     last_message_preview: preview,
                     last_message_at: now.to_rfc3339(),
+                    closed_at: None,
                 }
             };
 

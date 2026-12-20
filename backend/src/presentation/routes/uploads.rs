@@ -82,17 +82,28 @@ async fn authorize_folder_access(
             }
         }
         "chat" => {
-            let allowed: Option<String> = sqlx::query_scalar(
-                "SELECT id FROM conversations WHERE id = $1 AND (employer_id = $2 OR talent_id = $2)",
-            )
-            .bind(ref_id)
-            .bind(user_id)
-            .fetch_optional(&state.db)
-            .await?;
-            if allowed.is_none() {
-                return Err(AppError::forbidden(
-                    "Tidak memiliki akses ke lampiran chat ini.",
-                ));
+            let allowed: Option<(String, Option<chrono::DateTime<chrono::Utc>>)> =
+                sqlx::query_as(
+                    "SELECT id, closed_at FROM conversations WHERE id = $1 AND (employer_id = $2 OR talent_id = $2)",
+                )
+                .bind(ref_id)
+                .bind(user_id)
+                .fetch_optional(&state.db)
+                .await?;
+            match allowed {
+                None => {
+                    return Err(AppError::forbidden(
+                        "Tidak memiliki akses ke lampiran chat ini.",
+                    ));
+                }
+                // Downloads (allow_privileged_read) keep history readable; only new
+                // uploads into a closed discussion are refused.
+                Some((_, Some(_))) if !allow_privileged_read => {
+                    return Err(AppError::conflict(
+                        "Diskusi ini sudah ditutup tanpa kesepakatan. Lampiran baru tidak dapat diunggah.",
+                    ));
+                }
+                Some(_) => {}
             }
         }
         _ => {

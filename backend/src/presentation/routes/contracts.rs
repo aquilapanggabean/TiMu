@@ -14,8 +14,9 @@ use uuid::Uuid;
 use crate::domain::first_quest::REVIEW_WINDOW_HOURS;
 use crate::domain::money::{calculate_escrow_breakdown, CurrencyCode};
 use crate::domain::state_machine::{
-    can_employer_request_revision, can_file_dispute, can_talent_submit_deliverable,
-    should_escalate_revision_to_dispute, EscrowStatus,
+    can_employer_request_revision, can_file_dispute, can_fund_from_application,
+    can_talent_respond_to_offer, can_talent_submit_deliverable, funding_within_prepaid,
+    should_escalate_revision_to_dispute, ApplicationStatus, EscrowStatus,
 };
 use crate::domain::validators::is_safe_external_url;
 use crate::error::AppError;
@@ -97,7 +98,7 @@ pub struct ReviewResponse {
     post,
     path = "/api/contracts/fund",
     request_body = FundContractRequest,
-    responses((status = 201, body = FundContractResponse), (status = 400)),
+    responses((status = 201, body = FundContractResponse), (status = 400), (status = 403), (status = 404), (status = 409)),
     tag = "Escrow"
 )]
 pub async fn fund_contract(
@@ -138,7 +139,7 @@ pub async fn fund_contract(
     let contract_id = format!("ctr_{}", &Uuid::new_v4().simple().to_string()[..8]);
     let provider = state.payments.resolve(currency)?;
 
-    let (payment, direct_order_id, initial_escrow_status) = if opp_id == "direct_hire" {
+    let (payment, initial_escrow_status) = if opp_id == "direct_hire" {
         let has_relation: Option<String> = sqlx::query_scalar(
             r#"
             SELECT id FROM talent_unlocks WHERE employer_id = $1 AND talent_id = $2
@@ -157,34 +158,29 @@ pub async fn fund_contract(
             ));
         }
 
-        let order_id = format!("TIMU-CTR-{contract_id}");
-        let (customer_name, customer_email) =
-            fetch_user_checkout_identity(&state.db, &state.pii_cipher, &auth.user_id).await?;
-        let checkout = provider
-            .create_checkout(CheckoutRequest {
-                order_id: order_id.clone(),
-                amount_minor: breakdown.gross_amount_minor,
-                currency,
-                description: format!("Escrow Contract: {}", req.title.trim()),
-                customer_name,
-                customer_email,
-            })
-            .await?;
-        let status = if checkout.status == "pending" {
-            "pending_funding"
-        } else {
-            "funded"
-        };
-        (checkout, Some(order_id), status)
-    } else {
-        let pname = if provider.is_sandbox() {
-            "sandbox_simulator".to_string()
-        } else {
-            "midtrans".to_string()
-        };
+        // Direct hire is an offer, not a funded contract: no money moves until the
+        // talent accepts and the employer pays. This keeps consent explicit and
+        // avoids needing a provider refund path that does not exist yet.
         let resp = CheckoutResponse {
-            provider: pname.clone(),
-            provider_name: pname,
+            provider: provider.kind().as_str().to_string(),
+            provider_name: provider.provider_name().to_string(),
+            is_sandbox: provider.is_sandbox(),
+            provider_intent_id: String::new(),
+            status: "awaiting_acceptance".to_string(),
+            provider_label: provider.label(),
+            timestamp: Utc::now().to_rfc3339(),
+            snap_token: None,
+            redirect_url: None,
+            payment_type: None,
+        };
+        (resp, "awaiting_acceptance")
+    } else {
+        // Must use the canonical EscrowProviderKind value: the escrow_contracts
+        // CHECK constraint only accepts sandbox_simulator/stripe_connect_express/
+        // regional_psp, so a raw "midtrans" label would violate it in production.
+        let resp = CheckoutResponse {
+            provider: provider.kind().as_str().to_string(),
+            provider_name: provider.provider_name().to_string(),
             is_sandbox: provider.is_sandbox(),
             provider_intent_id: format!("opp_escrow_{opp_id}"),
             status: "funded".to_string(),
@@ -194,8 +190,10 @@ pub async fn fund_contract(
             redirect_url: None,
             payment_type: None,
         };
-        (resp, None, "funded")
+        (resp, "funded")
     };
+
+    let mut funded_application_id: Option<String> = None;
 
     let mut tx = begin_financial_tx(&state.db).await?;
     let _talent_exists: String = sqlx::query_scalar(
@@ -216,9 +214,10 @@ pub async fn fund_contract(
             quota_total: i32,
             budget_minor: i64,
             currency: String,
+            escrow_funded_minor: Option<i64>,
         }
         let opp: OppLock = sqlx::query_as(
-            "SELECT employer_id, opportunity_type, status, quota_filled, quota_total, budget_minor, currency FROM opportunities WHERE id = $1 FOR UPDATE",
+            "SELECT employer_id, opportunity_type, status, quota_filled, quota_total, budget_minor, currency, escrow_funded_minor FROM opportunities WHERE id = $1 FOR UPDATE",
         )
         .bind(&opp_id)
         .fetch_optional(&mut *tx)
@@ -233,9 +232,9 @@ pub async fn fund_contract(
                 "Kontrak Escrow hanya untuk proyek pemborongan independen (escrow_gig) sesuai Pasal 1601b KUHPerdata.",
             ));
         }
-        if opp.status != "open" {
+        if opp.status != "open" && !(opp.status == "active" && opp.quota_filled < opp.quota_total) {
             return Err(AppError::conflict(
-                "Proyek harus berstatus terbuka sebelum membuat kontrak.",
+                "Proyek harus berstatus terbuka atau masih memiliki sisa kuota sebelum membuat kontrak.",
             ));
         }
         if opp.quota_filled >= opp.quota_total {
@@ -243,6 +242,72 @@ pub async fn fund_contract(
                 "Kuota talenta untuk proyek ini sudah penuh.",
             ));
         }
+
+        // Integrity guard: the escrow actually collected for a project is
+        // escrow_funded_minor. Never allocate more contract value than that,
+        // otherwise multiple hires on a multi-quota project would create
+        // funded contracts backed by money that was never collected.
+        let allocated_minor: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(gross_amount_minor), 0)::BIGINT FROM escrow_contracts WHERE opportunity_id = $1 AND escrow_status NOT IN ('refunded','cancelled')",
+        )
+        .bind(&opp_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        let prepaid_escrow_minor = opp.escrow_funded_minor.unwrap_or(opp.budget_minor);
+        if !funding_within_prepaid(
+            allocated_minor,
+            breakdown.gross_amount_minor,
+            prepaid_escrow_minor,
+        ) {
+            return Err(AppError::conflict(
+                "Dana Escrow proyek yang sudah dibayar tidak mencukupi untuk kontrak tambahan.",
+            ));
+        }
+
+        #[derive(FromRow)]
+        struct ApplicationGuard {
+            id: String,
+            status: String,
+        }
+        let application: ApplicationGuard = sqlx::query_as(
+            "SELECT id, status FROM applications WHERE opportunity_id = $1 AND employer_id = $2 AND talent_id = $3 FOR UPDATE",
+        )
+        .bind(&opp_id)
+        .bind(&auth.user_id)
+        .bind(talent_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| {
+            AppError::forbidden(
+                "Talenta bukan pelamar proyek ini. Rekrut melalui daftar pelamar sebelum mengunci dana Escrow.",
+            )
+        })?;
+
+        let has_active_contract: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM escrow_contracts WHERE opportunity_id = $1 AND talent_id = $2 AND escrow_status NOT IN ('refunded','cancelled'))",
+        )
+        .bind(&opp_id)
+        .bind(talent_id)
+        .fetch_one(&mut *tx)
+        .await?;
+
+        let app_status = ApplicationStatus::from_str_status(&application.status)
+            .ok_or_else(|| AppError::internal("Status lamaran proyek tidak dikenal."))?;
+
+        if !can_fund_from_application(app_status, has_active_contract) {
+            return Err(match app_status {
+                ApplicationStatus::Closed => AppError::conflict(
+                    "Lamaran talenta sudah ditutup sehingga kontrak Escrow tidak dapat dibuat.",
+                ),
+                ApplicationStatus::Hired => AppError::conflict(
+                    "Kontrak Escrow aktif untuk talenta ini sudah ada pada proyek tersebut.",
+                ),
+                _ => AppError::forbidden(
+                    "Lamaran talenta harus berstatus hired sebelum dana Escrow dikunci.",
+                ),
+            });
+        }
+        funded_application_id = Some(application.id);
         if !opp.currency.eq_ignore_ascii_case(currency.as_str()) {
             return Err(AppError::bad_request(
                 "Mata uang kontrak harus sama dengan mata uang proyek.",
@@ -311,33 +376,6 @@ pub async fn fund_contract(
     .execute(&mut *tx)
     .await?;
 
-    if let Some(ref order_id) = direct_order_id {
-        sqlx::query(
-            r#"
-            INSERT INTO payment_intents (
-                id, user_id, purpose, reference_id, provider, amount_minor, currency,
-                status, snap_token, redirect_url, payment_type
-            ) VALUES ($1, $2, 'escrow_contract', $3, $4, $5, $6, 'pending', $7, $8, $9)
-            "#,
-        )
-        .bind(order_id)
-        .bind(&auth.user_id)
-        .bind(&contract_id)
-        .bind(&payment.provider_name)
-        .bind(breakdown.gross_amount_minor)
-        .bind(currency.as_str())
-        .bind(&payment.snap_token)
-        .bind(&payment.redirect_url)
-        .bind(&payment.payment_type)
-        .execute(&mut *tx)
-        .await?;
-
-        if payment.status != "pending" {
-            settle_payment_intent_tx(&mut tx, order_id, None, Some("sandbox_auto_captured"), None)
-                .await?;
-        }
-    }
-
     if opp_id != "direct_hire" {
         sqlx::query(
             r#"
@@ -355,16 +393,25 @@ pub async fn fund_contract(
         .execute(&mut *tx)
         .await?;
 
-        sqlx::query(
-            "UPDATE applications SET status = 'hired' WHERE opportunity_id = $1 AND talent_id = $2",
-        )
-        .bind(&opp_id)
-        .bind(talent_id)
-        .execute(&mut *tx)
-        .await?;
-
         cancel_pending_jobs_tx(&mut tx, "auto_refund_open_project", &opp_id).await?;
     }
+
+    let sys_body = match initial_escrow_status {
+        "funded" => format!(
+            "Dana Escrow untuk \"{}\" ditahan aman via {}. Proyek kini berstatus Aktif.",
+            req.title.trim(),
+            payment.provider_label
+        ),
+        "awaiting_acceptance" => format!(
+            "Menunggu persetujuan talenta sebelum dana Escrow untuk \"{}\" dikunci.",
+            req.title.trim()
+        ),
+        _ => format!(
+            "Menunggu konfirmasi pembayaran Dana Escrow untuk \"{}\" via {}.",
+            req.title.trim(),
+            payment.provider_label
+        ),
+    };
 
     // Attach or create conversation
     let existing_conv_id: Option<String> = if let Some(ref cid) = req.conversation_id {
@@ -399,11 +446,28 @@ pub async fn fund_contract(
 
     let conv_id = match existing_conv_id {
         Some(cid) => {
-            sqlx::query("UPDATE conversations SET contract_id = $1 WHERE id = $2")
-                .bind(&contract_id)
-                .bind(&cid)
-                .execute(&mut *tx)
-                .await?;
+            // Never clobber an active contract link: an old finished contract must
+            // not keep (or steal) the conversation's escrow association.
+            let existing_status: Option<Option<String>> = sqlx::query_scalar(
+                "SELECT ec.escrow_status
+                 FROM conversations c
+                 LEFT JOIN escrow_contracts ec ON ec.id = c.contract_id
+                 WHERE c.id = $1",
+            )
+            .bind(&cid)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let may_relink = match existing_status.flatten().as_deref() {
+                None => true,
+                Some(s) => matches!(s, "refunded" | "cancelled" | "released"),
+            };
+            if may_relink {
+                sqlx::query("UPDATE conversations SET contract_id = $1 WHERE id = $2")
+                    .bind(&contract_id)
+                    .bind(&cid)
+                    .execute(&mut *tx)
+                    .await?;
+            }
             cid
         }
         None => {
@@ -415,7 +479,7 @@ pub async fn fund_contract(
             .bind(&auth.user_id)
             .bind(req.talent_id.trim())
             .bind(&contract_id)
-            .bind(format!("Dana Escrow untuk \"{}\" ditahan aman.", req.title.trim()))
+            .bind(&sys_body)
             .bind(now)
             .execute(&mut *tx)
             .await?;
@@ -424,19 +488,6 @@ pub async fn fund_contract(
     };
 
     let msg_id = format!("msg_{}", &Uuid::new_v4().simple().to_string()[..8]);
-    let sys_body = if initial_escrow_status == "funded" {
-        format!(
-            "Dana Escrow untuk \"{}\" ditahan aman via {}. Proyek kini berstatus Aktif.",
-            req.title.trim(),
-            payment.provider_label
-        )
-    } else {
-        format!(
-            "Menunggu konfirmasi pembayaran Dana Escrow untuk \"{}\" via {}.",
-            req.title.trim(),
-            payment.provider_label
-        )
-    };
     sqlx::query(
         "INSERT INTO chat_messages (id, conversation_id, sender_id, sender_name, body, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
     )
@@ -449,8 +500,10 @@ pub async fn fund_contract(
     .execute(&mut *tx)
     .await?;
 
+    // A new offer or funded contract is explicit re-engagement, so a thread
+    // closed via "Tidak Sepakat" becomes writable again.
     sqlx::query(
-        "UPDATE conversations SET last_message_preview = $1, last_message_at = $2 WHERE id = $3",
+        "UPDATE conversations SET last_message_preview = $1, last_message_at = $2, closed_at = NULL WHERE id = $3",
     )
     .bind(&sys_body)
     .bind(now)
@@ -465,16 +518,31 @@ pub async fn fund_contract(
             actor_role: Some("employer"),
             entity_type: "escrow_contract",
             entity_id: &contract_id,
-            action: "CONTRACT_FUNDED",
+            action: if initial_escrow_status == "awaiting_acceptance" {
+                "CONTRACT_OFFER_CREATED"
+            } else {
+                "CONTRACT_FUNDED"
+            },
             before_state: None,
             after_state: json!({
                 "escrowStatus": initial_escrow_status,
                 "grossAmountMinor": breakdown.gross_amount_minor,
-                "talentId": talent_id
+                "talentId": talent_id,
+                "applicationId": funded_application_id
             }),
         },
     )
     .await?;
+
+    if initial_escrow_status == "awaiting_acceptance" {
+        schedule_job_tx(
+            &mut tx,
+            "expire_contract_offer",
+            &contract_id,
+            now + Duration::days(7),
+        )
+        .await?;
+    }
 
     tx.commit().await?;
 
@@ -1222,6 +1290,388 @@ pub async fn file_dispute(
             messages_by_conversation,
         }),
     ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/contracts/{id}/accept",
+    params(("id" = String, Path, description = "Contract ID")),
+    responses((status = 200, body = ContractMutationResponse), (status = 403), (status = 404), (status = 409)),
+    tag = "Escrow"
+)]
+pub async fn accept_contract(
+    auth: AuthContext,
+    Path(contract_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<ContractMutationResponse>, AppError> {
+    respond_to_offer(&state, &auth, &contract_id, true).await
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/contracts/{id}/decline",
+    params(("id" = String, Path, description = "Contract ID")),
+    responses((status = 200, body = ContractMutationResponse), (status = 403), (status = 404), (status = 409)),
+    tag = "Escrow"
+)]
+pub async fn decline_contract(
+    auth: AuthContext,
+    Path(contract_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<ContractMutationResponse>, AppError> {
+    respond_to_offer(&state, &auth, &contract_id, false).await
+}
+
+async fn respond_to_offer(
+    state: &AppState,
+    auth: &AuthContext,
+    contract_id: &str,
+    accept: bool,
+) -> Result<Json<ContractMutationResponse>, AppError> {
+    let mut tx = begin_financial_tx(&state.db).await?;
+    #[derive(FromRow)]
+    struct OfferRow {
+        id: String,
+        employer_id: String,
+        talent_id: String,
+        title: String,
+        escrow_status: String,
+    }
+    let row: OfferRow = sqlx::query_as(
+        "SELECT id, employer_id, talent_id, title, escrow_status FROM escrow_contracts WHERE id = $1 FOR UPDATE",
+    )
+    .bind(contract_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("Kontrak Escrow tidak ditemukan."))?;
+
+    if row.talent_id != auth.user_id {
+        return Err(AppError::forbidden(
+            "Hanya talenta penerima offer yang dapat menjawab offer ini.",
+        ));
+    }
+    let status = EscrowStatus::from_str_status(&row.escrow_status)
+        .ok_or_else(|| AppError::internal("Status escrow tidak dikenal."))?;
+    if !can_talent_respond_to_offer(status) {
+        return Err(AppError::conflict(
+            "Offer ini sudah tidak menunggu jawaban talenta.",
+        ));
+    }
+
+    let now = Utc::now();
+    let (next_status, action, body) = if accept {
+        (
+            "pending_funding",
+            "OFFER_ACCEPTED",
+            format!(
+                "Talenta menyetujui offer \"{}\". Menunggu pembayaran Dana Escrow dari UMKM.",
+                row.title.trim()
+            ),
+        )
+    } else {
+        (
+            "cancelled",
+            "OFFER_DECLINED",
+            format!(
+                "Talenta menolak offer \"{}\". Kontrak dibatalkan dan tidak ada dana yang ditarik.",
+                row.title.trim()
+            ),
+        )
+    };
+
+    sqlx::query("UPDATE escrow_contracts SET escrow_status = $1, updated_at = $2 WHERE id = $3")
+        .bind(next_status)
+        .bind(now)
+        .bind(&row.id)
+        .execute(&mut *tx)
+        .await?;
+
+    cancel_pending_jobs_tx(&mut tx, "expire_contract_offer", &row.id).await?;
+    cancel_pending_jobs_tx(&mut tx, "expire_contract_payment", &row.id).await?;
+    if accept {
+        // Employer now has a payment window of the same length as the offer window.
+        schedule_job_tx(
+            &mut tx,
+            "expire_contract_payment",
+            &row.id,
+            now + Duration::days(7),
+        )
+        .await?;
+    }
+
+    let conv_id: Option<String> =
+        sqlx::query_scalar("SELECT id FROM conversations WHERE contract_id = $1 LIMIT 1")
+            .bind(&row.id)
+            .fetch_optional(&mut *tx)
+            .await?;
+
+    append_audit_log(
+        &mut tx,
+        AuditLogInput {
+            actor_user_id: Some(&auth.user_id),
+            actor_role: Some("talent"),
+            entity_type: "escrow_contract",
+            entity_id: &row.id,
+            action,
+            before_state: Some(json!({ "escrowStatus": row.escrow_status })),
+            after_state: json!({
+                "escrowStatus": next_status,
+                "employerId": row.employer_id
+            }),
+        },
+    )
+    .await?;
+
+    let mut broadcast_msg: Option<(String, ChatMessage)> = None;
+    if let Some(cid) = conv_id {
+        let msg_id = format!("msg_{}", &Uuid::new_v4().simple().to_string()[..8]);
+        sqlx::query(
+            "INSERT INTO chat_messages (id, conversation_id, sender_id, sender_name, body, created_at) VALUES ($1, $2, 'system', 'TIMU', $3, $4)",
+        )
+        .bind(&msg_id)
+        .bind(&cid)
+        .bind(&body)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+
+        let preview: String = body.chars().take(120).collect();
+        sqlx::query("UPDATE conversations SET last_message_preview = $1, last_message_at = $2 WHERE id = $3")
+            .bind(&preview)
+            .bind(now)
+            .bind(&cid)
+            .execute(&mut *tx)
+            .await?;
+
+        broadcast_msg = Some((
+            cid.clone(),
+            ChatMessage {
+                id: msg_id,
+                conversation_id: cid,
+                sender_id: "system".to_string(),
+                sender_name: "TIMU".to_string(),
+                body,
+                attachment_url: None,
+                shared_contact_payload: None,
+                read_at: None,
+                created_at: now.to_rfc3339(),
+            },
+        ));
+    }
+
+    tx.commit().await?;
+
+    let contract = fetch_contract_by_id(&state.db, contract_id).await?;
+    if let Some((cid, msg)) = broadcast_msg {
+        state
+            .broadcast_message_created(&cid, msg, Some(contract.clone()), None)
+            .await;
+    }
+
+    let (opportunities, (conversations, messages_by_conversation)) = tokio::try_join!(
+        fetch_user_opportunities(&state.db, &auth.user_id, 50),
+        fetch_user_conversations_with_messages(&state.db, &auth.user_id, 50, 30),
+    )?;
+
+    Ok(Json(ContractMutationResponse {
+        contract,
+        opportunities,
+        conversations,
+        messages_by_conversation,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/contracts/{id}/pay",
+    params(("id" = String, Path, description = "Contract ID")),
+    responses((status = 200, body = FundContractResponse), (status = 403), (status = 404), (status = 409)),
+    tag = "Escrow"
+)]
+pub async fn pay_contract(
+    auth: AuthContext,
+    Path(contract_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<FundContractResponse>, AppError> {
+    let mut tx = begin_financial_tx(&state.db).await?;
+    #[derive(FromRow)]
+    struct PayRow {
+        employer_id: String,
+        title: String,
+        gross_amount_minor: i64,
+        currency: String,
+        escrow_status: String,
+    }
+    let row: PayRow = sqlx::query_as(
+        "SELECT employer_id, title, gross_amount_minor, currency, escrow_status FROM escrow_contracts WHERE id = $1 FOR UPDATE",
+    )
+    .bind(&contract_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("Kontrak Escrow tidak ditemukan."))?;
+
+    if row.employer_id != auth.user_id {
+        return Err(AppError::forbidden(
+            "Hanya UMKM pemilik kontrak yang dapat membayar Escrow.",
+        ));
+    }
+    if row.escrow_status != "pending_funding" {
+        return Err(AppError::conflict(
+            "Pembayaran Escrow hanya dapat dilakukan setelah offer disetujui talenta.",
+        ));
+    }
+
+    let currency = CurrencyCode::from_str_code(&row.currency)
+        .ok_or_else(|| AppError::internal("Mata uang kontrak tidak dikenal."))?;
+    let provider = state.payments.resolve(currency)?;
+    let now = Utc::now();
+    // A previous checkout may have expired or failed, so every new attempt needs
+    // its own provider order id instead of reusing the dead one.
+    let order_id = format!(
+        "TIMU-CTR-{}-{}",
+        contract_id,
+        &Uuid::new_v4().simple().to_string()[..8]
+    );
+
+    // Reuse an existing pending intent so a double click or a second tab cannot
+    // spawn two live checkouts for the same contract.
+    #[derive(FromRow)]
+    struct PendingIntent {
+        id: String,
+        provider: String,
+        snap_token: Option<String>,
+        redirect_url: Option<String>,
+        payment_type: Option<String>,
+    }
+    let existing: Option<PendingIntent> = sqlx::query_as(
+        r#"
+        SELECT id, provider, snap_token, redirect_url, payment_type
+        FROM payment_intents
+        WHERE purpose = 'escrow_contract' AND reference_id = $1 AND status = 'pending'
+        ORDER BY created_at DESC
+        LIMIT 1
+        "#,
+    )
+    .bind(&contract_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let (payment, settled_now, created_new) = match existing {
+        Some(intent) => (
+            CheckoutResponse {
+                provider: provider.kind().as_str().to_string(),
+                provider_name: intent.provider,
+                is_sandbox: provider.is_sandbox(),
+                provider_intent_id: intent.id,
+                status: "pending".to_string(),
+                provider_label: provider.label(),
+                timestamp: now.to_rfc3339(),
+                snap_token: intent.snap_token,
+                redirect_url: intent.redirect_url,
+                payment_type: intent.payment_type,
+            },
+            false,
+            false,
+        ),
+        None => {
+            let (customer_name, customer_email) =
+                fetch_user_checkout_identity(&state.db, &state.pii_cipher, &auth.user_id).await?;
+            let checkout = provider
+                .create_checkout(CheckoutRequest {
+                    order_id: order_id.clone(),
+                    amount_minor: row.gross_amount_minor,
+                    currency,
+                    description: format!("Escrow Contract: {}", row.title.trim()),
+                    customer_name,
+                    customer_email,
+                })
+                .await?;
+
+            sqlx::query(
+                r#"
+                INSERT INTO payment_intents (
+                    id, user_id, purpose, reference_id, provider, amount_minor, currency,
+                    status, snap_token, redirect_url, payment_type
+                ) VALUES ($1, $2, 'escrow_contract', $3, $4, $5, $6, 'pending', $7, $8, $9)
+                "#,
+            )
+            .bind(&order_id)
+            .bind(&auth.user_id)
+            .bind(&contract_id)
+            .bind(&checkout.provider_name)
+            .bind(row.gross_amount_minor)
+            .bind(currency.as_str())
+            .bind(&checkout.snap_token)
+            .bind(&checkout.redirect_url)
+            .bind(&checkout.payment_type)
+            .execute(&mut *tx)
+            .await?;
+
+            let settled = checkout.status != "pending";
+            if settled {
+                settle_payment_intent_tx(
+                    &mut tx,
+                    &order_id,
+                    None,
+                    Some("sandbox_auto_captured"),
+                    None,
+                )
+                .await?;
+            }
+            (checkout, settled, true)
+        }
+    };
+
+    if settled_now {
+        cancel_pending_jobs_tx(&mut tx, "expire_contract_payment", &contract_id).await?;
+    } else if created_new {
+        // Starting a checkout must not race the acceptance deadline: give the
+        // employer a fresh payment window from the moment a live intent exists.
+        cancel_pending_jobs_tx(&mut tx, "expire_contract_payment", &contract_id).await?;
+        schedule_job_tx(
+            &mut tx,
+            "expire_contract_payment",
+            &contract_id,
+            now + Duration::days(2),
+        )
+        .await?;
+    }
+
+    append_audit_log(
+        &mut tx,
+        AuditLogInput {
+            actor_user_id: Some(&auth.user_id),
+            actor_role: Some("employer"),
+            entity_type: "escrow_contract",
+            entity_id: &contract_id,
+            action: "CONTRACT_PAYMENT_INITIATED",
+            before_state: Some(json!({ "escrowStatus": "pending_funding" })),
+            after_state: json!({
+                "providerIntentId": payment.provider_intent_id,
+                "providerStatus": payment.status,
+                "amountMinor": row.gross_amount_minor
+            }),
+        },
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    let contract = fetch_contract_by_id(&state.db, &contract_id).await?;
+    let (opportunities, applications, (conversations, messages_by_conversation)) = tokio::try_join!(
+        fetch_user_opportunities(&state.db, &auth.user_id, 50),
+        fetch_user_applications(&state.db, &auth.user_id, 50),
+        fetch_user_conversations_with_messages(&state.db, &auth.user_id, 50, 30),
+    )?;
+
+    Ok(Json(FundContractResponse {
+        contract,
+        payment,
+        opportunities,
+        applications,
+        conversations,
+        messages_by_conversation,
+    }))
 }
 
 #[utoipa::path(

@@ -21,6 +21,8 @@ export interface EscrowVaultCardProps {
 function resolveStageFromStatus(status?: EscrowStatus): 1 | 2 | 3 | 4 {
   if (!status) return 3;
   switch (status) {
+    case 'awaiting_acceptance':
+      return 1;
     case 'pending_funding':
       return 1;
     case 'funded':
@@ -29,6 +31,8 @@ function resolveStageFromStatus(status?: EscrowStatus): 1 | 2 | 3 | 4 {
     case 'deliverable_submitted':
     case 'disputed':
       return 3;
+    case 'cancelled':
+      return 1;
     case 'released':
     case 'refunded':
       return 4;
@@ -40,6 +44,8 @@ function resolveStageFromStatus(status?: EscrowStatus): 1 | 2 | 3 | 4 {
 function resolveBadgeFromStatus(status?: EscrowStatus, fallback = 'Escrow Terkunci'): string {
   if (!status) return fallback;
   switch (status) {
+    case 'awaiting_acceptance':
+      return 'Menunggu Persetujuan';
     case 'pending_funding':
       return 'Menunggu Setoran';
     case 'funded':
@@ -54,6 +60,8 @@ function resolveBadgeFromStatus(status?: EscrowStatus, fallback = 'Escrow Terkun
       return 'Dana Dibekukan';
     case 'refunded':
       return 'Dana Dikembalikan';
+    case 'cancelled':
+      return 'Dibatalkan';
     default:
       return fallback;
   }

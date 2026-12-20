@@ -10,7 +10,7 @@ import {
   ShieldCheck,
 } from '@phosphor-icons/react';
 import { useWorkspace } from '../context/WorkspaceContext';
-import { formatMoney } from '../lib/domain';
+import { formatMoney, isActiveEscrowStatus } from '../lib/domain';
 import { EmptyState, PageErrorState, PageSkeleton } from '../components/StateBlocks';
 import { EscrowStatusBadge, OpportunityStatusBadge } from '../components/StatusBadge';
 import { QuickTokenTopUpModal } from '../components/QuickTokenTopUpModal';
@@ -90,10 +90,7 @@ export const UmkmDashboardPage: React.FC = () => {
   );
 
   const activeContracts = useMemo(
-    () =>
-      myContracts.filter(
-        (c) => c.escrowStatus !== 'released' && c.escrowStatus !== 'refunded'
-      ),
+    () => myContracts.filter((c) => isActiveEscrowStatus(c.escrowStatus)),
     [myContracts]
   );
 

@@ -240,6 +240,9 @@ interface WorkspaceContextValue {
     currency: CurrencyCode;
     clickwrapAccepted?: boolean;
   }) => Promise<{ ok: boolean; contract?: EscrowContract; error?: string }>;
+  acceptContract: (contractId: string) => Promise<{ ok: boolean; contract?: EscrowContract; error?: string }>;
+  declineContract: (contractId: string) => Promise<{ ok: boolean; contract?: EscrowContract; error?: string }>;
+  payContract: (contractId: string) => Promise<{ ok: boolean; contract?: EscrowContract; error?: string }>;
   submitDeliverable: (
     contractId: string,
     deliverableUrl: string,
@@ -1740,6 +1743,17 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             return { ...prev, [msg.conversationId]: [...existing, msg] };
           });
         }
+        if (typeof res.data?.talentId === 'string' && res.data?.refundedTokens === 0) {
+          // Free chat opened by ACC: backend closed the shortlisted application(s).
+          const closedTalentId = res.data.talentId as string;
+          setApplications((prev) =>
+            prev.map((a) =>
+              a.talentId === closedTalentId && a.status === 'shortlisted'
+                ? { ...a, status: 'closed' }
+                : a
+            )
+          );
+        }
         if (typeof res.data?.talentId === 'string') {
           const refundedTalentId = res.data.talentId as string;
           setBlindTalents((prev) =>
@@ -2297,6 +2311,83 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     },
     [activeSessionKey, apiCall, completeAsyncMidtransCheckout]
+  );
+
+  const applyContractMutation = useCallback((data: any) => {
+    if (data?.contract) {
+      setContracts((prev) => prev.map((c) => (c.id === data.contract.id ? data.contract : c)));
+    }
+    if (data?.opportunities) setOpportunities(data.opportunities);
+    if (data?.conversations) setConversations(data.conversations);
+    if (data?.messagesByConversation) setMessagesByConversation(data.messagesByConversation);
+  }, []);
+
+  const respondToOffer = useCallback(
+    async (contractId: string, action: 'accept' | 'decline') => {
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        return { ok: false, error: 'Alur offer hanya tersedia saat terhubung ke server.' };
+      }
+      try {
+        const res = await apiCall(`/api/contracts/${contractId}/${action}`, {
+          method: 'POST',
+          body: {},
+          idempotent: true,
+        });
+        if (!res.ok) {
+          return { ok: false, error: res.data?.error || 'Offer tidak dapat diproses.' };
+        }
+        applyContractMutation(res.data);
+        const contract = (res.data?.contract as EscrowContract) ?? undefined;
+        return { ok: true, contract };
+      } catch {
+        return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+      }
+    },
+    [apiCall, applyContractMutation]
+  );
+
+  const acceptContract = useCallback(
+    (contractId: string) => respondToOffer(contractId, 'accept'),
+    [respondToOffer]
+  );
+
+  const declineContract = useCallback(
+    (contractId: string) => respondToOffer(contractId, 'decline'),
+    [respondToOffer]
+  );
+
+  const payContract = useCallback(
+    async (contractId: string) => {
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        return { ok: false, error: 'Pembayaran Escrow hanya tersedia saat terhubung ke server.' };
+      }
+      try {
+        const res = await apiCall(`/api/contracts/${contractId}/pay`, {
+          method: 'POST',
+          body: {},
+          idempotent: true,
+        });
+        if (!res.ok) {
+          return { ok: false, error: res.data?.error || 'Gagal memulai pembayaran Escrow.' };
+        }
+        applyContractMutation(res.data);
+        if (res.data?.payment?.status === 'pending') {
+          const payRes = await completeAsyncMidtransCheckout({
+            orderId: res.data.payment.providerIntentId,
+            status: res.data.payment.status,
+            snapToken: res.data.payment.snapToken,
+            redirectUrl: res.data.payment.redirectUrl,
+          });
+          if (payRes.error) {
+            return { ok: false, error: payRes.error, contract: res.data.contract };
+          }
+        }
+        return { ok: true, contract: res.data.contract as EscrowContract };
+      } catch {
+        return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+      }
+    },
+    [apiCall, applyContractMutation, completeAsyncMidtransCheckout]
   );
 
   const submitDeliverable = useCallback(
@@ -3034,6 +3125,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     openApplicantChat,
     updateApplicationStatus,
     fundContract,
+    acceptContract,
+    declineContract,
+    payContract,
     submitDeliverable,
     requestRevision,
     reportDispute,

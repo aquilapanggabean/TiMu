@@ -544,7 +544,8 @@ export const localWorkspaceEngine = {
     });
 
     opp.status = 'open';
-    opp.escrowFundedMinor = opp.budgetMinor;
+    // Charge for every seat up front, same as the backend billing model.
+    opp.escrowFundedMinor = opp.budgetMinor * Math.max(1, opp.quotaTotal || 1);
     opp.escrowPaymentRef = `escrow_pre_${Math.random().toString(36).slice(2, 10)}`;
     opp.escrowPaidAt = nowIso;
     saveState(sessionKey, ws);
@@ -704,13 +705,18 @@ export const localWorkspaceEngine = {
     const app = ws.applications.find((a) => a.id === applicationId);
     if (!app) return { ok: false as const, error: 'Lamaran tidak ditemukan.' };
 
+    if (status === 'hired' && app.status === 'closed') {
+      return { ok: false as const, error: 'Lamaran ini tidak dapat diubah menjadi hired.' };
+    }
+
     // Guard shortlist cancellation if contract already started
     if (app.status === 'shortlisted' && status === 'applied') {
       const hasActive = ws.contracts.some(
         (c) =>
           c.opportunityId === app.opportunityId &&
           c.talentId === app.talentId &&
-          c.escrowStatus !== 'refunded'
+          c.escrowStatus !== 'refunded' &&
+          c.escrowStatus !== 'cancelled'
       );
       if (!canCancelShortlist(app.status, hasActive)) {
         return {
@@ -739,6 +745,61 @@ export const localWorkspaceEngine = {
   ) {
     const ws = loadState(sessionKey);
     const breakdown = calculateEscrowBreakdown(payload.grossAmountMinor);
+
+    // Parity with backend funding guards: a project contract only exists for a
+    // hired applicant, never two active contracts for the same talent, and never
+    // more than the escrow actually prepaid for the project.
+    if (payload.opportunityId) {
+      const opp = ws.opportunities.find((o) => o.id === payload.opportunityId);
+      if (!opp) return { ok: false as const, error: 'Proyek tidak ditemukan.' };
+      if (opp.currency !== payload.currency) {
+        return { ok: false as const, error: 'Mata uang kontrak harus sama dengan mata uang proyek.' };
+      }
+      if (breakdown.grossAmountMinor !== opp.budgetMinor) {
+        return { ok: false as const, error: 'Nominal kontrak harus sesuai dengan anggaran proyek.' };
+      }
+
+      const app = ws.applications.find(
+        (a) => a.opportunityId === payload.opportunityId && a.talentId === payload.talentId
+      );
+      if (!app || app.status !== 'hired') {
+        return {
+          ok: false as const,
+          error: 'Lamaran talenta harus berstatus hired sebelum dana Escrow dikunci.',
+        };
+      }
+
+      const hasActive = ws.contracts.some(
+        (c) =>
+          c.opportunityId === payload.opportunityId &&
+          c.talentId === payload.talentId &&
+          c.escrowStatus !== 'refunded' &&
+          c.escrowStatus !== 'cancelled'
+      );
+      if (hasActive) {
+        return {
+          ok: false as const,
+          error: 'Kontrak Escrow aktif untuk talenta ini sudah ada pada proyek tersebut.',
+        };
+      }
+
+      const allocated = ws.contracts
+        .filter(
+          (c) =>
+            c.opportunityId === payload.opportunityId &&
+            c.escrowStatus !== 'refunded' &&
+            c.escrowStatus !== 'cancelled'
+        )
+        .reduce((sum, c) => sum + c.grossAmountMinor, 0);
+      const prepaid = opp.escrowFundedMinor ?? opp.budgetMinor;
+      if (allocated + breakdown.grossAmountMinor > prepaid) {
+        return {
+          ok: false as const,
+          error: 'Dana Escrow proyek yang sudah dibayar tidak mencukupi untuk kontrak tambahan.',
+        };
+      }
+    }
+
     const cand = ws.candidates.find((c) => c.publicProfile.userId === payload.talentId);
     const talentName =
       payload.talentId === ws.profile.id

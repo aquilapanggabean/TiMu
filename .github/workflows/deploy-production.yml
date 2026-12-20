@@ -113,7 +113,7 @@ jobs:
             --region "${AWS_REGION}" \
             --instance-ids "${EC2_INSTANCE_ID}" \
             --document-name "AWS-RunShellScript" \
-            --parameters "commands=[\"aws s3 sync s3://${S3_FRONTEND_BUCKET} /srv/timu-web --delete --region ${AWS_REGION}\"]" \
+            --parameters "commands=[\"aws s3 sync s3://${S3_FRONTEND_BUCKET} /srv/timu-web --delete --exact-timestamps --region ${AWS_REGION}\"]" \
             --query "Command.CommandId" \
             --output text)
 

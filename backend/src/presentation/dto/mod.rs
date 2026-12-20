@@ -311,6 +311,9 @@ pub struct Conversation {
     pub contract_id: Option<String>,
     pub last_message_preview: String,
     pub last_message_at: String,
+    /// Set when the discussion was closed without agreement; sending is blocked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

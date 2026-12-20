@@ -136,6 +136,7 @@ pub async fn send_message(
         talent_avatar_url: String,
         talent_candidate_code: String,
         contract_id: Option<String>,
+        closed_at: Option<DateTime<Utc>>,
     }
 
     let mut tx = state.db.begin().await?;
@@ -143,7 +144,7 @@ pub async fn send_message(
         r#"
         SELECT c.id, c.employer_id, ep.business_name, c.talent_id,
                tu.full_name AS talent_name, tu.avatar_url AS talent_avatar_url,
-               tp.candidate_code AS talent_candidate_code, c.contract_id
+               tp.candidate_code AS talent_candidate_code, c.contract_id, c.closed_at
         FROM conversations c
         JOIN employer_profiles ep ON ep.user_id = c.employer_id
         JOIN users tu ON tu.id = c.talent_id
@@ -158,6 +159,12 @@ pub async fn send_message(
 
     if conv.employer_id != auth.user_id && conv.talent_id != auth.user_id {
         return Err(AppError::forbidden("Anda bukan peserta percakapan ini."));
+    }
+
+    if conv.closed_at.is_some() {
+        return Err(AppError::conflict(
+            "Diskusi ini sudah ditutup tanpa kesepakatan. Pesan baru tidak dapat dikirim.",
+        ));
     }
 
     let (active_mode, full_name): (String, String) =
@@ -251,6 +258,7 @@ pub async fn send_message(
         contract_id: conv.contract_id,
         last_message_preview: preview,
         last_message_at: now.to_rfc3339(),
+        closed_at: None,
     };
 
     state
@@ -286,8 +294,13 @@ pub async fn grant_contact_consent(
     };
 
     let mut tx = begin_financial_tx(&state.db).await?;
-    let (employer_id, talent_id, contract_id): (String, String, Option<String>) = sqlx::query_as(
-        "SELECT employer_id, talent_id, contract_id FROM conversations WHERE id = $1 FOR UPDATE",
+    let (employer_id, talent_id, contract_id, closed_at): (
+        String,
+        String,
+        Option<String>,
+        Option<DateTime<Utc>>,
+    ) = sqlx::query_as(
+        "SELECT employer_id, talent_id, contract_id, closed_at FROM conversations WHERE id = $1 FOR UPDATE",
     )
     .bind(&conv_id)
     .fetch_optional(&mut *tx)
@@ -302,7 +315,27 @@ pub async fn grant_contact_consent(
         return Err(AppError::forbidden("Anda bukan peserta percakapan ini."));
     };
 
-    if contract_id.is_none() {
+    if closed_at.is_some() {
+        return Err(AppError::conflict(
+            "Diskusi ini sudah ditutup tanpa kesepakatan. Tukar kontak tidak dapat dilakukan.",
+        ));
+    }
+
+    let has_active_contract: bool = match contract_id.as_deref() {
+        Some(cid) => sqlx::query_scalar(
+            "SELECT EXISTS(
+                SELECT 1 FROM escrow_contracts
+                WHERE id = $1
+                  AND escrow_status IN ('funded','deliverable_submitted','revision_requested','disputed')
+            )",
+        )
+        .bind(cid)
+        .fetch_one(&mut *tx)
+        .await?,
+        None => false,
+    };
+
+    if !has_active_contract {
         let active_unlock: bool = sqlx::query_scalar(
             r#"
             SELECT EXISTS(

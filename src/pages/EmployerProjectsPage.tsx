@@ -108,6 +108,7 @@ export const EmployerProjectsPage: React.FC = () => {
     openApplicantChat,
     updateApplicationStatus,
     fundContract,
+    payContract,
     requestRevision,
     reportDispute,
     releaseContract,
@@ -194,6 +195,14 @@ export const EmployerProjectsPage: React.FC = () => {
     () => employerContracts.filter((c) => c.opportunityId === selectedOppId),
     [employerContracts, selectedOppId]
   );
+  const hasActiveContractForTalent = (talentId: string) =>
+    selectedContracts.some(
+      (c) =>
+        c.talentId === talentId &&
+        c.escrowStatus !== 'released' &&
+        c.escrowStatus !== 'refunded' &&
+        c.escrowStatus !== 'cancelled'
+    );
 
   const [modalTokenError, setModalTokenError] = useState<string | null>(null);
   const [quickTopUpBusy, setQuickTopUpBusy] = useState(false);
@@ -250,7 +259,7 @@ export const EmployerProjectsPage: React.FC = () => {
     setDummyEscrowAction({
       title: `Setoran Escrow · ${targetOpp.title}`,
       subtitle: `Potong ${requiredTokens} Token & kunci dana di Rekening Bersama TiMu`,
-      amountMinor: targetOpp.budgetMinor,
+      amountMinor: targetOpp.budgetMinor * Math.max(1, targetOpp.quotaTotal || 1),
       run: runConfirm,
     });
   };
@@ -384,7 +393,12 @@ export const EmployerProjectsPage: React.FC = () => {
         const existingConv = conversations.find(
           (c) => c.employerId === profile?.id && c.talentId === app.talentId
         );
-        await updateApplicationStatus(app.id, 'hired');
+        const hireRes = await updateApplicationStatus(app.id, 'hired');
+        if (!hireRes.ok) {
+          const hireMsg = hireRes.error || 'Gagal menandai pelamar sebagai hired.';
+          setFeedback({ type: 'error', text: hireMsg });
+          return { ok: false, error: hireMsg };
+        }
         const fundRes = await fundContract({
           conversationId: existingConv?.id,
           opportunityId: opp.id,
@@ -966,6 +980,31 @@ export const EmployerProjectsPage: React.FC = () => {
                   )}
 
                   <div className="flex flex-wrap items-center gap-2.5">
+                    {ctr.escrowStatus === 'awaiting_acceptance' && (
+                      <p className="text-xs font-semibold text-muted">
+                        Offer terkirim. Dana Escrow baru bisa dibayar setelah talenta menyetujui.
+                      </p>
+                    )}
+                    {ctr.escrowStatus === 'pending_funding' && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setFeedback(null);
+                          setBusy(true);
+                          const res = await payContract(ctr.id);
+                          setBusy(false);
+                          setFeedback(
+                            res.ok
+                              ? { type: 'success', text: 'Pembayaran Escrow diproses.' }
+                              : { type: 'error', text: res.error || 'Gagal membayar Escrow.' }
+                          );
+                        }}
+                        className="min-h-[42px] rounded-xl bg-gold px-4 text-xs font-extrabold text-gold-fg hover:bg-gold-hover"
+                      >
+                        {easyMode ? 'Bayar Rekening Bersama' : 'Bayar Escrow'}
+                      </button>
+                    )}
                     {ctr.escrowStatus === 'deliverable_submitted' && (
                       <>
                         <button
@@ -1054,7 +1093,9 @@ export const EmployerProjectsPage: React.FC = () => {
         }
       >
         {pendingEscrowOpp && (() => {
-          const bd = calculateEscrowBreakdown(pendingEscrowOpp.budgetMinor);
+          const quotaSeats = Math.max(1, pendingEscrowOpp.quotaTotal || 1);
+          const totalEscrowMinor = pendingEscrowOpp.budgetMinor * quotaSeats;
+          const bd = calculateEscrowBreakdown(totalEscrowMinor);
           const requiredTokens = getOpportunityPostTokenCost(pendingEscrowOpp);
           const tierLabel = getOpportunityPostTierLabel(pendingEscrowOpp, isId);
           const currentTokens = employerProfile?.tokenBalance ?? 0;
@@ -1099,7 +1140,12 @@ export const EmployerProjectsPage: React.FC = () => {
                   </span>
                 </div>
                 <div className="border-t border-line pt-2 flex justify-between">
-                  <span className="text-muted">Dana {escrowLabel} Proyek</span>
+                  <span className="text-muted">
+                    Dana {escrowLabel} Proyek
+                    {quotaSeats > 1
+                      ? ` (${quotaSeats} orang × ${formatMoney(pendingEscrowOpp.budgetMinor, pendingEscrowOpp.currency, locale)})`
+                      : ''}
+                  </span>
                   <span className="font-bold text-ink tabular-nums">
                     {formatMoney(bd.grossAmountMinor, pendingEscrowOpp.currency, locale)}
                   </span>
@@ -1360,7 +1406,9 @@ export const EmployerProjectsPage: React.FC = () => {
                     (c) =>
                       c.opportunityId === app.opportunityId &&
                       c.talentId === app.talentId &&
-                      c.escrowStatus !== 'refunded'
+                      c.escrowStatus !== 'released' &&
+                      c.escrowStatus !== 'refunded' &&
+                      c.escrowStatus !== 'cancelled'
                   );
                   const canCancelThisShortlist = canCancelShortlist(app.status, hasActiveContract);
                   return (
@@ -1498,7 +1546,8 @@ export const EmployerProjectsPage: React.FC = () => {
                           >
                             Lowongan Pasif (Non-Escrow) · Lanjut Rekrut di Luar Platform
                           </button>
-                        ) : app.status !== 'hired' ? (
+                        ) : app.status !== 'hired' ||
+                          !hasActiveContractForTalent(app.talentId) ? (
                           <button
                             type="button"
                             data-testid={`hire-applicant-${app.id}`}
@@ -1509,7 +1558,11 @@ export const EmployerProjectsPage: React.FC = () => {
                             }}
                             className="flex-1 min-h-[42px] rounded-[var(--radius-md)] bg-gold px-3 text-xs font-extrabold text-gold-fg hover:bg-gold-hover"
                           >
-                            {easyMode ? 'Pilih & Kunci Dana' : 'Hire & Buka Escrow'}
+                            {app.status === 'hired'
+                              ? 'Kunci Dana Escrow'
+                              : easyMode
+                                ? 'Pilih & Kunci Dana'
+                                : 'Hire & Buka Escrow'}
                           </button>
                         ) : (
                           <button

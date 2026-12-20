@@ -82,6 +82,18 @@ const ESCROW_STATUS_CONFIG: Record<
   EscrowStatus,
   { label: string; easyLabel: string; classes: string; dot: string }
 > = {
+  awaiting_acceptance: {
+    label: 'Menunggu Persetujuan Talenta',
+    easyLabel: 'Menunggu Jawaban Pekerja',
+    classes: 'bg-brand-soft text-brand',
+    dot: 'bg-brand',
+  },
+  cancelled: {
+    label: 'Dibatalkan',
+    easyLabel: 'Dibatalkan',
+    classes: 'bg-subtle text-muted',
+    dot: 'bg-caption',
+  },
   pending_funding: {
     label: 'Menunggu Dana Escrow',
     easyLabel: 'Belum Bayar Rekening Bersama',

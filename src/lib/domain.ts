@@ -508,6 +508,19 @@ export function canFileDispute(status: EscrowStatus): boolean {
   return status === 'funded' || status === 'deliverable_submitted' || status === 'revision_requested';
 }
 
+/**
+ * Statuses where escrow money is actually locked and backs an ongoing project.
+ * Offers, unpaid contracts, and cancellations must not count as active escrow.
+ */
+export function isActiveEscrowStatus(status: EscrowStatus): boolean {
+  return (
+    status === 'funded' ||
+    status === 'deliverable_submitted' ||
+    status === 'revision_requested' ||
+    status === 'disputed'
+  );
+}
+
 export function canCancelOpportunityWithRefund(opp: Pick<Opportunity, 'status' | 'quotaFilled'>): boolean {
   if (opp.status === 'pending_payment') return true;
   return opp.status === 'open' && (opp.quotaFilled ?? 0) === 0;

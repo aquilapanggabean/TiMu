@@ -158,6 +158,14 @@ pub async fn process_due_jobs(
             }
             "auto_refund_unlock_token" => handle_auto_refund_unlock(pool, &job.target_id).await,
             "auto_refund_open_project" => handle_auto_refund_project(pool, &job.target_id).await,
+            "expire_contract_offer" => {
+                handle_expire_contract_offer(pool, ws_broker, &job.target_id, "awaiting_acceptance")
+                    .await
+            }
+            "expire_contract_payment" => {
+                handle_expire_contract_offer(pool, ws_broker, &job.target_id, "pending_funding")
+                    .await
+            }
             "dispute_sla_reminder" => handle_dispute_sla(pool, &job.target_id).await,
             "purge_user_s3_objects" => handle_purge_user_s3_objects(s3, &job.target_id).await,
             other => Err(format!("Unknown job_type: {other}")),
@@ -715,6 +723,153 @@ async fn handle_auto_refund_project(pool: &PgPool, opp_id: &str) -> Result<(), S
     .map_err(|e| e.to_string())?;
 
     tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+async fn handle_expire_contract_offer(
+    pool: &PgPool,
+    ws_broker: &Arc<dyn WsEventBroker>,
+    contract_id: &str,
+    expected_status: &str,
+) -> Result<(), String> {
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let row: Option<(String, String)> = sqlx::query_as(
+        "SELECT escrow_status, title FROM escrow_contracts WHERE id = $1 FOR UPDATE",
+    )
+    .bind(contract_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let Some((status, title)) = row else {
+        tx.commit().await.map_err(|e| e.to_string())?;
+        return Ok(());
+    };
+
+    // Each job carries the phase it was scheduled for, so an in-flight offer
+    // expiry can never cancel a contract the talent has just accepted.
+    if status.as_str() != expected_status {
+        tx.commit().await.map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+
+    let now = chrono::Utc::now();
+    sqlx::query(
+        "UPDATE escrow_contracts SET escrow_status = 'cancelled', updated_at = $2 WHERE id = $1 AND escrow_status = $3",
+    )
+    .bind(contract_id)
+    .bind(now)
+    .bind(expected_status)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    // Expire any live checkout so a late provider settlement is rejected instead
+    // of being recorded against a cancelled contract. SKIP LOCKED avoids a
+    // deadlock with an in-flight settlement that already holds the intent row.
+    sqlx::query(
+        r#"
+        UPDATE payment_intents
+        SET status = 'expired', updated_at = NOW()
+        WHERE purpose = 'escrow_contract'
+          AND reference_id = $1
+          AND status = 'pending'
+          AND id IN (
+              SELECT id FROM payment_intents
+              WHERE purpose = 'escrow_contract'
+                AND reference_id = $1
+                AND status = 'pending'
+              FOR UPDATE SKIP LOCKED
+          )
+        "#,
+    )
+    .bind(contract_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let body = if expected_status == "awaiting_acceptance" {
+        format!(
+            "Offer \"{}\" kedaluwarsa karena belum dijawab dalam 7 hari. Tidak ada dana yang ditarik.",
+            title.trim()
+        )
+    } else {
+        format!(
+            "Batas waktu pembayaran Escrow untuk \"{}\" berakhir. Kontrak dibatalkan tanpa penarikan dana.",
+            title.trim()
+        )
+    };
+
+    append_audit_log(
+        &mut tx,
+        AuditLogInput {
+            actor_user_id: None,
+            actor_role: Some("system_scheduler"),
+            entity_type: "escrow_contract",
+            entity_id: contract_id,
+            action: "EXPIRE_CONTRACT_OFFER",
+            before_state: Some(json!({ "escrowStatus": status })),
+            after_state: json!({ "escrowStatus": "cancelled" }),
+        },
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let conv_id: Option<String> =
+        sqlx::query_scalar("SELECT id FROM conversations WHERE contract_id = $1 LIMIT 1")
+            .bind(contract_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+
+    let mut broadcast_msg_id: Option<String> = None;
+    if let Some(cid) = conv_id.as_deref() {
+        let msg_id = format!("msg_{}", &Uuid::new_v4().simple().to_string()[..8]);
+        sqlx::query(
+            "INSERT INTO chat_messages (id, conversation_id, sender_id, sender_name, body, created_at) VALUES ($1, $2, 'system', 'TIMU', $3, $4)",
+        )
+        .bind(&msg_id)
+        .bind(cid)
+        .bind(&body)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        let preview: String = body.chars().take(120).collect();
+        sqlx::query(
+            "UPDATE conversations SET last_message_preview = $1, last_message_at = $2 WHERE id = $3",
+        )
+        .bind(&preview)
+        .bind(now)
+        .bind(cid)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        broadcast_msg_id = Some(msg_id);
+    }
+
+    tx.commit().await.map_err(|e| e.to_string())?;
+
+    if let (Some(cid), Some(msg_id)) = (conv_id, broadcast_msg_id) {
+        if let Ok(contract) = fetch_contract_by_id(pool, contract_id).await {
+            let payload = json!({
+                "type": "message:created",
+                "message": {
+                    "id": msg_id,
+                    "conversationId": cid.clone(),
+                    "senderId": "system",
+                    "senderName": "TIMU",
+                    "body": body,
+                    "createdAt": now.to_rfc3339(),
+                },
+                "contract": contract,
+            });
+            ws_broker.broadcast_room(&cid, payload.to_string()).await;
+        }
+    }
+
     Ok(())
 }
 

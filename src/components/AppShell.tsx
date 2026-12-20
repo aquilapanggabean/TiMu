@@ -27,6 +27,7 @@ import {
   canAccessWorkspaceMode,
   formatMoney,
   getMissingWorkspaceMode,
+  isActiveEscrowStatus,
   isDualModeAccount,
 } from '../lib/domain';
 import type { WorkspaceMode } from '../types/timu';
@@ -149,10 +150,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const talentActiveContractCount = useMemo(
     () =>
       contracts.filter(
-        (c) =>
-          c.talentId === profile?.id &&
-          c.escrowStatus !== 'released' &&
-          c.escrowStatus !== 'refunded'
+        (c) => c.talentId === profile?.id && isActiveEscrowStatus(c.escrowStatus)
       ).length,
     [contracts, profile?.id]
   );
