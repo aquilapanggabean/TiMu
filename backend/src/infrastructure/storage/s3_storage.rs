@@ -1,6 +1,6 @@
 use aws_config::Region;
 use aws_credential_types::Credentials;
-use aws_sdk_s3::config::Builder as S3ConfigBuilder;
+use aws_sdk_s3::config::{Builder as S3ConfigBuilder, RequestChecksumCalculation};
 use aws_sdk_s3::presigning::PresigningConfig;
 use aws_sdk_s3::Client;
 use std::time::Duration;
@@ -31,6 +31,7 @@ impl S3Storage {
                 .await;
             let s3_cfg = aws_sdk_s3::config::Builder::from(&shared)
                 .force_path_style(cfg.s3_force_path_style)
+                .request_checksum_calculation(RequestChecksumCalculation::WhenRequired)
                 .build();
             let client = Client::from_conf(s3_cfg);
             tracing::info!(
@@ -71,7 +72,8 @@ impl S3Storage {
             .behavior_version(aws_sdk_s3::config::BehaviorVersion::latest())
             .region(Region::new(cfg.aws_region.clone()))
             .credentials_provider(creds)
-            .force_path_style(cfg.s3_force_path_style);
+            .force_path_style(cfg.s3_force_path_style)
+            .request_checksum_calculation(RequestChecksumCalculation::WhenRequired);
 
         if let Some(endpoint) = cfg.aws_endpoint_url_s3.as_deref() {
             builder = builder.endpoint_url(endpoint);
