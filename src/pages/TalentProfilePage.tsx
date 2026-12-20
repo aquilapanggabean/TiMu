@@ -527,6 +527,48 @@ export const TalentProfilePage: React.FC = () => {
         title="Edit Profil, Bidang & Keahlian"
       >
         <form onSubmit={handleSaveProfile} className="space-y-4">
+          <div className="flex items-center gap-4 rounded-[var(--radius-md)] border border-line-subtle bg-canvas p-3.5">
+            {profile?.avatarUrl ? (
+              <img
+                src={profile.avatarUrl}
+                alt={profile.fullName || 'Foto profil'}
+                className="h-14 w-14 shrink-0 rounded-full border border-line object-cover bg-subtle"
+              />
+            ) : (
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-line bg-subtle font-display text-base font-bold text-ink">
+                {userInitials}
+              </div>
+            )}
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="text-xs font-bold text-ink">Foto Profil</p>
+              <p className="text-[11px] text-muted">JPG, PNG, atau WEBP (maks. 5 MB)</p>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  disabled={avatarBusy}
+                  onClick={() => avatarInputRef.current?.click()}
+                  className="inline-flex min-h-[34px] items-center rounded-[var(--radius-sm)] border border-line-strong bg-surface px-3 text-xs font-semibold text-ink hover:bg-subtle disabled:opacity-50"
+                >
+                  {avatarBusy
+                    ? 'Mengunggah...'
+                    : profile?.avatarUrl
+                    ? 'Ganti Foto'
+                    : 'Unggah Foto'}
+                </button>
+                {profile?.avatarUrl && (
+                  <button
+                    type="button"
+                    disabled={avatarBusy}
+                    onClick={() => void handleRemoveAvatar()}
+                    className="inline-flex min-h-[34px] items-center rounded-[var(--radius-sm)] px-2.5 text-xs font-medium text-muted hover:text-ink disabled:opacity-50"
+                  >
+                    Hapus
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
           <div>
             <label htmlFor="tp-name" className="block text-xs font-bold text-ink mb-1.5">
               Nama Lengkap
