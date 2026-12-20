@@ -91,6 +91,8 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
     messagesByConversation,
     submitDeliverable,
     reportDispute,
+    acceptContract,
+    declineContract,
   } = useWorkspace();
 
   const isId = locale === 'id';
@@ -134,7 +136,10 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
   const activeContracts = useMemo(
     () =>
       myContracts.filter(
-        (c) => c.escrowStatus !== 'released' && c.escrowStatus !== 'refunded'
+        (c) =>
+          c.escrowStatus !== 'released' &&
+          c.escrowStatus !== 'refunded' &&
+          c.escrowStatus !== 'cancelled'
       ),
     [myContracts]
   );
@@ -142,7 +147,10 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
   const completedContracts = useMemo(
     () =>
       myContracts.filter(
-        (c) => c.escrowStatus === 'released' || c.escrowStatus === 'refunded'
+        (c) =>
+          c.escrowStatus === 'released' ||
+          c.escrowStatus === 'refunded' ||
+          c.escrowStatus === 'cancelled'
       ),
     [myContracts]
   );
@@ -178,6 +186,25 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
       targetConvId = byEmployer?.id || myConversations[0]?.id || null;
     }
     handleTabChange('chat', targetConvId);
+  };
+
+  const handleOfferResponse = async (contract: EscrowContract, accept: boolean) => {
+    setActionBusy(true);
+    setFeedback(null);
+    const res = accept
+      ? await acceptContract(contract.id)
+      : await declineContract(contract.id);
+    setActionBusy(false);
+    if (!res.ok) {
+      setFeedback({ type: 'error', text: res.error || 'Offer tidak dapat diproses.' });
+      return;
+    }
+    setFeedback({
+      type: 'success',
+      text: accept
+        ? 'Offer diterima. Menunggu UMKM membayar dana ke Rekening Bersama.'
+        : 'Offer ditolak. Tidak ada dana yang ditarik.',
+    });
   };
 
   const handleSubmitDeliverable = async (e: React.FormEvent) => {
@@ -421,6 +448,33 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
                     </div>
                   </div>
 
+                  {/* Offer Decision */}
+                  {contract.escrowStatus === 'awaiting_acceptance' && (
+                    <div className="rounded-xl border border-brand/25 bg-brand-soft p-3.5 text-xs font-semibold text-brand space-y-2">
+                      <p>
+                        UMKM mengirim offer proyek ini. Setujui untuk membuka pembayaran Escrow, atau tolak jika tidak berminat.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={() => handleOfferResponse(contract, true)}
+                          className="inline-flex min-h-[40px] items-center rounded-xl bg-brand px-4 text-xs font-extrabold text-brand-fg hover:bg-brand-hover disabled:opacity-50"
+                        >
+                          Terima Offer
+                        </button>
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={() => handleOfferResponse(contract, false)}
+                          className="inline-flex min-h-[40px] items-center rounded-xl border border-line-strong bg-surface px-4 text-xs font-bold text-ink hover:bg-subtle disabled:opacity-50"
+                        >
+                          Tolak
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Pre-Funded Lock Alert */}
                   {contract.escrowStatus === 'pending_funding' && (
                     <div className="rounded-xl border border-status-warning-text/25 bg-status-warning-bg p-3.5 text-xs font-semibold text-status-warning-text">
@@ -636,13 +690,23 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
                       </span>
                     </div>
                     <h3 className="text-base font-extrabold text-ink">{contract.title}</h3>
-                    <p className="text-xs text-muted">
-                      Dana diterima:{' '}
-                      <strong className="text-brand tabular-nums">
-                        {formatMoney(contract.netTalentMinor, contract.currency, locale)}
-                      </strong>{' '}
-                      · +75 EXP
-                    </p>
+                    {contract.escrowStatus === 'cancelled' ? (
+                      <p className="text-xs text-muted">
+                        Offer dibatalkan · tidak ada dana yang diterima
+                      </p>
+                    ) : contract.escrowStatus === 'refunded' ? (
+                      <p className="text-xs text-muted">
+                        Dana dikembalikan ke UMKM · tidak ada dana yang diterima
+                      </p>
+                    ) : (
+                      <p className="text-xs text-muted">
+                        Dana diterima:{' '}
+                        <strong className="text-brand tabular-nums">
+                          {formatMoney(contract.netTalentMinor, contract.currency, locale)}
+                        </strong>{' '}
+                        · +75 EXP
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5">

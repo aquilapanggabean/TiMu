@@ -93,6 +93,9 @@ const LIMIT_WEBHOOK_JSON: usize = 256 * 1024;
         employer::open_applicant_chat,
         employer::update_application_status,
         contracts::fund_contract,
+        contracts::accept_contract,
+        contracts::decline_contract,
+        contracts::pay_contract,
         contracts::submit_deliverable,
         contracts::request_revision,
         contracts::file_dispute,
@@ -299,6 +302,15 @@ pub fn build_router(state: AppState) -> Router {
             post(employer::cancel_opportunity_refund),
         )
         .route("/api/contracts/fund", post(contracts::fund_contract))
+        .route(
+            "/api/contracts/:id/accept",
+            post(contracts::accept_contract),
+        )
+        .route(
+            "/api/contracts/:id/decline",
+            post(contracts::decline_contract),
+        )
+        .route("/api/contracts/:id/pay", post(contracts::pay_contract))
         .route(
             "/api/contracts/:id/release",
             post(contracts::release_contract),

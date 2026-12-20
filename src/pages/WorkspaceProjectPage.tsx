@@ -78,6 +78,9 @@ export const WorkspaceProjectPage: React.FC = () => {
     submitDeliverable,
     requestRevision,
     releaseContract,
+    acceptContract,
+    declineContract,
+    payContract,
     submitContractReview,
     grantContactConsent,
     revokeContactConsent,
@@ -191,6 +194,12 @@ export const WorkspaceProjectPage: React.FC = () => {
       ? 'Selesai · Dana 90% telah cair'
       : contract.escrowStatus === 'disputed'
       ? 'Dana dibekukan selama mediasi'
+      : contract.escrowStatus === 'awaiting_acceptance'
+      ? 'Menunggu jawaban talenta atas offer'
+      : contract.escrowStatus === 'pending_funding'
+      ? 'Menunggu pembayaran Escrow dari UMKM'
+      : contract.escrowStatus === 'cancelled'
+      ? 'Offer/kontrak dibatalkan · tidak ada dana ditarik'
       : 'Jendela review 3×24 jam setelah kirim';
 
   const revisionsUsed = contract.revisionNotes?.length ?? 0;
@@ -329,6 +338,37 @@ export const WorkspaceProjectPage: React.FC = () => {
       setSharedContacts(null);
     }
     setConsentBusy(false);
+  };
+
+  const handleOfferDecision = async (accept: boolean) => {
+    if (!contract) return;
+    setBusy(true);
+    setFeedback(null);
+    const res = accept ? await acceptContract(contract.id) : await declineContract(contract.id);
+    setBusy(false);
+    if (res.ok) {
+      setFeedback({
+        type: 'success',
+        text: accept
+          ? 'Offer diterima. Menunggu UMKM membayar dana ke Escrow.'
+          : 'Offer ditolak. Kontrak dibatalkan tanpa penarikan dana.',
+      });
+    } else {
+      setFeedback({ type: 'error', text: res.error || 'Offer tidak dapat diproses.' });
+    }
+  };
+
+  const handlePayEscrow = async () => {
+    if (!contract) return;
+    setBusy(true);
+    setFeedback(null);
+    const res = await payContract(contract.id);
+    setBusy(false);
+    if (res.ok) {
+      setFeedback({ type: 'success', text: 'Pembayaran dana Escrow diproses.' });
+    } else {
+      setFeedback({ type: 'error', text: res.error || 'Gagal membayar Escrow.' });
+    }
   };
 
   return (
@@ -784,6 +824,58 @@ export const WorkspaceProjectPage: React.FC = () => {
               <div className="rounded-[var(--radius-md)] bg-canvas px-4 py-3.5 space-y-1">
                 <p className="type-label-micro uppercase text-caption">KESEPAKATAN BRIEF AWAL</p>
                 <p className="type-body-sm text-muted">{contract.scopeSummary}</p>
+              </div>
+            )}
+
+            {/* Offer consent + employer payment gate */}
+            {contract.escrowStatus === 'awaiting_acceptance' && (
+              <div className="rounded-[var(--radius-md)] border border-brand/25 bg-brand-soft px-4 py-3.5 space-y-2">
+                {isTalent ? (
+                  <>
+                    <p className="type-body-sm font-semibold text-brand">
+                      UMKM mengirim offer untuk proyek ini. Setujui untuk membuka pembayaran Escrow,
+                      atau tolak jika tidak berminat. Dana belum ditarik.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <Button
+                        type="button"
+                        variant="brand"
+                        onClick={() => void handleOfferDecision(true)}
+                        disabled={busy}
+                      >
+                        Terima Offer
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void handleOfferDecision(false)}
+                        disabled={busy}
+                      >
+                        Tolak
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="type-body-sm font-semibold text-brand">
+                    Menunggu persetujuan talenta atas offer sebelum pembayaran dibuka.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {contract.escrowStatus === 'pending_funding' && isEmployer && (
+              <div className="rounded-[var(--radius-md)] border border-gold/30 bg-gold-soft px-4 py-3.5 space-y-2">
+                <p className="type-body-sm font-semibold text-gold-ink">
+                  Talenta sudah menerima offer. Bayar dana Escrow agar pengerjaan dapat dimulai.
+                </p>
+                <Button
+                  type="button"
+                  variant="gold"
+                  onClick={() => void handlePayEscrow()}
+                  disabled={busy}
+                >
+                  Bayar Escrow
+                </Button>
               </div>
             )}
 

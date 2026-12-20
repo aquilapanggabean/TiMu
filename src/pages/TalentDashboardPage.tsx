@@ -30,6 +30,7 @@ import {
   formatMoney,
   formatQuotaLabel,
   getTierFromExp,
+  isActiveEscrowStatus,
   isOpportunityVisibleToTalent,
   parseMajorToMinor,
   PROFILE_COMPLETION_EXP_REWARD,
@@ -127,22 +128,14 @@ export const TalentDashboardPage: React.FC = () => {
   const activeContract = useMemo(
     () =>
       contracts.find(
-        (c) =>
-          c.talentId === profile?.id &&
-          c.escrowStatus !== 'released' &&
-          c.escrowStatus !== 'refunded'
+        (c) => c.talentId === profile?.id && isActiveEscrowStatus(c.escrowStatus)
       ),
     [contracts, profile?.id]
   );
 
   const pendingEscrowMinor = useMemo(() => {
     return contracts
-      .filter(
-        (c) =>
-          c.talentId === profile?.id &&
-          c.escrowStatus !== 'released' &&
-          c.escrowStatus !== 'refunded'
-      )
+      .filter((c) => c.talentId === profile?.id && isActiveEscrowStatus(c.escrowStatus))
       .reduce((sum, c) => sum + c.netTalentMinor, 0);
   }, [contracts, profile?.id]);
 

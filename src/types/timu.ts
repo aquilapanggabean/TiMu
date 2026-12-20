@@ -18,13 +18,15 @@ export type OpportunityStatus =
   | 'closed';
 
 export type EscrowStatus =
+  | 'awaiting_acceptance'
   | 'pending_funding'
   | 'funded'
   | 'deliverable_submitted'
   | 'revision_requested'
   | 'released'
   | 'disputed'
-  | 'refunded';
+  | 'refunded'
+  | 'cancelled';
 
 export type PlanType = 'talent_premium' | 'employer_premium' | 'verification_badge';
 
@@ -265,6 +267,8 @@ export interface Conversation {
   contractId?: string;
   lastMessagePreview: string;
   lastMessageAt: string;
+  /** Set when the discussion was closed without agreement; sending is blocked. */
+  closedAt?: string;
 }
 
 export interface ChatMessage {

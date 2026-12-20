@@ -51,7 +51,7 @@ import type {
   VerifiableCertificate,
 } from './src/types/timu.ts';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 // Session-isolated workspaces keyed by session header or default demo workspace
 const workspaces = new Map<string, WorkspaceState>();

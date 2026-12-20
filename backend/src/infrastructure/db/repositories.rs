@@ -237,6 +237,7 @@ struct ConversationJoinedRow {
     pub contract_id: Option<String>,
     pub last_message_preview: String,
     pub last_message_at: DateTime<Utc>,
+    pub closed_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, FromRow)]
@@ -1044,7 +1045,7 @@ pub async fn fetch_user_conversations_with_messages(
         SELECT c.id, c.employer_id, ep.business_name, c.talent_id,
                tu.full_name AS talent_name, tu.avatar_url AS talent_avatar_url,
                tp.candidate_code AS talent_candidate_code,
-               c.contract_id, c.last_message_preview, c.last_message_at
+               c.contract_id, c.last_message_preview, c.last_message_at, c.closed_at
         FROM conversations c
         JOIN employer_profiles ep ON ep.user_id = c.employer_id
         JOIN users tu ON tu.id = c.talent_id
@@ -1109,6 +1110,7 @@ pub async fn fetch_user_conversations_with_messages(
             contract_id: c.contract_id,
             last_message_preview: c.last_message_preview,
             last_message_at: c.last_message_at.to_rfc3339(),
+            closed_at: c.closed_at.map(|t| t.to_rfc3339()),
         })
         .collect();
 
@@ -2206,12 +2208,36 @@ pub async fn settle_payment_intent_tx(
 
     match intent.purpose.as_str() {
         "escrow_contract" => {
-            sqlx::query(
+            let updated = sqlx::query(
                 "UPDATE escrow_contracts SET escrow_status = 'funded', updated_at = NOW() WHERE id = $1 AND escrow_status = 'pending_funding'",
             )
             .bind(&intent.reference_id)
             .execute(&mut **tx)
             .await?;
+
+            if updated.rows_affected() == 0 {
+                let current: Option<String> =
+                    sqlx::query_scalar("SELECT escrow_status FROM escrow_contracts WHERE id = $1")
+                        .bind(&intent.reference_id)
+                        .fetch_optional(&mut **tx)
+                        .await?;
+                match current.as_deref() {
+                    // Replaying the same settlement is harmless.
+                    Some("funded") => {}
+                    Some(other) => {
+                        return Err(AppError::conflict(format!(
+                            "Dana Escrow tidak dapat diselesaikan karena kontrak berstatus '{}'.",
+                            other
+                        )));
+                    }
+                    None => {
+                        return Err(AppError::not_found("Kontrak Escrow tidak ditemukan."));
+                    }
+                }
+            } else {
+                // Async settlement must also retire the payment-deadline job.
+                cancel_pending_jobs_tx(tx, "expire_contract_payment", &intent.reference_id).await?;
+            }
         }
         "escrow_opportunity" => {
             #[derive(FromRow)]
@@ -2262,7 +2288,18 @@ pub async fn settle_payment_intent_tx(
                     WHERE id = $4
                     "#,
                 )
-                .bind(opp.budget_minor)
+                .bind(
+                    crate::domain::state_machine::total_escrow_required_minor(
+                        opp.budget_minor,
+                        opp.quota_total,
+                    )
+                    .ok_or_else(|| {
+                        AppError::unprocessable(
+                            "TOTAL_ESCROW_OVERFLOW",
+                            "Nilai Escrow proyek terlalu besar.",
+                        )
+                    })?,
+                )
                 .bind(&intent.id)
                 .bind(now)
                 .bind(&opp.id)
