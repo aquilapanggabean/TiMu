@@ -244,7 +244,12 @@ pub async fn update_account_avatar(
     State(state): State<AppState>,
     Json(req): Json<UpdateAvatarRequest>,
 ) -> Result<Json<UpdateAvatarResponse>, AppError> {
-    let avatar_url = match req.s3_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let avatar_url = match req
+        .s3_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         None => String::new(),
         Some(key) => {
             if key.contains("..") || key.starts_with('/') {

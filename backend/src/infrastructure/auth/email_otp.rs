@@ -267,7 +267,6 @@ impl EmailOtpService {
         html: &str,
         code: &str,
     ) -> Result<Option<String>, AppError> {
-
         if let Some(ref api_key) = self.resend_api_key {
             let resp = self
                 .http

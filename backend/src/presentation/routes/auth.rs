@@ -981,8 +981,7 @@ pub async fn forgot_password(
     headers: HeaderMap,
     Json(req): Json<ForgotPasswordRequest>,
 ) -> Result<Json<BasicAuthMessageResponse>, AppError> {
-    let client_ip =
-        extract_client_ip_from_parts(&headers, None, state.config.trust_cdn_ip_headers);
+    let client_ip = extract_client_ip_from_parts(&headers, None, state.config.trust_cdn_ip_headers);
     let has_human_payload = req.captcha_token.is_some()
         || req.challenge_id.is_some()
         || req.pow_nonce.is_some()
