@@ -35,6 +35,9 @@ use crate::infrastructure::db::{
 use crate::infrastructure::payment::{
     payout::dispatch_queued_payout, CheckoutRequest, CheckoutResponse,
 };
+use crate::infrastructure::storage::watermark::{
+    generate_watermarked_preview, is_watermarkable_image_key,
+};
 use crate::presentation::dto::{
     Application, ChatMessage, Conversation, CreateReviewRequest, DisputeReport, EscrowContract,
     FileDisputeRequest, FundContractRequest, Opportunity, RequestRevisionRequest, ReviewRecord,
@@ -595,8 +598,19 @@ pub async fn submit_deliverable(
     State(state): State<AppState>,
     Json(req): Json<SubmitDeliverableRequest>,
 ) -> Result<Json<ContractMutationResponse>, AppError> {
-    if req.deliverable_url.trim().chars().count() < 5 || !is_safe_external_url(&req.deliverable_url)
-    {
+    let raw_s3_key = req
+        .deliverable_s3_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let raw_url = req.deliverable_url.trim();
+
+    if raw_s3_key.is_none() && (raw_url.chars().count() < 5 || !is_safe_external_url(raw_url)) {
+        return Err(AppError::bad_request(
+            "Unggah berkas hasil kerja atau masukkan tautan http/https yang valid.",
+        ));
+    }
+    if !raw_url.is_empty() && !is_safe_external_url(raw_url) {
         return Err(AppError::bad_request(
             "Deliverable URL must be http or https.",
         ));
@@ -606,6 +620,41 @@ pub async fn submit_deliverable(
             "Masukkan catatan hasil kerja minimal 5 karakter.",
         ));
     }
+
+    if let Some(key) = raw_s3_key {
+        let expected_prefix = format!("deliverables/{contract_id}/");
+        if !key.starts_with(&expected_prefix) || key.contains("..") {
+            return Err(AppError::forbidden(
+                "Key berkas hasil kerja tidak cocok dengan kontrak ini.",
+            ));
+        }
+    }
+
+    // TiMu Design Vault: generate server-side watermarked low-res preview for uploaded images
+    let mut preview_s3_key: Option<String> = None;
+    if let Some(key) = raw_s3_key {
+        if is_watermarkable_image_key(key) && state.s3.is_configured() {
+            let master_bytes = state.s3.get_bytes(key).await?;
+            let watermarked =
+                tokio::task::spawn_blocking(move || generate_watermarked_preview(&master_bytes))
+                    .await
+                    .map_err(|e| AppError::internal(format!("Watermark task error: {e}")))??;
+
+            let p_uid = &Uuid::new_v4().simple().to_string()[..8];
+            let p_key = format!("deliverables/{contract_id}/preview_{p_uid}.jpg");
+            state
+                .s3
+                .put_bytes(&p_key, "image/jpeg", watermarked)
+                .await?;
+            preview_s3_key = Some(p_key);
+        }
+    }
+
+    let effective_url = if !raw_url.is_empty() {
+        raw_url.to_string()
+    } else {
+        format!("/api/contracts/{contract_id}/deliverable/preview")
+    };
 
     let mut tx = state.db.begin().await?;
     #[derive(FromRow)]
@@ -648,16 +697,18 @@ pub async fn submit_deliverable(
         UPDATE escrow_contracts
         SET deliverable_url = $1,
             deliverable_s3_key = $2,
-            deliverable_note = $3,
+            deliverable_preview_s3_key = $3,
+            deliverable_note = $4,
             escrow_status = 'deliverable_submitted',
-            deliverable_submitted_at = $4,
-            review_deadline_at = $5,
-            updated_at = $4
-        WHERE id = $6
+            deliverable_submitted_at = $5,
+            review_deadline_at = $6,
+            updated_at = $5
+        WHERE id = $7
         "#,
     )
-    .bind(req.deliverable_url.trim())
-    .bind(req.deliverable_s3_key.as_deref())
+    .bind(&effective_url)
+    .bind(raw_s3_key)
+    .bind(preview_s3_key.as_deref())
     .bind(req.deliverable_note.trim())
     .bind(now)
     .bind(deadline)
@@ -1983,5 +2034,158 @@ pub async fn save_contract_board(
         board: Some(req.board),
         updated_by: Some(auth.user_id),
         updated_at: Some(now.to_rfc3339()),
+    }))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeliverableVaultPreviewResponse {
+    pub preview_url: Option<String>,
+    pub has_master_file: bool,
+    pub master_unlocked: bool,
+    pub is_watermarked: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeliverableVaultDownloadResponse {
+    pub download_url: String,
+    pub s3_key: String,
+    pub expires_in_secs: u64,
+}
+
+async fn authorize_contract_vault_participant(
+    state: &AppState,
+    user_id: &str,
+    contract_id: &str,
+) -> Result<(String, String, String, Option<String>, Option<String>, bool), AppError> {
+    #[derive(FromRow)]
+    struct VaultRow {
+        employer_id: String,
+        talent_id: String,
+        escrow_status: String,
+        deliverable_s3_key: Option<String>,
+        deliverable_preview_s3_key: Option<String>,
+    }
+
+    let row: VaultRow = sqlx::query_as(
+        r#"
+        SELECT employer_id, talent_id, escrow_status, deliverable_s3_key, deliverable_preview_s3_key
+        FROM escrow_contracts
+        WHERE id = $1
+        "#,
+    )
+    .bind(contract_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::not_found("Kontrak Escrow tidak ditemukan."))?;
+
+    let is_party = row.employer_id == user_id || row.talent_id == user_id;
+    let is_privileged = if is_party {
+        false
+    } else {
+        let role: Option<String> = sqlx::query_scalar(
+            "SELECT platform_role FROM users WHERE id = $1 AND erased_at IS NULL",
+        )
+        .bind(user_id)
+        .fetch_optional(&state.db)
+        .await?;
+        matches!(role.as_deref(), Some("admin" | "mediator"))
+    };
+
+    if !is_party && !is_privileged {
+        return Err(AppError::forbidden(
+            "Anda tidak memiliki akses ke Design Vault kontrak ini.",
+        ));
+    }
+
+    Ok((
+        row.employer_id,
+        row.talent_id,
+        row.escrow_status,
+        row.deliverable_s3_key,
+        row.deliverable_preview_s3_key,
+        is_privileged,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/contracts/{id}/deliverable/preview",
+    params(("id" = String, Path, description = "Contract ID")),
+    responses((status = 200, body = DeliverableVaultPreviewResponse), (status = 403), (status = 404)),
+    tag = "Escrow"
+)]
+pub async fn get_deliverable_preview(
+    auth: AuthContext,
+    Path(contract_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<DeliverableVaultPreviewResponse>, AppError> {
+    let (_employer_id, talent_id, escrow_status, master_key, preview_key, is_privileged) =
+        authorize_contract_vault_participant(&state, &auth.user_id, &contract_id).await?;
+
+    let has_master = master_key
+        .as_deref()
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
+    let master_unlocked = escrow_status == "released" || talent_id == auth.user_id || is_privileged;
+
+    let preview_url = match preview_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(pk) => Some(state.s3.presign_get(pk, 300).await?),
+        None => None,
+    };
+
+    Ok(Json(DeliverableVaultPreviewResponse {
+        preview_url: preview_url.clone(),
+        has_master_file: has_master,
+        master_unlocked,
+        is_watermarked: preview_url.is_some(),
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/contracts/{id}/deliverable/download",
+    params(("id" = String, Path, description = "Contract ID")),
+    responses((status = 200, body = DeliverableVaultDownloadResponse), (status = 403), (status = 404)),
+    tag = "Escrow"
+)]
+pub async fn get_deliverable_download(
+    auth: AuthContext,
+    Path(contract_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<DeliverableVaultDownloadResponse>, AppError> {
+    let (employer_id, talent_id, escrow_status, master_key, _preview_key, is_privileged) =
+        authorize_contract_vault_participant(&state, &auth.user_id, &contract_id).await?;
+
+    if employer_id == auth.user_id
+        && talent_id != auth.user_id
+        && !is_privileged
+        && escrow_status != "released"
+    {
+        return Err(AppError::forbidden(
+            "File master HD terkunci hingga dana Escrow dicairkan (Setujui & Cairkan). Gunakan pratinjau ber-watermark untuk meninjau hasil kerja.",
+        ));
+    }
+
+    let key = master_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            AppError::not_found("Belum ada berkas master yang diunggah ke Design Vault.")
+        })?;
+
+    let expires_in_secs = 600_u64;
+    let download_url = state.s3.presign_get(key, expires_in_secs).await?;
+
+    Ok(Json(DeliverableVaultDownloadResponse {
+        download_url,
+        s3_key: key.to_string(),
+        expires_in_secs,
     }))
 }

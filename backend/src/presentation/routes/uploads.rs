@@ -203,6 +203,22 @@ pub async fn presign_download(
         }
         "kyc" | "disputes" | "deliverables" | "chat" => {
             authorize_folder_access(&state, &auth.user_id, folder, ref_id, true).await?;
+            // TiMu Design Vault: block employer from presigning master deliverables until Escrow is released
+            if folder == "deliverables" && !key.contains("/preview_") {
+                let row: Option<(String, String)> = sqlx::query_as(
+                    "SELECT employer_id, escrow_status FROM escrow_contracts WHERE id = $1",
+                )
+                .bind(ref_id)
+                .fetch_optional(&state.db)
+                .await?;
+                if let Some((emp_id, escrow_status)) = row {
+                    if emp_id == auth.user_id && escrow_status != "released" {
+                        return Err(AppError::forbidden(
+                            "File master terkunci hingga dana Escrow dicairkan. Gunakan pratinjau ber-watermark untuk meninjau hasil kerja.",
+                        ));
+                    }
+                }
+            }
         }
         _ => {
             return Err(AppError::forbidden("Prefix objek tidak diizinkan."));

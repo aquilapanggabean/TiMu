@@ -77,6 +77,7 @@ export const TalentDashboardPage: React.FC = () => {
     walletTransactions,
     applyToOpportunity,
     submitDeliverable,
+    uploadContractDeliverable,
     reportDispute,
     withdrawWallet,
     sandboxTopUpWallet,
@@ -109,6 +110,7 @@ export const TalentDashboardPage: React.FC = () => {
   const [deliverableOpen, setDeliverableOpen] = useState(false);
   const [deliverableUrl, setDeliverableUrl] = useState('');
   const [deliverableNote, setDeliverableNote] = useState('');
+  const [deliverableFile, setDeliverableFile] = useState<File | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
   // Two-way Dispute modal
@@ -225,24 +227,45 @@ export const TalentDashboardPage: React.FC = () => {
 
   const handleSubmitDeliverable = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeContract || !deliverableUrl.trim()) return;
+    if (!activeContract) return;
+    if (!deliverableFile && !deliverableUrl.trim()) {
+      setFeedback({
+        type: 'error',
+        text: 'Unggah file desain ke Design Vault atau masukkan tautan hasil kerja.',
+      });
+      return;
+    }
     if (deliverableNote.trim().length < 5) {
       setFeedback({ type: 'error', text: 'Isi catatan hasil kerja minimal 5 karakter.' });
       return;
     }
     setActionBusy(true);
+    let uploadedS3Key: string | undefined;
+    if (deliverableFile) {
+      const up = await uploadContractDeliverable(activeContract.id, deliverableFile);
+      if (!up.ok || !up.s3Key) {
+        setActionBusy(false);
+        setFeedback({ type: 'error', text: up.error || 'Gagal mengunggah berkas ke Design Vault.' });
+        return;
+      }
+      uploadedS3Key = up.s3Key;
+    }
     const res = await submitDeliverable(
       activeContract.id,
       deliverableUrl.trim(),
-      deliverableNote.trim()
+      deliverableNote.trim(),
+      uploadedS3Key
     );
     setActionBusy(false);
     if (res.ok) {
       setDeliverableOpen(false);
       setDeliverableNote('');
+      setDeliverableFile(null);
       setFeedback({
         type: 'success',
-        text: 'Hasil kerja terkirim. UMKM memiliki waktu 3×24 jam untuk meninjau dan mencairkan dana Escrow.',
+        text: uploadedS3Key
+          ? 'Hasil kerja tersimpan di Design Vault (pratinjau ber-watermark aktif, file master terkunci hingga dana cair).'
+          : 'Hasil kerja berhasil dikirim. UMKM memiliki waktu 3×24 jam untuk meninjau.',
       });
     } else {
       setFeedback({ type: 'error', text: res.error || 'Gagal mengirim hasil kerja.' });
@@ -1006,11 +1029,30 @@ export const TalentDashboardPage: React.FC = () => {
         description="Bagikan tautan hasil kerja agar UMKM dapat meninjau dalam 3×24 jam dan mencairkan dana Escrow."
       >
         <form onSubmit={handleSubmitDeliverable} className="space-y-4">
+          <div className="space-y-1.5 rounded-[var(--radius-md)] border border-line-subtle bg-canvas p-3.5">
+            <label htmlFor="dash-deliv-file" className="block text-xs font-semibold text-ink">
+              Unggah File Desain ke Design Vault (JPG / PNG / WEBP / PDF, maks 10 MB)
+            </label>
+            <input
+              id="dash-deliv-file"
+              type="file"
+              accept="image/jpeg,image/png,image/webp,application/pdf"
+              onChange={(e) => setDeliverableFile(e.target.files?.[0] || null)}
+              className="block w-full text-xs text-muted file:mr-3 file:rounded-[var(--radius-sm)] file:border file:border-line-strong file:bg-surface file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-ink hover:file:bg-subtle"
+            />
+            <p className="text-[11px] text-muted">
+              Gambar otomatis diberi watermark pratinjau oleh server. File master HD hanya terbuka untuk UMKM setelah dana Escrow cair.
+            </p>
+          </div>
           <InputField
             id="dash-deliv-url"
-            label="Tautan Hasil Kerja (Google Drive / Figma / GitHub)"
+            label={
+              deliverableFile
+                ? 'Tautan Tambahan (Opsional)'
+                : 'Atau Tautan Hasil Kerja (Google Drive / Figma / GitHub)'
+            }
             type="url"
-            required
+            required={!deliverableFile}
             value={deliverableUrl}
             onChange={(e) => setDeliverableUrl(e.target.value)}
             placeholder="https://..."

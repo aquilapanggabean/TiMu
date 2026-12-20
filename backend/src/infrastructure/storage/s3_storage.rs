@@ -201,4 +201,46 @@ impl S3Storage {
 
         Ok(req.uri().to_string())
     }
+
+    pub async fn get_bytes(&self, s3_key: &str) -> Result<Vec<u8>, AppError> {
+        let client = self
+            .client
+            .as_ref()
+            .ok_or_else(|| AppError::internal("S3 object storage is not configured"))?;
+        let out = client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(s3_key)
+            .send()
+            .await
+            .map_err(|e| AppError::internal(format!("S3 get_object error: {e}")))?;
+        let data = out
+            .body
+            .collect()
+            .await
+            .map_err(|e| AppError::internal(format!("S3 read body error: {e}")))?;
+        Ok(data.into_bytes().to_vec())
+    }
+
+    pub async fn put_bytes(
+        &self,
+        s3_key: &str,
+        content_type: &str,
+        bytes: Vec<u8>,
+    ) -> Result<(), AppError> {
+        let client = self
+            .client
+            .as_ref()
+            .ok_or_else(|| AppError::internal("S3 object storage is not configured"))?;
+        client
+            .put_object()
+            .bucket(&self.bucket)
+            .key(s3_key)
+            .content_type(content_type)
+            .body(bytes.into())
+            .send()
+            .await
+            .map_err(|e| AppError::internal(format!("S3 put_object error: {e}")))?;
+        Ok(())
+    }
 }

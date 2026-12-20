@@ -249,6 +249,21 @@ interface WorkspaceContextValue {
     deliverableNote: string,
     deliverableS3Key?: string
   ) => Promise<{ ok: boolean; error?: string }>;
+  uploadContractDeliverable: (
+    contractId: string,
+    file: File
+  ) => Promise<{ ok: boolean; s3Key?: string; error?: string }>;
+  getDeliverableVaultPreview: (contractId: string) => Promise<{
+    ok: boolean;
+    previewUrl?: string | null;
+    hasMasterFile?: boolean;
+    masterUnlocked?: boolean;
+    isWatermarked?: boolean;
+    error?: string;
+  }>;
+  getDeliverableVaultDownload: (
+    contractId: string
+  ) => Promise<{ ok: boolean; downloadUrl?: string; error?: string }>;
   requestRevision: (contractId: string, note: string) => Promise<{ ok: boolean; error?: string }>;
   reportDispute: (
     contractId: string,
@@ -2454,6 +2469,98 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [activeSessionKey, apiCall]
   );
 
+  const uploadContractDeliverable = useCallback(
+    async (
+      contractId: string,
+      file: File
+    ): Promise<{ ok: boolean; s3Key?: string; error?: string }> => {
+      const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+      if (!allowed.includes(file.type)) {
+        return { ok: false, error: 'Gunakan format JPG, PNG, WEBP, atau PDF.' };
+      }
+      if (file.size === 0 || file.size > 10 * 1024 * 1024) {
+        return { ok: false, error: 'Ukuran berkas maksimal 10 MB.' };
+      }
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        return { ok: true, s3Key: `deliverables/${contractId}/demo_${file.name}` };
+      }
+      try {
+        const presign = await apiCall('/api/uploads/presign', {
+          method: 'POST',
+          body: {
+            folder: 'deliverables',
+            referenceId: contractId,
+            fileName: file.name || 'deliverable.png',
+            contentType: file.type,
+            contentLengthBytes: file.size,
+          },
+        });
+        if (!presign.ok || !presign.data?.uploadUrl || !presign.data?.s3Key) {
+          return {
+            ok: false,
+            error: presign.data?.error || 'Gagal menyiapkan upload ke Design Vault S3.',
+          };
+        }
+        const putRes = await fetch(presign.data.uploadUrl as string, {
+          method: 'PUT',
+          headers: { 'Content-Type': file.type },
+          body: file,
+        });
+        if (!putRes.ok) {
+          return { ok: false, error: 'Gagal mengunggah berkas ke Design Vault S3.' };
+        }
+        return { ok: true, s3Key: presign.data.s3Key as string };
+      } catch {
+        return { ok: false, error: 'Gagal menghubungi Object Storage S3.' };
+      }
+    },
+    [apiCall]
+  );
+
+  const getDeliverableVaultPreview = useCallback(
+    async (contractId: string) => {
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        return { ok: false };
+      }
+      try {
+        const res = await apiCall(`/api/contracts/${encodeURIComponent(contractId)}/deliverable/preview`);
+        if (!res.ok || !res.isJson) {
+          return { ok: false, error: res.data?.error };
+        }
+        return {
+          ok: true,
+          previewUrl: (res.data?.previewUrl as string | null) || null,
+          hasMasterFile: Boolean(res.data?.hasMasterFile),
+          masterUnlocked: Boolean(res.data?.masterUnlocked),
+          isWatermarked: Boolean(res.data?.isWatermarked),
+        };
+      } catch {
+        return { ok: false };
+      }
+    },
+    [apiCall]
+  );
+
+  const getDeliverableVaultDownload = useCallback(
+    async (contractId: string) => {
+      try {
+        const res = await apiCall(
+          `/api/contracts/${encodeURIComponent(contractId)}/deliverable/download`
+        );
+        if (!res.ok || !res.isJson || !res.data?.downloadUrl) {
+          return {
+            ok: false,
+            error: res.data?.error || 'File master masih terkunci hingga dana Escrow cair.',
+          };
+        }
+        return { ok: true, downloadUrl: res.data.downloadUrl as string };
+      } catch {
+        return { ok: false, error: 'Gagal menghubungi Design Vault.' };
+      }
+    },
+    [apiCall]
+  );
+
   const requestRevision = useCallback(
     async (contractId: string, note: string) => {
       const applyRev = (data: any) => {
@@ -3129,6 +3236,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     declineContract,
     payContract,
     submitDeliverable,
+    uploadContractDeliverable,
+    getDeliverableVaultPreview,
+    getDeliverableVaultDownload,
     requestRevision,
     reportDispute,
     releaseContract,

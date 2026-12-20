@@ -100,6 +100,8 @@ const LIMIT_WEBHOOK_JSON: usize = 256 * 1024;
         contracts::decline_contract,
         contracts::pay_contract,
         contracts::submit_deliverable,
+        contracts::get_deliverable_preview,
+        contracts::get_deliverable_download,
         contracts::request_revision,
         contracts::file_dispute,
         contracts::release_contract,
@@ -423,6 +425,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/contracts/:id/deliverable",
             post(contracts::submit_deliverable),
+        )
+        .route(
+            "/api/contracts/:id/deliverable/preview",
+            get(contracts::get_deliverable_preview),
+        )
+        .route(
+            "/api/contracts/:id/deliverable/download",
+            get(contracts::get_deliverable_download),
         )
         .route(
             "/api/contracts/:id/revision",

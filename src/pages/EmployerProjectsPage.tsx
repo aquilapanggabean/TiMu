@@ -40,6 +40,7 @@ import {
   TOKEN_PACKS,
 } from '../lib/domain';
 import { EscrowDummyModal } from '../components/EscrowDummyModal';
+import { DesignVaultPreview } from '../components/DesignVaultPreview';
 import { preloadMidtransSnapScript } from '../lib/midtransSnap';
 import { Modal } from '../components/Modal';
 import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
@@ -860,6 +861,7 @@ export const EmployerProjectsPage: React.FC = () => {
                   <p className="text-sm text-ink leading-relaxed">
                     {ctr.deliverableNote || 'Pekerja telah menyerahkan hasil akhir.'}
                   </p>
+                  <DesignVaultPreview contractId={ctr.id} escrowStatus={ctr.escrowStatus} />
                   {ctr.deliverableUrl && isSafeExternalUrl(ctr.deliverableUrl) && (
                     <a
                       href={ctr.deliverableUrl}
