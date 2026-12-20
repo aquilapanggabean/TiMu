@@ -231,7 +231,12 @@ export const EmployerDiscoverPage: React.FC = () => {
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [swipeExitDir, setSwipeExitDir] = useState<'left' | 'right' | null>(null);
-  const dragStartRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
+  const dragStartRef = useRef<{
+    x: number;
+    y: number;
+    pointerId: number;
+    axis: 'pending' | 'horizontal' | 'vertical';
+  } | null>(null);
   const deckRef = useRef<HTMLElement | null>(null);
   const stackRef = useRef<HTMLDivElement | null>(null);
   const frontCardRef = useRef<HTMLDivElement | null>(null);
@@ -553,34 +558,92 @@ export const EmployerDiscoverPage: React.FC = () => {
   ]);
 
   const handleCardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('button, a, input, select')) return;
-    dragStartRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
-    setIsDragging(true);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    dragStartRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      pointerId: e.pointerId,
+      axis: 'pending',
+    };
   };
 
   const handleCardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragStartRef.current || dragStartRef.current.pointerId !== e.pointerId) return;
-    const dx = e.clientX - dragStartRef.current.x;
-    const dy = (e.clientY - dragStartRef.current.y) * 0.2;
-    setDragOffset({ x: dx, y: dy });
+    const start = dragStartRef.current;
+    if (!start || start.pointerId !== e.pointerId) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+
+    if (start.axis === 'vertical') return;
+
+    if (start.axis === 'pending') {
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+      // Ignore small micro-jitter before deciding gesture intent
+      if (Math.hypot(dx, dy) < 12) return;
+      // If vertical movement is dominant or close to equal, lock to vertical page scroll
+      if (absY >= absX * 0.85) {
+        start.axis = 'vertical';
+        setIsDragging(false);
+        setDragOffset({ x: 0, y: 0 });
+        return;
+      }
+      // Require unmistakably intentional horizontal gesture before capturing pointer
+      if (absX >= 16 && absX > absY * 1.35) {
+        start.axis = 'horizontal';
+        setIsDragging(true);
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore if capture is unavailable
+        }
+      } else {
+        return;
+      }
+    }
+
+    setDragOffset({ x: dx, y: dy * 0.14 });
+  };
+
+  const cancelCardDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const start = dragStartRef.current;
+    if (!start || start.pointerId !== e.pointerId) return;
+    dragStartRef.current = null;
+    setIsDragging(false);
+    setDragOffset({ x: 0, y: 0 });
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // pointer capture may already be released
+    }
   };
 
   const finishCardDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragStartRef.current || dragStartRef.current.pointerId !== e.pointerId) return;
-    const dx = e.clientX - dragStartRef.current.x;
+    const start = dragStartRef.current;
+    if (!start || start.pointerId !== e.pointerId) return;
+    const dx = e.clientX - start.x;
+    const wasHorizontal = start.axis === 'horizontal';
     dragStartRef.current = null;
     setIsDragging(false);
     try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
     } catch {
       // pointer capture may already be released
     }
 
-    if (dx <= -95) {
+    if (!wasHorizontal) {
+      setDragOffset({ x: 0, y: 0 });
+      return;
+    }
+
+    if (dx <= -105) {
       handleSkipCurrent();
-    } else if (dx >= 95) {
+    } else if (dx >= 105) {
       setDragOffset({ x: 0, y: 0 });
       handleSelectCurrent();
     } else {
@@ -930,7 +993,7 @@ export const EmployerDiscoverPage: React.FC = () => {
                           onPointerDown={active ? handleCardPointerDown : undefined}
                           onPointerMove={active ? handleCardPointerMove : undefined}
                           onPointerUp={active ? finishCardDrag : undefined}
-                          onPointerCancel={active ? finishCardDrag : undefined}
+                          onPointerCancel={active ? cancelCardDrag : undefined}
                           style={active ? {
                             transform:
                               swipeExitDir === 'left'
