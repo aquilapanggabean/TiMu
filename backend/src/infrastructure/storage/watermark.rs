@@ -1,11 +1,13 @@
 use std::io::Cursor;
 
 use image::imageops::FilterType;
-use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
+use image::{DynamicImage, ImageFormat, ImageReader, Limits, Rgba, RgbaImage};
 
 use crate::error::AppError;
 
 const MAX_PREVIEW_DIM: u32 = 900;
+const MAX_SOURCE_IMAGE_DIM: u32 = 8192;
+const MAX_DECODE_ALLOC_BYTES: u64 = 64 * 1024 * 1024; // 64 MB decompression bomb cap
 
 /// Minimal 5x7 uppercase bitmap glyphs for "TIMU PREVIEW " (no external font files required).
 fn glyph_5x7(ch: char) -> [u8; 7] {
@@ -71,8 +73,20 @@ pub fn is_watermarkable_image_key(s3_key: &str) -> bool {
 /// Downscales an image to <= 900px max dimension and burns a repeating diagonal
 /// "TIMU PREVIEW" watermark + crosshatch grid directly into the image pixels.
 pub fn generate_watermarked_preview(raw_bytes: &[u8]) -> Result<Vec<u8>, AppError> {
-    let decoded = image::load_from_memory(raw_bytes).map_err(|e| {
-        AppError::bad_request(format!("Berkas gambar tidak valid untuk pratinjau: {e}"))
+    let mut reader = ImageReader::new(Cursor::new(raw_bytes))
+        .with_guessed_format()
+        .map_err(|e| AppError::bad_request(format!("Format berkas gambar tidak dikenali: {e}")))?;
+
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_SOURCE_IMAGE_DIM);
+    limits.max_image_height = Some(MAX_SOURCE_IMAGE_DIM);
+    limits.max_alloc = Some(MAX_DECODE_ALLOC_BYTES);
+    reader.limits(limits);
+
+    let decoded = reader.decode().map_err(|e| {
+        AppError::bad_request(format!(
+            "Berkas gambar tidak valid atau melebihi batas dimensi (maks 8192px): {e}"
+        ))
     })?;
 
     let resized: DynamicImage =

@@ -132,6 +132,18 @@ pub async fn presign_upload(
         .s3
         .validate_upload_request(&req.content_type, req.content_length_bytes)?;
 
+    if req.folder == "avatars" {
+        let ct = req.content_type.trim().to_ascii_lowercase();
+        if !matches!(ct.as_str(), "image/jpeg" | "image/png" | "image/webp") {
+            return Err(AppError::bad_request(
+                "Foto profil hanya mendukung format JPG, PNG, atau WEBP.",
+            ));
+        }
+        if req.content_length_bytes > 5 * 1024 * 1024 {
+            return Err(AppError::bad_request("Ukuran foto profil maksimal 5 MB."));
+        }
+    }
+
     // Enforce BOLA (OWASP API1) on PUT presign as well
     let ref_part = match req.folder.as_str() {
         "kyc" | "avatars" => auth.user_id.clone(),
@@ -301,7 +313,12 @@ pub async fn serve_avatar_redirect(
     State(state): State<AppState>,
 ) -> Result<(StatusCode, HeaderMap), AppError> {
     let key = raw_key.trim_start_matches('/').trim();
-    if !key.starts_with("avatars/") || key.contains("..") || key.len() > 240 {
+    let lower = key.to_ascii_lowercase();
+    let is_image_ext = lower.ends_with(".jpg")
+        || lower.ends_with(".jpeg")
+        || lower.ends_with(".png")
+        || lower.ends_with(".webp");
+    if !key.starts_with("avatars/") || key.contains("..") || key.len() > 240 || !is_image_ext {
         return Err(AppError::bad_request("Key avatar tidak valid."));
     }
     let signed_url = state.s3.presign_get(key, 300).await?;

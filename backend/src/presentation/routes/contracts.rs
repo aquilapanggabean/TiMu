@@ -630,6 +630,37 @@ pub async fn submit_deliverable(
         }
     }
 
+    // Verify talent ownership & contract state BEFORE fetching S3 bytes or running CPU-heavy watermarking
+    {
+        #[derive(FromRow)]
+        struct PreCheckRow {
+            talent_id: String,
+            escrow_status: String,
+        }
+        let pre: PreCheckRow =
+            sqlx::query_as("SELECT talent_id, escrow_status FROM escrow_contracts WHERE id = $1")
+                .bind(&contract_id)
+                .fetch_optional(&state.db)
+                .await?
+                .ok_or_else(|| AppError::not_found("Kontrak Escrow tidak ditemukan."))?;
+
+        if pre.talent_id != auth.user_id {
+            return Err(AppError::forbidden(
+                "Hanya talenta pada kontrak ini yang dapat mengirim hasil kerja.",
+            ));
+        }
+        let pre_status = EscrowStatus::from_str_status(&pre.escrow_status)
+            .ok_or_else(|| AppError::internal("Invalid escrow status"))?;
+        if !can_talent_submit_deliverable(pre_status) {
+            let msg = if pre_status == EscrowStatus::PendingFunding {
+                "Dana Escrow belum masuk. Tunggu UMKM mengunci dana sebelum mengirim hasil kerja."
+            } else {
+                "Hasil kerja tidak dapat dikirim pada status kontrak saat ini."
+            };
+            return Err(AppError::conflict(msg));
+        }
+    }
+
     // TiMu Design Vault: generate server-side watermarked low-res preview for uploaded images
     let mut preview_s3_key: Option<String> = None;
     if let Some(key) = raw_s3_key {
