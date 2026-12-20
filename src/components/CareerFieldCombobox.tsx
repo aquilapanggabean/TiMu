@@ -132,7 +132,7 @@ export const CareerFieldCombobox: React.FC<CareerFieldComboboxProps> = ({
           }}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          className="w-full min-h-[46px] rounded-xl border border-line-strong bg-canvas pl-10 pr-16 text-sm font-medium text-ink placeholder:text-muted/70 focus:border-brand focus:outline-none"
+          className="w-full min-h-[46px] rounded-[var(--radius-md)] border border-line-strong bg-canvas pl-10 pr-16 text-sm font-medium text-ink placeholder:text-muted/70 focus:border-brand focus:outline-none"
         />
         <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
           {query && (
@@ -167,11 +167,11 @@ export const CareerFieldCombobox: React.FC<CareerFieldComboboxProps> = ({
           id={`${id}-listbox`}
           role="listbox"
           data-testid="career-field-listbox"
-          className="z-30 mt-1 max-h-72 w-full overflow-y-auto rounded-2xl border border-line-strong bg-surface p-2 shadow-card space-y-2"
+          className="z-30 mt-1 max-h-72 w-full overflow-y-auto rounded-[var(--radius-lg)] border border-line-strong bg-surface p-2 shadow-card space-y-2"
         >
           {filteredGroups.map((entry) => (
             <div key={entry.group} className="space-y-1">
-              <p className="px-2.5 pt-1 text-[11px] font-extrabold uppercase tracking-wider text-brand">
+              <p className="px-2.5 pt-1 text-[11px] font-extrabold tracking-normal text-brand">
                 {entry.group}
               </p>
               {entry.roles.map((role) => {
@@ -183,7 +183,7 @@ export const CareerFieldCombobox: React.FC<CareerFieldComboboxProps> = ({
                     role="option"
                     aria-selected={isSelected}
                     onClick={() => selectRole(role)}
-                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm transition-colors ${
+                    className={`flex w-full items-center justify-between gap-2 rounded-[var(--radius-md)] px-3 py-2 text-left text-sm transition-colors ${
                       isSelected
                         ? 'bg-brand text-brand-fg font-bold'
                         : 'text-ink hover:bg-subtle'
@@ -211,7 +211,7 @@ export const CareerFieldCombobox: React.FC<CareerFieldComboboxProps> = ({
                 aria-selected={false}
                 data-testid="career-field-custom-option"
                 onClick={() => selectRole(trimmedQuery)}
-                className="flex w-full items-center gap-2 rounded-xl border border-dashed border-brand bg-subtle px-3 py-2.5 text-left text-sm font-bold text-brand hover:bg-brand hover:text-brand-fg transition-colors"
+                className="flex w-full items-center gap-2 rounded-[var(--radius-md)] border border-dashed border-brand bg-subtle px-3 py-2.5 text-left text-sm font-bold text-brand hover:bg-brand hover:text-brand-fg transition-colors"
               >
                 <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Gunakan &ldquo;{trimmedQuery}&rdquo;</span>

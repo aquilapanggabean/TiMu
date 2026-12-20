@@ -503,7 +503,7 @@ export const EmployerProjectsPage: React.FC = () => {
             <TabsTrigger value="approvals" data-testid="tab-employer-approvals" className="gap-2">
               <span>{easyMode ? 'Periksa Hasil Kerja' : 'Menunggu Persetujuan'}</span>
               {awaitingApprovalContracts.length > 0 && (
-                <Badge variant="brand" className="font-mono-num px-1.5 py-0 text-[11px]">
+                <Badge variant="brand" className="tabular-nums px-1.5 py-0 text-[11px]">
                   {awaitingApprovalContracts.length}
                 </Badge>
               )}
@@ -519,7 +519,7 @@ export const EmployerProjectsPage: React.FC = () => {
 
       {/* Urgent Banner if any deliverable is waiting for approval */}
       {awaitingApprovalContracts.length > 0 && activeTab !== 'approvals' && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand/30 bg-brand-soft px-5 py-4 text-ink">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-brand/30 bg-brand-soft px-5 py-4 text-ink">
           <div className="flex items-center gap-3">
             <Clock className="h-5 w-5 shrink-0 text-brand" weight="bold" aria-hidden="true" />
             <p className="text-sm font-bold">
@@ -537,10 +537,10 @@ export const EmployerProjectsPage: React.FC = () => {
         type="button"
         data-testid="open-create-project-btn"
         onClick={() => navigate('/umkm/projects/new')}
-        className="flex w-full min-h-[68px] items-center justify-between gap-4 rounded-[20px] border-2 border-dashed border-line-strong bg-surface px-5 py-4 text-left transition-colors hover:border-brand hover:bg-subtle/60"
+        className="flex w-full min-h-[68px] items-center justify-between gap-4 rounded-[var(--radius-lg)] border-2 border-dashed border-line-strong bg-surface px-5 py-4 text-left transition-colors hover:border-brand hover:bg-subtle/60"
       >
         <div className="flex items-center gap-3.5">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand text-brand-fg">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-brand text-brand-fg">
             <Plus className="h-6 w-6" weight="bold" aria-hidden="true" />
           </span>
           <div>
@@ -562,7 +562,7 @@ export const EmployerProjectsPage: React.FC = () => {
       {feedback && (
         <div
           role="status"
-          className={`rounded-2xl px-4 py-3 text-sm font-semibold ${
+          className={`rounded-[var(--radius-lg)] px-4 py-3 text-sm font-semibold ${
             feedback.type === 'success'
               ? 'bg-status-success-bg text-status-success-text'
               : 'bg-status-error-bg text-status-error-text'
@@ -624,7 +624,7 @@ export const EmployerProjectsPage: React.FC = () => {
                 return (
                   <div
                     key={opp.id}
-                    className={`flex flex-col justify-between rounded-[20px] border bg-surface p-5 sm:p-6 transition-all hover:border-line-strong hover:shadow-card ${
+                    className={`flex flex-col justify-between rounded-[var(--radius-lg)] border bg-surface p-5 sm:p-6 transition-colors hover:border-line-strong hover:shadow-card ${
                       opp.isPriority ? 'border-brand/40 ring-1 ring-brand/10' : 'border-line'
                     }`}
                   >
@@ -634,8 +634,7 @@ export const EmployerProjectsPage: React.FC = () => {
                           <OpportunityStatusBadge status={opp.status} easyMode={easyMode} />
                           <WorkTypeBadge type={opp.opportunityType} easyMode={easyMode} />
                           {opp.isPriority && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                              <Crown className="h-3 w-3" weight="fill" aria-hidden="true" />
+                            <span className="text-xs font-semibold text-gold-ink">
                               Prioritas
                             </span>
                           )}
@@ -664,7 +663,7 @@ export const EmployerProjectsPage: React.FC = () => {
                       {appCount > 0 && (
                         <div
                           data-testid={`opp-applicants-preview-${opp.id}`}
-                          className="mt-3.5 rounded-xl border border-brand/25 bg-subtle/80 p-3 space-y-2"
+                          className="mt-3.5 rounded-[var(--radius-md)] border border-brand/25 bg-subtle/80 p-3 space-y-2"
                         >
                           <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-brand">
                             <span>Pelamar Masuk ({appCount}) · Profil Terbuka</span>
@@ -714,7 +713,7 @@ export const EmployerProjectsPage: React.FC = () => {
                             setPrePublishChecked(false);
                             setPendingEscrowOpp(opp);
                           }}
-                          className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-brand px-4 text-xs font-extrabold text-brand-fg hover:bg-brand-hover transition-colors"
+                          className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-md)] bg-brand px-4 text-xs font-extrabold text-brand-fg hover:bg-brand-hover transition-colors"
                         >
                           <CreditCard className="h-4 w-4" aria-hidden="true" />
                           <span>
@@ -737,9 +736,9 @@ export const EmployerProjectsPage: React.FC = () => {
                               disabled={busy}
                               onClick={() => void handleTogglePriority(opp)}
                               title={opp.isPriority ? 'Nonaktifkan Prioritas' : 'Jadikan Proyek Prioritas'}
-                              className={`inline-flex min-h-[38px] items-center gap-1 rounded-xl border px-3 text-xs font-bold transition-colors ${
+                              className={`inline-flex min-h-[38px] items-center gap-1 rounded-[var(--radius-md)] border px-3 text-xs font-bold transition-colors ${
                                 opp.isPriority
-                                  ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                  ? 'border-line-strong bg-subtle text-ink hover:bg-subtle'
                                   : 'border-line bg-surface text-muted hover:border-line-strong hover:text-ink'
                               }`}
                             >
@@ -751,7 +750,7 @@ export const EmployerProjectsPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setCancelRefundOpp(opp)}
-                              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-muted hover:border-status-error-text/30 hover:bg-status-error-bg hover:text-status-error-text transition-colors"
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-[var(--radius-md)] border border-line bg-surface px-3 text-xs font-semibold text-muted hover:border-status-error-text/30 hover:bg-status-error-bg hover:text-status-error-text transition-colors"
                             >
                               <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>
@@ -765,7 +764,7 @@ export const EmployerProjectsPage: React.FC = () => {
                               disabled={busy}
                               onClick={() => setDeleteOppTarget(opp)}
                               title="Hapus proyek permanen"
-                              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-line bg-surface px-2.5 text-xs font-semibold text-status-error-text hover:border-status-error-text/30 hover:bg-status-error-bg transition-colors"
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-[var(--radius-md)] border border-line bg-surface px-2.5 text-xs font-semibold text-status-error-text hover:border-status-error-text/30 hover:bg-status-error-bg transition-colors"
                             >
                               <Trash className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>Hapus</span>
@@ -775,7 +774,7 @@ export const EmployerProjectsPage: React.FC = () => {
                             type="button"
                             data-testid={`manage-opp-${opp.id}`}
                             onClick={() => setSelectedOppId(opp.id)}
-                            className="inline-flex min-h-[38px] items-center rounded-xl bg-subtle px-3.5 text-xs font-bold text-ink hover:bg-line"
+                            className="inline-flex min-h-[38px] items-center rounded-[var(--radius-md)] bg-subtle px-3.5 text-xs font-bold text-ink hover:bg-line"
                           >
                             {easyMode ? 'Lihat Pelamar →' : 'Kelola →'}
                           </button>
@@ -794,7 +793,7 @@ export const EmployerProjectsPage: React.FC = () => {
       {activeTab === 'approvals' && (
         <div className="space-y-4">
           {awaitingApprovalContracts.length === 0 ? (
-            <div className="rounded-[20px] border border-line bg-surface p-10 text-center space-y-2">
+            <div className="rounded-[var(--radius-lg)] border border-line bg-surface p-10 text-center space-y-2">
               <CheckCircle2 className="mx-auto h-10 w-10 text-brand-fresh" aria-hidden="true" />
               <h2 className="type-h2 text-ink">Semua hasil kerja sudah diperiksa</h2>
               <p className="text-sm text-muted">
@@ -806,10 +805,10 @@ export const EmployerProjectsPage: React.FC = () => {
               <div
                 key={ctr.id}
                 data-testid={`approval-card-${ctr.id}`}
-                className="rounded-[22px] border-2 border-indigo-500/40 bg-surface p-5 sm:p-6 space-y-5 shadow-card"
+                className="rounded-[var(--radius-lg)] border border-line-strong bg-surface p-5 sm:p-6 space-y-5"
               >
                 {/* Shopee-style Top Status Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/25 bg-brand-soft px-4 py-3 text-xs font-bold text-brand">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-brand/25 bg-brand-soft px-4 py-3 text-xs font-bold text-brand">
                   <span className="inline-flex items-center gap-2">
                     <Clock className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
                     <span>
@@ -842,7 +841,7 @@ export const EmployerProjectsPage: React.FC = () => {
                 </div>
 
                 {/* Deliverable Preview Box */}
-                <div className="rounded-2xl border border-line bg-canvas p-4 space-y-2.5">
+                <div className="rounded-[var(--radius-lg)] border border-line bg-canvas p-4 space-y-2.5">
                   <p className="text-xs font-bold text-ink">Catatan & Tautan Hasil Kerja dari Pekerja:</p>
                   <p className="text-sm text-ink leading-relaxed">
                     {ctr.deliverableNote || 'Pekerja telah menyerahkan hasil akhir.'}
@@ -852,7 +851,7 @@ export const EmployerProjectsPage: React.FC = () => {
                       href={ctr.deliverableUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-brand/30 bg-surface px-4 text-xs font-extrabold text-brand hover:bg-subtle"
+                      className="inline-flex min-h-[40px] items-center gap-2 rounded-[var(--radius-md)] border border-brand/30 bg-surface px-4 text-xs font-extrabold text-brand hover:bg-subtle"
                     >
                       <span>Buka & Periksa Hasil Kerja</span>
                       <ExternalLink className="h-4 w-4" aria-hidden="true" />
@@ -867,7 +866,7 @@ export const EmployerProjectsPage: React.FC = () => {
                     data-testid="approve-release-btn"
                     disabled={busy}
                     onClick={() => setReleaseConfirmContract(ctr)}
-                    className="flex min-h-[54px] items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-extrabold text-white hover:bg-emerald-800 transition-colors"
+                    className="flex min-h-[54px] items-center justify-center gap-2 rounded-[var(--radius-md)] bg-emerald-700 px-5 text-sm font-extrabold text-white hover:bg-emerald-800 transition-colors"
                   >
                     <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
                     <span>
@@ -880,7 +879,7 @@ export const EmployerProjectsPage: React.FC = () => {
                     data-testid="report-refund-btn"
                     disabled={busy}
                     onClick={() => setDisputeContract(ctr)}
-                    className="flex min-h-[54px] items-center justify-center gap-2 rounded-xl border border-status-error-text/30 bg-status-error-bg px-5 text-sm font-extrabold text-status-error-text hover:opacity-90 transition-colors"
+                    className="flex min-h-[54px] items-center justify-center gap-2 rounded-[var(--radius-md)] border border-status-error-text/30 bg-status-error-bg px-5 text-sm font-extrabold text-status-error-text hover:opacity-90 transition-colors"
                   >
                     <ShieldAlert className="h-5 w-5" aria-hidden="true" />
                     <span>
@@ -900,7 +899,7 @@ export const EmployerProjectsPage: React.FC = () => {
                       setRevisionContract(ctr);
                       setRevisionNote('');
                     }}
-                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 text-xs font-bold text-ink hover:bg-subtle"
+                    className="inline-flex min-h-[42px] items-center gap-2 rounded-[var(--radius-md)] border border-line-strong bg-surface px-4 text-xs font-bold text-ink hover:bg-subtle"
                   >
                     <RefreshCcw className="h-4 w-4" aria-hidden="true" />
                     <span>Minta Revisi (Dana Tetap Aman di {escrowLabel})</span>
@@ -924,7 +923,7 @@ export const EmployerProjectsPage: React.FC = () => {
       {activeTab === 'contracts' && (
         <div className="space-y-4">
           {unlockedTalents.length === 0 && employerContracts.length === 0 ? (
-            <div className="rounded-[20px] border border-line bg-surface p-10 text-center space-y-3">
+            <div className="rounded-[var(--radius-lg)] border border-line bg-surface p-10 text-center space-y-3">
               <h2 className="type-h2 text-ink">Belum ada kontrak atau pekerja terpilih</h2>
               <p className="text-sm text-muted">
                 Pilih pekerja di menu Cari Pekerja untuk mulai berdiskusi dan mengunci dana di {escrowLabel}.
@@ -932,13 +931,13 @@ export const EmployerProjectsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate('/employer/discover')}
-                className="min-h-[46px] rounded-xl bg-gold px-5 text-sm font-extrabold text-gold-fg"
+                className="min-h-[46px] rounded-[var(--radius-md)] bg-gold px-5 text-sm font-extrabold text-gold-fg"
               >
                 Cari Pekerja Sekarang
               </button>
             </div>
           ) : (
-            <div className="divide-y divide-line overflow-hidden rounded-[20px] border border-line bg-surface">
+            <div className="divide-y divide-line overflow-hidden rounded-[var(--radius-lg)] border border-line bg-surface">
               {employerContracts.map((ctr) => (
                 <div key={ctr.id} className="p-5 space-y-3">
                   <div className="flex flex-wrap items-start justify-between gap-4">
@@ -955,7 +954,7 @@ export const EmployerProjectsPage: React.FC = () => {
                   </div>
 
                   {ctr.escrowStatus === 'disputed' && ctr.dispute && (
-                    <div className="rounded-xl border border-status-error-text/25 bg-status-error-bg p-3 text-xs font-semibold text-status-error-text">
+                    <div className="rounded-[var(--radius-md)] border border-status-error-text/25 bg-status-error-bg p-3 text-xs font-semibold text-status-error-text">
                       <p className="font-extrabold">
                         Laporan Dalam Peninjauan · Dana {escrowLabel} Dibekukan
                       </p>
@@ -973,7 +972,7 @@ export const EmployerProjectsPage: React.FC = () => {
                           type="button"
                           disabled={busy}
                           onClick={() => setReleaseConfirmContract(ctr)}
-                          className="min-h-[42px] rounded-xl bg-emerald-700 px-4 text-xs font-extrabold text-white hover:bg-emerald-800"
+                          className="min-h-[42px] rounded-[var(--radius-md)] bg-emerald-700 px-4 text-xs font-extrabold text-white hover:bg-emerald-800"
                         >
                           {easyMode ? 'Pekerjaan Selesai (Cairkan Dana)' : 'Proyek Selesai'}
                         </button>
@@ -984,7 +983,7 @@ export const EmployerProjectsPage: React.FC = () => {
                             setRevisionContract(ctr);
                             setRevisionNote('');
                           }}
-                          className="min-h-[42px] rounded-xl border border-line-strong bg-surface px-4 text-xs font-bold text-ink hover:bg-subtle"
+                          className="min-h-[42px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-4 text-xs font-bold text-ink hover:bg-subtle"
                         >
                           Minta Revisi
                         </button>
@@ -995,7 +994,7 @@ export const EmployerProjectsPage: React.FC = () => {
                         type="button"
                         disabled={busy}
                         onClick={() => setDisputeContract(ctr)}
-                        className="min-h-[42px] rounded-xl border border-line bg-surface px-3.5 text-xs font-bold text-status-error-text hover:border-status-error-text/30 hover:bg-status-error-bg"
+                        className="min-h-[42px] rounded-[var(--radius-md)] border border-line bg-surface px-3.5 text-xs font-bold text-status-error-text hover:border-status-error-text/30 hover:bg-status-error-bg"
                       >
                         {easyMode ? 'Laporkan Masalah' : 'Ajukan Pengembalian / Report'}
                       </button>
@@ -1003,7 +1002,7 @@ export const EmployerProjectsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => navigate('/employer/chat')}
-                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-line bg-canvas px-3.5 text-xs font-bold text-ink hover:bg-subtle"
+                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-[var(--radius-md)] border border-line bg-canvas px-3.5 text-xs font-bold text-ink hover:bg-subtle"
                     >
                       <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>{easyMode ? 'Pesan' : 'Chat'}</span>
@@ -1028,7 +1027,7 @@ export const EmployerProjectsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => navigate('/employer/chat')}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line bg-canvas px-4 text-xs font-bold text-ink hover:bg-subtle"
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-md)] border border-line bg-canvas px-4 text-xs font-bold text-ink hover:bg-subtle"
                   >
                     <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
                     {easyMode ? 'Buka Pesan' : 'Buka Chat'}
@@ -1068,7 +1067,7 @@ export const EmployerProjectsPage: React.FC = () => {
 
           return (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-line bg-subtle p-4 space-y-2 text-sm">
+              <div className="rounded-[var(--radius-lg)] border border-line bg-subtle p-4 space-y-2 text-sm">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-ink">{pendingEscrowOpp.title}</span>
                   <OpportunityStatusBadge status={pendingEscrowOpp.status} easyMode={easyMode} />
@@ -1081,7 +1080,7 @@ export const EmployerProjectsPage: React.FC = () => {
               </div>
 
               {/* Token Cost + Escrow Cost Breakdown */}
-              <div className="rounded-2xl border border-line bg-canvas p-4 space-y-2 text-sm">
+              <div className="rounded-[var(--radius-lg)] border border-line bg-canvas p-4 space-y-2 text-sm">
                 <div className="flex justify-between gap-2">
                   <span className="text-muted">Biaya Tayang ({tierLabel})</span>
                   <span data-testid="modal-required-tokens" className="font-extrabold text-ink tabular-nums">
@@ -1126,7 +1125,7 @@ export const EmployerProjectsPage: React.FC = () => {
               </div>
 
               {/* Explicit Refund & Non-Refundable Token Policy */}
-              <div className="rounded-xl bg-subtle px-3.5 py-2.5 text-xs text-muted leading-relaxed">
+              <div className="rounded-[var(--radius-md)] bg-subtle px-3.5 py-2.5 text-xs text-muted leading-relaxed">
                 <strong className="text-ink">Transparansi Pembatalan:</strong> Jika proyek dibatalkan sebelum ada pekerja,{' '}
                 <strong className="text-ink">100% Dana {escrowLabel} dikembalikan</strong>. Biaya tayang{' '}
                 <strong className="text-ink">{requiredTokens} Token bersifat non-refundable</strong> (sudah termasuk akses terbuka semua pelamar; tidak hangus jika masih draf).
@@ -1137,7 +1136,7 @@ export const EmployerProjectsPage: React.FC = () => {
                 <div
                   role="alert"
                   data-testid="insufficient-tokens-box"
-                  className="rounded-2xl border border-status-error-text/25 bg-status-error-bg p-4 space-y-3 text-status-error-text"
+                  className="rounded-[var(--radius-lg)] border border-status-error-text/25 bg-status-error-bg p-4 space-y-3 text-status-error-text"
                 >
                   <p className="text-xs font-bold leading-relaxed">
                     {modalTokenError ||
@@ -1148,7 +1147,7 @@ export const EmployerProjectsPage: React.FC = () => {
                     data-testid="quick-buy-tokens-btn"
                     disabled={quickTopUpBusy}
                     onClick={() => void handleQuickBuyTokens(recommendedPackId)}
-                    className="w-full min-h-[44px] rounded-xl bg-gold px-4 text-xs font-extrabold text-gold-fg hover:bg-gold-hover shadow-xs"
+                    className="w-full min-h-[44px] rounded-[var(--radius-md)] bg-gold px-4 text-xs font-extrabold text-gold-fg hover:bg-gold-hover shadow-xs"
                   >
                     {quickTopUpBusy
                       ? 'Memproses Pembelian Token...'
@@ -1157,7 +1156,7 @@ export const EmployerProjectsPage: React.FC = () => {
                 </div>
               )}
 
-              <label className="flex items-start gap-3 rounded-xl border border-brand/40 bg-subtle p-3.5 text-xs font-semibold text-ink cursor-pointer">
+              <label className="flex items-start gap-3 rounded-[var(--radius-md)] border border-brand/40 bg-subtle p-3.5 text-xs font-semibold text-ink cursor-pointer">
                 <input
                   type="checkbox"
                   data-testid="prepublish-escrow-checkbox"
@@ -1179,7 +1178,7 @@ export const EmployerProjectsPage: React.FC = () => {
                     setPendingEscrowOpp(null);
                     setModalTokenError(null);
                   }}
-                  className="flex-1 min-h-[46px] rounded-xl border border-line bg-surface text-xs font-bold text-muted hover:text-ink"
+                  className="flex-1 min-h-[46px] rounded-[var(--radius-md)] border border-line bg-surface text-xs font-bold text-muted hover:text-ink"
                 >
                   Bayar Nanti (Tetap Draf)
                 </button>
@@ -1188,7 +1187,7 @@ export const EmployerProjectsPage: React.FC = () => {
                   data-testid="confirm-prepublish-escrow-btn"
                   disabled={!prePublishChecked || busy || !hasEnoughTokens}
                   onClick={handleConfirmPrePublishEscrow}
-                  className="flex-1 min-h-[46px] rounded-xl bg-gold text-xs font-extrabold text-gold-fg hover:bg-gold-hover"
+                  className="flex-1 min-h-[46px] rounded-[var(--radius-md)] bg-gold text-xs font-extrabold text-gold-fg hover:bg-gold-hover"
                 >
                   {busy ? 'Memproses...' : `Bayar & Tayangkan (${requiredTokens} Token)`}
                 </button>
@@ -1206,7 +1205,7 @@ export const EmployerProjectsPage: React.FC = () => {
       >
         {cancelRefundOpp && (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-status-error-text/25 bg-status-error-bg p-4 text-sm text-status-error-text space-y-1.5">
+            <div className="rounded-[var(--radius-lg)] border border-status-error-text/25 bg-status-error-bg p-4 text-sm text-status-error-text space-y-1.5">
               <p className="font-bold">Yakin ingin membatalkan "{cancelRefundOpp.title}"?</p>
               <p className="text-xs leading-relaxed">
                 {cancelRefundOpp.status === 'open'
@@ -1227,7 +1226,7 @@ export const EmployerProjectsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setCancelRefundOpp(null)}
-                className="flex-1 min-h-[44px] rounded-xl border border-line bg-surface text-sm font-bold text-ink"
+                className="flex-1 min-h-[44px] rounded-[var(--radius-md)] border border-line bg-surface text-sm font-bold text-ink"
               >
                 Kembali
               </button>
@@ -1235,7 +1234,7 @@ export const EmployerProjectsPage: React.FC = () => {
                 type="button"
                 disabled={busy}
                 onClick={handleConfirmCancelRefund}
-                className="flex-1 min-h-[44px] rounded-xl bg-rose-700 text-sm font-extrabold text-white hover:bg-rose-800"
+                className="flex-1 min-h-[44px] rounded-[var(--radius-md)] bg-rose-700 text-sm font-extrabold text-white hover:bg-rose-800"
               >
                 {busy ? 'Memproses...' : 'Ya, Batalkan & Refund'}
               </button>
@@ -1269,7 +1268,7 @@ export const EmployerProjectsPage: React.FC = () => {
             <p className="text-sm leading-relaxed text-muted">{selectedOpp.description}</p>
 
             {selectedOpp.status === 'pending_payment' && (
-              <div className="rounded-2xl border border-status-warning-text/25 bg-status-warning-bg p-4 text-xs text-status-warning-text space-y-2.5">
+              <div className="rounded-[var(--radius-lg)] border border-status-warning-text/25 bg-status-warning-bg p-4 text-xs text-status-warning-text space-y-2.5">
                 <p className="font-bold">
                   Proyek masih berstatus Menunggu Pembayaran dan belum terlihat oleh talenta.
                 </p>
@@ -1279,7 +1278,7 @@ export const EmployerProjectsPage: React.FC = () => {
                     setPrePublishChecked(false);
                     setPendingEscrowOpp(selectedOpp);
                   }}
-                  className="min-h-[40px] rounded-xl bg-brand px-4 text-xs font-extrabold text-brand-fg hover:bg-brand-hover"
+                  className="min-h-[40px] rounded-[var(--radius-md)] bg-brand px-4 text-xs font-extrabold text-brand-fg hover:bg-brand-hover"
                 >
                   Bayar {escrowLabel} & Tayangkan
                 </button>
@@ -1293,7 +1292,7 @@ export const EmployerProjectsPage: React.FC = () => {
                   Kontrak {escrowLabel} Terkait
                 </h3>
                 {selectedContracts.map((ctr) => (
-                  <div key={ctr.id} className="rounded-2xl border border-line bg-subtle p-4 space-y-3">
+                  <div key={ctr.id} className="rounded-[var(--radius-lg)] border border-line bg-subtle p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2 text-sm">
                       <span className="font-bold text-ink">{ctr.talentName}</span>
                       <EscrowStatusBadge status={ctr.escrowStatus} easyMode={easyMode} />
@@ -1315,7 +1314,7 @@ export const EmployerProjectsPage: React.FC = () => {
                           type="button"
                           disabled={busy}
                           onClick={() => setReleaseConfirmContract(ctr)}
-                          className="flex-1 min-h-[42px] rounded-xl bg-emerald-700 text-xs font-extrabold text-white hover:bg-emerald-800"
+                          className="flex-1 min-h-[42px] rounded-[var(--radius-md)] bg-emerald-700 text-xs font-extrabold text-white hover:bg-emerald-800"
                         >
                           {easyMode ? 'Pekerjaan Selesai' : 'Proyek Selesai'}
                         </button>
@@ -1323,7 +1322,7 @@ export const EmployerProjectsPage: React.FC = () => {
                           type="button"
                           disabled={busy}
                           onClick={() => setDisputeContract(ctr)}
-                          className="min-h-[42px] rounded-xl border border-line bg-surface px-3 text-xs font-bold text-status-error-text hover:bg-status-error-bg"
+                          className="min-h-[42px] rounded-[var(--radius-md)] border border-line bg-surface px-3 text-xs font-bold text-status-error-text hover:bg-status-error-bg"
                         >
                           Report
                         </button>
@@ -1340,18 +1339,18 @@ export const EmployerProjectsPage: React.FC = () => {
                   <Users className="h-4 w-4 text-brand-fresh" aria-hidden="true" />
                   Pelamar ({selectedApps.length})
                 </h3>
-                <span className="rounded-full bg-status-success-bg px-2.5 py-0.5 text-[11px] font-bold text-status-success-text">
+                <span className="rounded-[var(--radius-sm)] bg-status-success-bg px-2.5 py-0.5 text-[11px] font-bold text-status-success-text">
                   Identitas Terbuka Penuh (Termasuk {getOpportunityPostTokenCost(selectedOpp)} Token)
                 </span>
               </div>
 
-              <div className="rounded-xl border border-brand/25 bg-subtle px-3.5 py-2.5 text-xs text-muted leading-relaxed">
+              <div className="rounded-[var(--radius-md)] border border-brand/25 bg-subtle px-3.5 py-2.5 text-xs text-muted leading-relaxed">
                 Karena {getOpportunityPostTierLabel(selectedOpp, isId).toLowerCase()} ini ditayangkan dengan{' '}
                 <strong className="text-ink">{getOpportunityPostTokenCost(selectedOpp)} Token</strong>, nama lengkap, portofolio, dan ruang chat seluruh pelamar langsung terbuka tanpa biaya token tambahan.
               </div>
 
               {selectedApps.length === 0 ? (
-                <p className="rounded-xl bg-subtle p-4 text-center text-sm text-muted">
+                <p className="rounded-[var(--radius-md)] bg-subtle p-4 text-center text-sm text-muted">
                   Belum ada pelamar untuk proyek ini.
                 </p>
               ) : (
@@ -1368,7 +1367,7 @@ export const EmployerProjectsPage: React.FC = () => {
                     <div
                       key={app.id}
                       data-testid={`applicant-card-${app.id}`}
-                      className="rounded-2xl border border-line bg-surface p-4 space-y-3"
+                      className="rounded-[var(--radius-lg)] border border-line bg-surface p-4 space-y-3"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-3 min-w-0">
@@ -1381,7 +1380,7 @@ export const EmployerProjectsPage: React.FC = () => {
                               {app.talentVerified && (
                                 <span
                                   title="Terverifikasi"
-                                  className="inline-flex items-center gap-0.5 rounded-full bg-status-success-bg px-1.5 py-0.5 text-[10px] font-bold text-status-success-text"
+                                  className="inline-flex items-center gap-0.5 rounded-[var(--radius-sm)] bg-status-success-bg px-1.5 py-0.5 text-[10px] font-bold text-status-success-text"
                                 >
                                   <BadgeCheck className="h-3 w-3" aria-hidden="true" />
                                   Terverifikasi
@@ -1413,7 +1412,7 @@ export const EmployerProjectsPage: React.FC = () => {
                           </div>
                         </div>
 
-                        <span className="shrink-0 rounded-full bg-subtle px-2.5 py-0.5 text-xs font-bold text-ink">
+                        <span className="shrink-0 rounded-[var(--radius-sm)] bg-subtle px-2.5 py-0.5 text-xs font-bold text-ink">
                           {app.status === 'shortlisted'
                             ? easyMode
                               ? 'Calon Pilihan'
@@ -1437,7 +1436,7 @@ export const EmployerProjectsPage: React.FC = () => {
                       </div>
 
                       {/* Applicant Pitch */}
-                      <p className="rounded-xl bg-canvas px-3 py-2.5 text-xs leading-relaxed text-ink/90">
+                      <p className="rounded-[var(--radius-md)] bg-canvas px-3 py-2.5 text-xs leading-relaxed text-ink/90">
                         “{app.pitch}”
                       </p>
 
@@ -1448,7 +1447,7 @@ export const EmployerProjectsPage: React.FC = () => {
                             href={app.portfolioLink}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-line bg-canvas px-3 text-xs font-bold text-brand hover:bg-subtle"
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--radius-md)] border border-line bg-canvas px-3 text-xs font-bold text-brand hover:bg-subtle"
                           >
                             <span>Lihat Portofolio</span>
                             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1459,7 +1458,7 @@ export const EmployerProjectsPage: React.FC = () => {
                           data-testid={`chat-applicant-${app.id}`}
                           disabled={busy}
                           onClick={() => void handleOpenApplicantChat(app)}
-                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-brand/35 bg-surface px-3 text-xs font-bold text-brand hover:bg-subtle"
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--radius-md)] border border-brand/35 bg-surface px-3 text-xs font-bold text-brand hover:bg-subtle"
                         >
                           <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>
@@ -1475,7 +1474,7 @@ export const EmployerProjectsPage: React.FC = () => {
                             type="button"
                             disabled={busy}
                             onClick={() => void handleAcceptApplicantAndChat(app)}
-                            className="flex-1 min-h-[42px] rounded-xl border border-brand/40 bg-brand-soft/60 px-3 text-xs font-bold text-brand hover:bg-brand-soft transition-colors"
+                            className="flex-1 min-h-[42px] rounded-[var(--radius-md)] border border-brand/40 bg-brand-soft/60 px-3 text-xs font-bold text-brand hover:bg-brand-soft transition-colors"
                           >
                             {easyMode ? 'ACC & Buka Pesan (Gratis)' : 'ACC Pelamar & Buka Chat (0 Token)'}
                           </button>
@@ -1486,7 +1485,7 @@ export const EmployerProjectsPage: React.FC = () => {
                             data-testid={`cancel-shortlist-${app.id}`}
                             disabled={busy}
                             onClick={() => setCancelShortlistApp(app)}
-                            className="flex-1 min-h-[42px] rounded-xl border border-line bg-surface px-3 text-xs font-bold text-status-error-text hover:bg-status-error-bg"
+                            className="flex-1 min-h-[42px] rounded-[var(--radius-md)] border border-line bg-surface px-3 text-xs font-bold text-status-error-text hover:bg-status-error-bg"
                           >
                             {easyMode ? 'Batal Calon Pilihan' : 'Batal Shortlist'}
                           </button>
@@ -1495,7 +1494,7 @@ export const EmployerProjectsPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => void handleOpenApplicantChat(app)}
-                            className="flex-1 min-h-[42px] rounded-xl border border-brand/40 bg-brand-soft/60 px-3 text-xs font-bold text-brand hover:bg-brand-soft"
+                            className="flex-1 min-h-[42px] rounded-[var(--radius-md)] border border-brand/40 bg-brand-soft/60 px-3 text-xs font-bold text-brand hover:bg-brand-soft"
                           >
                             Lowongan Pasif (Non-Escrow) · Lanjut Rekrut di Luar Platform
                           </button>
@@ -1508,7 +1507,7 @@ export const EmployerProjectsPage: React.FC = () => {
                               setHireEscrowChecked(false);
                               setHireConfirmTarget({ app, opp: selectedOpp });
                             }}
-                            className="flex-1 min-h-[42px] rounded-xl bg-gold px-3 text-xs font-extrabold text-gold-fg hover:bg-gold-hover"
+                            className="flex-1 min-h-[42px] rounded-[var(--radius-md)] bg-gold px-3 text-xs font-extrabold text-gold-fg hover:bg-gold-hover"
                           >
                             {easyMode ? 'Pilih & Kunci Dana' : 'Hire & Buka Escrow'}
                           </button>
@@ -1516,7 +1515,7 @@ export const EmployerProjectsPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => void handleOpenApplicantChat(app)}
-                            className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1 rounded-xl bg-brand text-xs font-bold text-brand-fg"
+                            className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1 rounded-[var(--radius-md)] bg-brand text-xs font-bold text-brand-fg"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Terpilih · Buka Chat</span>
@@ -1550,7 +1549,7 @@ export const EmployerProjectsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setCancelShortlistApp(null)}
-                className="flex-1 min-h-[44px] rounded-xl border border-line bg-surface text-sm font-bold text-ink"
+                className="flex-1 min-h-[44px] rounded-[var(--radius-md)] border border-line bg-surface text-sm font-bold text-ink"
               >
                 Tidak
               </button>
@@ -1558,7 +1557,7 @@ export const EmployerProjectsPage: React.FC = () => {
                 type="button"
                 disabled={busy}
                 onClick={handleConfirmCancelShortlist}
-                className="flex-1 min-h-[44px] rounded-xl bg-rose-700 text-sm font-extrabold text-white hover:bg-rose-800"
+                className="flex-1 min-h-[44px] rounded-[var(--radius-md)] bg-rose-700 text-sm font-extrabold text-white hover:bg-rose-800"
               >
                 {busy ? 'Memproses...' : 'Ya, Batalkan'}
               </button>
@@ -1579,7 +1578,7 @@ export const EmployerProjectsPage: React.FC = () => {
           const bd = calculateEscrowBreakdown(opp.budgetMinor);
           return (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-line bg-subtle p-4 space-y-2 text-sm">
+              <div className="rounded-[var(--radius-lg)] border border-line bg-subtle p-4 space-y-2 text-sm">
                 <div className="flex justify-between gap-4">
                   <span className="text-muted">Nama Talenta</span>
                   <span className="font-bold text-ink text-right">
@@ -1608,7 +1607,7 @@ export const EmployerProjectsPage: React.FC = () => {
                 </div>
               </div>
 
-              <label className="flex items-start gap-3 rounded-xl border border-brand/40 bg-canvas p-3.5 text-xs font-semibold text-ink cursor-pointer">
+              <label className="flex items-start gap-3 rounded-[var(--radius-md)] border border-brand/40 bg-canvas p-3.5 text-xs font-semibold text-ink cursor-pointer">
                 <input
                   type="checkbox"
                   checked={hireEscrowChecked}
@@ -1627,7 +1626,7 @@ export const EmployerProjectsPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setHireConfirmTarget(null)}
-                  className="flex-1 min-h-[46px] rounded-xl border border-line bg-surface text-sm font-bold text-ink"
+                  className="flex-1 min-h-[46px] rounded-[var(--radius-md)] border border-line bg-surface text-sm font-bold text-ink"
                 >
                   Batal
                 </button>
@@ -1635,7 +1634,7 @@ export const EmployerProjectsPage: React.FC = () => {
                   type="button"
                   disabled={!hireEscrowChecked || busy}
                   onClick={handleConfirmHireWithEscrow}
-                  className="flex-1 min-h-[46px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+                  className="flex-1 min-h-[46px] rounded-[var(--radius-md)] bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
                 >
                   {busy ? 'Mengunci Dana...' : `Konfirmasi & Buka ${escrowLabel}`}
                 </button>
@@ -1653,7 +1652,7 @@ export const EmployerProjectsPage: React.FC = () => {
       >
         {releaseConfirmContract && (
           <div className="space-y-4">
-            <div className="flex items-start gap-3 rounded-2xl border border-status-warning-text/25 bg-status-warning-bg p-4 text-sm text-status-warning-text">
+            <div className="flex items-start gap-3 rounded-[var(--radius-lg)] border border-status-warning-text/25 bg-status-warning-bg p-4 text-sm text-status-warning-text">
               <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
               <p className="font-semibold leading-relaxed">
                 Pastikan hasil kerja sudah sesuai. Dana sebesar{' '}
@@ -1668,7 +1667,7 @@ export const EmployerProjectsPage: React.FC = () => {
                 <strong>tidak dapat ditarik kembali</strong>.
               </p>
             </div>
-            <div className="rounded-xl border border-line bg-subtle p-3.5 text-xs space-y-1">
+            <div className="rounded-[var(--radius-md)] border border-line bg-subtle p-3.5 text-xs space-y-1">
               <p className="font-bold text-ink">{releaseConfirmContract.title}</p>
               <p className="text-muted">Penerima: {releaseConfirmContract.talentName}</p>
               <p className="text-status-success-text font-semibold">
@@ -1679,7 +1678,7 @@ export const EmployerProjectsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setReleaseConfirmContract(null)}
-                className="flex-1 min-h-[48px] rounded-xl border border-line bg-surface text-sm font-bold text-ink"
+                className="flex-1 min-h-[48px] rounded-[var(--radius-md)] border border-line bg-surface text-sm font-bold text-ink"
               >
                 Periksa Lagi
               </button>
@@ -1688,7 +1687,7 @@ export const EmployerProjectsPage: React.FC = () => {
                 data-testid="confirm-release-final-btn"
                 disabled={busy}
                 onClick={handleConfirmRelease}
-                className="flex-1 min-h-[48px] rounded-xl bg-emerald-700 text-sm font-extrabold text-white hover:bg-emerald-800"
+                className="flex-1 min-h-[48px] rounded-[var(--radius-md)] bg-emerald-700 text-sm font-extrabold text-white hover:bg-emerald-800"
               >
                 {busy ? 'Mencairkan...' : 'Ya, Selesai & Cairkan Dana'}
               </button>
@@ -1717,21 +1716,21 @@ export const EmployerProjectsPage: React.FC = () => {
                 value={revisionNote}
                 onChange={(e) => setRevisionNote(e.target.value)}
                 placeholder="Contoh: Mohon perbesar ukuran font harga di poster dan ubah warna tombol menjadi hijau olive..."
-                className="w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink"
+                className="w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink"
               />
             </div>
             <div className="flex gap-3">
               <button
                 type="button"
                 onClick={() => setRevisionContract(null)}
-                className="flex-1 min-h-[46px] rounded-xl border border-line bg-surface text-sm font-bold text-ink"
+                className="flex-1 min-h-[46px] rounded-[var(--radius-md)] border border-line bg-surface text-sm font-bold text-ink"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={busy || revisionNote.trim().length < 5}
-                className="flex-1 min-h-[46px] rounded-xl bg-brand text-sm font-extrabold text-brand-fg hover:bg-brand-hover"
+                className="flex-1 min-h-[46px] rounded-[var(--radius-md)] bg-brand text-sm font-extrabold text-brand-fg hover:bg-brand-hover"
               >
                 {busy ? 'Mengirim...' : 'Kirim Permintaan Revisi'}
               </button>
@@ -1790,7 +1789,7 @@ export const EmployerProjectsPage: React.FC = () => {
       >
         {deleteOppTarget && (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-status-error-text/25 bg-status-error-bg p-4 text-sm text-status-error-text space-y-1.5">
+            <div className="rounded-[var(--radius-lg)] border border-status-error-text/25 bg-status-error-bg p-4 text-sm text-status-error-text space-y-1.5">
               <p className="font-bold">Yakin ingin menghapus &ldquo;{deleteOppTarget.title}&rdquo;?</p>
               <p className="text-xs leading-relaxed">
                 Proyek dan daftar pelamar terkait akan dihapus dari daftar UMKM maupun feed Talenta.

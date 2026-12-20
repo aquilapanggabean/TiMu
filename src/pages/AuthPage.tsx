@@ -40,6 +40,9 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
     signInWithAccount,
     verifyEmailOtp,
     resendEmailOtp,
+    signInWithGoogle,
+    requestPasswordReset,
+    resetPasswordWithOtp,
     demoPresets,
     signInWithDemoPreset,
   } = useWorkspace();
@@ -69,6 +72,32 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
   const [devOtpPreview, setDevOtpPreview] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
 
+  // Forgot / Reset password step state
+  const [forgotStep, setForgotStep] = useState<'none' | 'email' | 'reset'>('none');
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [resetInfoMsg, setResetInfoMsg] = useState<string | null>(null);
+  const [resetDevOtp, setResetDevOtp] = useState<string | null>(null);
+  const [successBanner, setSuccessBanner] = useState<string | null>(null);
+
+  // Google Sign-In state (auto-discovers client ID from backend /api/auth/challenge or VITE_GOOGLE_CLIENT_ID)
+  const envGoogleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+  const [googleClientId, setGoogleClientId] = useState<string>(envGoogleClientId);
+  const googleBtnRef = useRef<HTMLDivElement | null>(null);
+  const selectedRoleRef = useRef<WorkspaceMode>(selectedRole);
+  selectedRoleRef.current = selectedRole;
+
+  const handleChallengeMeta = React.useCallback(
+    (meta: { googleClientId?: string }) => {
+      if (!envGoogleClientId && meta.googleClientId) {
+        setGoogleClientId(meta.googleClientId.trim());
+      }
+    },
+    [envGoogleClientId]
+  );
+
   useEffect(() => {
     if (resendCooldown <= 0) return;
     const t = window.setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
@@ -79,6 +108,84 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
   const hasLetter = /[A-Za-z]/.test(password);
   const hasNumber = /\d/.test(password);
   const passwordStrongEnough = hasMinLen && hasLetter && hasNumber;
+
+  const newHasMinLen = newPassword.length >= 8;
+  const newHasLetter = /[A-Za-z]/.test(newPassword);
+  const newHasNumber = /\d/.test(newPassword);
+  const newPasswordStrongEnough = newHasMinLen && newHasLetter && newHasNumber;
+
+  useEffect(() => {
+    if (!googleClientId || otpPendingEmail || forgotStep !== 'none') return;
+    let cancelled = false;
+
+    const mountGoogleButton = () => {
+      const g = (window as unknown as {
+        google?: {
+          accounts?: {
+            id?: {
+              initialize: (cfg: {
+                client_id: string;
+                callback: (resp: { credential?: string }) => void;
+              }) => void;
+              renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
+            };
+          };
+        };
+      }).google;
+      if (cancelled || !g?.accounts?.id || !googleBtnRef.current) return;
+      g.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: async (resp: { credential?: string }) => {
+          const idToken = resp?.credential;
+          if (!idToken || submittingRef.current) return;
+          submittingRef.current = true;
+          setSubmitting(true);
+          setStatusMessage(null);
+          try {
+            const res = await signInWithGoogle(idToken, selectedRoleRef.current);
+            if (res.ok) {
+              navigateAfterAuth(res.activeMode, res.isDualMode);
+            } else {
+              setStatusMessage(res.error || 'Gagal masuk dengan akun Google.');
+            }
+          } finally {
+            submittingRef.current = false;
+            setSubmitting(false);
+          }
+        },
+      });
+      googleBtnRef.current.innerHTML = '';
+      g.accounts.id.renderButton(googleBtnRef.current, {
+        theme: 'outline',
+        size: 'large',
+        width: 360,
+        text: mode === 'signup' ? 'signup_with' : 'signin_with',
+        shape: 'rectangular',
+        locale: 'id',
+      });
+    };
+
+    const existing = document.querySelector<HTMLScriptElement>('script[data-timu-gsi]');
+    if (existing && (window as unknown as { google?: unknown }).google) {
+      mountGoogleButton();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.setAttribute('data-timu-gsi', 'true');
+    script.onload = mountGoogleButton;
+    document.head.appendChild(script);
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [googleClientId, mode, otpPendingEmail, forgotStep, signInWithGoogle]);
 
   useEffect(() => {
     const param = searchParams.get('role');
@@ -241,6 +348,92 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
     }
   };
 
+  const handleForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submittingRef.current) return;
+    setStatusMessage(null);
+    setSuccessBanner(null);
+
+    const targetEmail = resetEmail.trim().toLowerCase();
+    if (!targetEmail.includes('@') || !targetEmail.includes('.')) {
+      setStatusMessage('Masukkan alamat email yang valid (contoh: nama@email.com).');
+      return;
+    }
+    if (!IS_DEMO_MODE && !humanPayload) {
+      setStatusMessage('Harap selesaikan verifikasi "Saya bukan robot" terlebih dahulu.');
+      return;
+    }
+
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      const res = await requestPasswordReset(targetEmail, humanPayload);
+      if (res.ok) {
+        setResetEmail(targetEmail);
+        setResetCode('');
+        setNewPassword('');
+        setResetInfoMsg(
+          res.message ||
+            'Jika email terdaftar di TiMu, kode reset kata sandi 6 digit telah dikirim.'
+        );
+        setResetDevOtp(res.devOtpCode || null);
+        setResendCooldown(60);
+        setForgotStep('reset');
+        setCaptchaResetNonce((n) => n + 1);
+        setHumanPayload(null);
+      } else {
+        setCaptchaResetNonce((n) => n + 1);
+        setHumanPayload(null);
+        setStatusMessage(res.error || 'Gagal mengirim kode reset kata sandi.');
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const handleResetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submittingRef.current) return;
+    setStatusMessage(null);
+
+    const cleanCode = resetCode.replace(/\D/g, '').slice(0, 6);
+    if (cleanCode.length !== 6) {
+      setStatusMessage('Masukkan 6 digit kode reset dari email Anda.');
+      return;
+    }
+    if (!newPasswordStrongEnough) {
+      setStatusMessage(
+        'Kata sandi baru wajib minimal 8 karakter dengan kombinasi huruf dan angka.'
+      );
+      return;
+    }
+
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      const res = await resetPasswordWithOtp(resetEmail, cleanCode, newPassword);
+      if (res.ok) {
+        setEmail(resetEmail);
+        setPassword('');
+        setForgotStep('none');
+        setResetCode('');
+        setNewPassword('');
+        setResetDevOtp(null);
+        setSuccessBanner(
+          res.message || 'Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru.'
+        );
+        setCaptchaResetNonce((n) => n + 1);
+        setHumanPayload(null);
+      } else {
+        setStatusMessage(res.error || 'Kode reset tidak valid atau sudah kedaluwarsa.');
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     await submitForRole(selectedRole);
@@ -261,73 +454,61 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
 
   return (
     <div className="min-h-screen bg-canvas text-ink grid grid-cols-1 lg:grid-cols-12">
-      {/* Left 5/12 Deep Navy Panel (#0F172A — Figma P3 node 10:511) */}
-      <aside className="hidden lg:flex lg:col-span-5 flex-col justify-between bg-[#0F172A] text-white p-10 xl:p-14">
-        <div className="space-y-5">
+      {/* Left 5/12 Deep Navy Editorial Panel */}
+      <aside className="hidden lg:flex lg:col-span-5 flex-col justify-between bg-[#0F172A] text-white p-12 xl:p-16">
+        <div>
           <Link
             to="/"
-            className="inline-flex min-h-[44px] items-center gap-2 type-label-ui text-[#94A3B8] hover:text-white transition-colors"
+            className="inline-flex min-h-[44px] items-center gap-2 type-label-ui text-white/65 hover:text-white transition-colors"
           >
             <ArrowLeft className="h-4 w-4" weight="bold" aria-hidden="true" />
             <span>Kembali ke Beranda</span>
           </Link>
-
-          <p className="type-label-ui text-[#34D399]">
-            TiMu · Rekening Bersama UMKM &amp; Talenta
-          </p>
-
-          <h2 className="type-h1 text-white max-w-[468px]">
-            Kolaborasi aman dengan dana terkunci sejak hari pertama.
-          </h2>
-
-          <p className="type-body text-[#94A3B8] max-w-[468px]">
-            Setiap proyek didanai pra-tayang, ditinjau hingga{' '}
-            <span className="font-mono-num font-semibold text-white">3×24 jam</span>, dan
-            diakhiri sertifikat QR terverifikasi publik.
-          </p>
         </div>
 
-        {/* 3 Escrow / PII Guarantees (Figma node 10:518) */}
-        <div className="my-8 space-y-3.5 max-w-[468px]">
-          <div className="rounded-[var(--radius-md)] border border-[#475569] bg-[#0F172A] px-[18px] py-3.5 space-y-1">
-            <p className="type-label-ui text-white">
-              <span className="font-mono-num">100%</span> Escrow Pra-Tayang
-            </p>
-            <p className="type-body-sm text-[#94A3B8]">
-              Dana dikunci di PJP berizin sebelum brief dikerjakan.
-            </p>
-          </div>
-
-          <div className="rounded-[var(--radius-md)] border border-[#475569] bg-[#0F172A] px-[18px] py-3.5 space-y-1">
-            <p className="type-label-ui text-white">
-              Seleksi Tanpa Bias (<span className="font-mono-num">TM-XXXX</span>)
-            </p>
-            <p className="type-body-sm text-[#94A3B8]">
-              Penilaian berdasarkan portofolio &amp; skill nyata.
+        <div className="space-y-10 max-w-[420px]">
+          <div className="space-y-4">
+            <h2 className="type-h1 text-white leading-[1.15] tracking-tight">
+              Kolaborasi aman dengan dana terkunci sejak hari pertama.
+            </h2>
+            <p className="type-body text-white/70 leading-relaxed">
+              Setiap proyek didanai sebelum brief dimulai, ditinjau hingga 3×24 jam, dan ditutup dengan sertifikat QR yang bisa diverifikasi publik.
             </p>
           </div>
 
-          <div className="rounded-[var(--radius-md)] border border-[#475569] bg-[#0F172A] px-[18px] py-3.5 space-y-1">
-            <p className="type-label-ui text-white">
-              Hak Talenta <span className="font-mono-num">90%</span> &amp; Sertifikat QR
-            </p>
-            <p className="type-body-sm text-[#94A3B8]">
-              Pencairan langsung dengan bukti portofolio terverifikasi.
-            </p>
-          </div>
+          <dl className="divide-y divide-white/10 border-y border-white/10">
+            <div className="py-4">
+              <dt className="text-sm font-semibold text-white">Escrow pra-tayang 100%</dt>
+              <dd className="mt-0.5 text-sm text-white/60">
+                Dana dikunci di PJP berizin sebelum pekerjaan dimulai.
+              </dd>
+            </div>
+            <div className="py-4">
+              <dt className="text-sm font-semibold text-white">Seleksi tanpa bias</dt>
+              <dd className="mt-0.5 text-sm text-white/60">
+                Talenta tampil dengan kode anonim, dinilai dari portofolio nyata.
+              </dd>
+            </div>
+            <div className="py-4">
+              <dt className="text-sm font-semibold text-white">Hak talenta 90%</dt>
+              <dd className="mt-0.5 text-sm text-white/60">
+                Pencairan langsung disertai bukti sertifikat terverifikasi.
+              </dd>
+            </div>
+          </dl>
         </div>
 
-        <p className="type-body-sm text-[#94A3B8]">
-          PII terenkripsi AES-256-GCM ·{' '}
-          <Link to="/legal/privacy" className="text-[#CBD5E1] hover:text-white underline">
+        <p className="text-xs text-white/50">
+          Data pribadi terenkripsi AES-256-GCM ·{' '}
+          <Link to="/legal/privacy" className="text-white/75 hover:text-white underline underline-offset-4">
             Kebijakan Privasi
           </Link>
         </p>
       </aside>
 
-      {/* Right 7/12 Form Panel (Figma P3 node 10:529) */}
-      <main className="lg:col-span-7 flex flex-col justify-center px-5 py-8 sm:px-8 lg:px-14">
-        <div className="mx-auto w-full max-w-[440px] space-y-4">
+      {/* Right 7/12 Clean Editorial Form Panel */}
+      <main className="lg:col-span-7 flex flex-col justify-center px-6 py-10 sm:px-10 lg:px-16">
+        <div className="mx-auto w-full max-w-[400px] space-y-6">
           {/* Mobile Back Link */}
           <div className="flex items-center justify-between gap-3 lg:hidden">
             <Link
@@ -339,24 +520,31 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
             </Link>
           </div>
 
-          {/* Auth Card */}
-          <div className="rounded-[var(--radius-xl)] border border-line-subtle bg-surface p-7 sm:p-8 shadow-card space-y-[18px]">
+          <div className="space-y-6">
             <TimuLogo showTagline />
 
             <div className="space-y-1.5">
-              <h1 className="type-h2 text-ink">
+              <h1 className="type-h2 text-ink tracking-tight">
                 {otpPendingEmail
-                  ? 'Verifikasi Email Anda'
+                  ? 'Verifikasi Email'
+                  : forgotStep === 'email'
+                  ? 'Lupa Kata Sandi'
+                  : forgotStep === 'reset'
+                  ? 'Buat Kata Sandi Baru'
                   : mode === 'signup'
                   ? 'Buat Akun TiMu'
-                  : 'Masuk ke Ruang Kerja TiMu'}
+                  : 'Masuk ke TiMu'}
               </h1>
               <p className="type-body-sm text-caption">
                 {otpPendingEmail
-                  ? `Masukkan kode OTP 6 digit yang dikirim ke ${otpPendingEmail} untuk mengaktifkan akun & bonus Token awal.`
+                  ? `Masukkan kode 6 digit yang dikirim ke ${otpPendingEmail}.`
+                  : forgotStep === 'email'
+                  ? 'Masukkan email terdaftar. Kami kirimkan kode OTP 6 digit untuk mereset kata sandi.'
+                  : forgotStep === 'reset'
+                  ? `Masukkan kode 6 digit yang dikirim ke ${resetEmail} beserta kata sandi baru.`
                   : mode === 'signup'
-                  ? 'Pilih peran akun Anda (Talenta atau UMKM). Peran lainnya dapat ditambahkan kapan saja di ruang kerja.'
-                  : 'Pilih masuk sebagai pemilik UMKM atau beralih ke mode Talenta.'}
+                  ? 'Pilih peran awal Anda. Peran lain bisa diaktifkan kapan saja.'
+                  : 'Masuk dengan email atau akun Google Anda.'}
               </p>
             </div>
 
@@ -370,7 +558,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                 {devOtpPreview && (
                   <div className="rounded-[var(--radius-md)] border border-emerald-accent/40 bg-emerald-soft p-3 text-xs text-emerald-ink">
                     <strong>Mode Dev Lokal (tanpa API key email):</strong> Kode OTP Anda:{' '}
-                    <span className="font-mono-num text-sm font-extrabold tracking-widest">
+                    <span className="tabular-nums text-sm font-extrabold tracking-widest">
                       {devOtpPreview}
                     </span>
                   </div>
@@ -386,7 +574,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                   value={otpCode}
                   onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder="000000"
-                  className="font-mono-num text-center text-xl font-extrabold tracking-[0.4em]"
+                  className="tabular-nums text-center text-xl font-extrabold tracking-[0.4em]"
                 />
 
                 {statusMessage && (
@@ -436,8 +624,202 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                   </button>
                 </div>
               </form>
+            ) : forgotStep === 'email' ? (
+              <form onSubmit={handleForgotSubmit} noValidate className="space-y-4">
+                <InputField
+                  id="forgot-email"
+                  label="Alamat email terdaftar"
+                  type="email"
+                  required
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  placeholder="nama@email.com"
+                />
+
+                <HumanVerificationBox
+                  resetNonce={captchaResetNonce}
+                  onChange={setHumanPayload}
+                  onChallengeMeta={handleChallengeMeta}
+                />
+
+                {statusMessage && (
+                  <div
+                    role="alert"
+                    className="rounded-[var(--radius-md)] bg-status-error-bg px-3.5 py-2.5 type-body-sm font-semibold text-status-error-text"
+                  >
+                    {statusMessage}
+                  </div>
+                )}
+
+                <Button
+                  type="submit"
+                  variant="brand"
+                  disabled={submitting}
+                  className="w-full"
+                >
+                  {submitting ? 'Mengirim Kode...' : 'Kirim Kode Reset'}
+                </Button>
+
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => {
+                    setForgotStep('none');
+                    setStatusMessage(null);
+                    setCaptchaResetNonce((n) => n + 1);
+                    setHumanPayload(null);
+                  }}
+                  className="w-full text-center type-label-ui text-caption hover:text-ink transition-colors"
+                >
+                  Kembali ke Halaman Masuk
+                </button>
+              </form>
+            ) : forgotStep === 'reset' ? (
+              <form onSubmit={handleResetSubmit} noValidate className="space-y-4">
+                <div className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-brand/30 bg-brand-soft/70 p-3.5 text-xs text-ink">
+                  <EnvelopeSimple className="mt-0.5 h-4 w-4 shrink-0 text-brand" weight="duotone" aria-hidden="true" />
+                  <p>{resetInfoMsg || 'Periksa kotak masuk atau folder Spam pada email Anda.'}</p>
+                </div>
+
+                {resetDevOtp && (
+                  <div className="rounded-[var(--radius-md)] border border-emerald-accent/40 bg-emerald-soft p-3 text-xs text-emerald-ink">
+                    <strong>Mode Dev Lokal (tanpa API key email):</strong> Kode Reset Anda:{' '}
+                    <span className="tabular-nums text-sm font-extrabold tracking-widest">
+                      {resetDevOtp}
+                    </span>
+                  </div>
+                )}
+
+                <InputField
+                  id="reset-otp-code"
+                  label="Kode Reset 6 Digit"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={resetCode}
+                  onChange={(e) => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="000000"
+                  className="tabular-nums text-center text-xl font-extrabold tracking-[0.4em]"
+                />
+
+                <InputField
+                  id="reset-new-password"
+                  label="Kata sandi baru"
+                  type={showNewPassword ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Minimal 8 karakter (huruf & angka)"
+                  rightSlot={
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword((prev) => !prev)}
+                      aria-label={
+                        showNewPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'
+                      }
+                      className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-sm)] text-caption hover:text-ink transition-colors"
+                    >
+                      {showNewPassword ? (
+                        <EyeSlash className="h-4 w-4" weight="bold" aria-hidden="true" />
+                      ) : (
+                        <Eye className="h-4 w-4" weight="bold" aria-hidden="true" />
+                      )}
+                    </button>
+                  }
+                />
+
+                <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
+                  <span
+                    className={`rounded-[var(--radius-sm)] px-2.5 py-0.5 ${
+                      newHasMinLen
+                        ? 'bg-emerald-soft text-emerald-ink'
+                        : 'bg-subtle text-muted'
+                    }`}
+                  >
+                    {newHasMinLen ? '✓' : '•'} Minimal 8 karakter
+                  </span>
+                  <span
+                    className={`rounded-[var(--radius-sm)] px-2.5 py-0.5 ${
+                      newHasLetter
+                        ? 'bg-emerald-soft text-emerald-ink'
+                        : 'bg-subtle text-muted'
+                    }`}
+                  >
+                    {newHasLetter ? '✓' : '•'} Mengandung huruf
+                  </span>
+                  <span
+                    className={`rounded-[var(--radius-sm)] px-2.5 py-0.5 ${
+                      newHasNumber
+                        ? 'bg-emerald-soft text-emerald-ink'
+                        : 'bg-subtle text-muted'
+                    }`}
+                  >
+                    {newHasNumber ? '✓' : '•'} Mengandung angka
+                  </span>
+                </div>
+
+                {statusMessage && (
+                  <div
+                    role="alert"
+                    className="rounded-[var(--radius-md)] bg-status-error-bg px-3.5 py-2.5 type-body-sm font-semibold text-status-error-text"
+                  >
+                    {statusMessage}
+                  </div>
+                )}
+
+                <Button
+                  type="submit"
+                  variant="brand"
+                  disabled={submitting || resetCode.length !== 6 || !newPasswordStrongEnough}
+                  className="w-full"
+                >
+                  <ShieldCheck className="h-4 w-4" weight="bold" aria-hidden="true" />
+                  <span>{submitting ? 'Menyimpan...' : 'Simpan Kata Sandi Baru'}</span>
+                </Button>
+
+                <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => {
+                      setForgotStep('email');
+                      setResetCode('');
+                      setStatusMessage(null);
+                      setCaptchaResetNonce((n) => n + 1);
+                      setHumanPayload(null);
+                    }}
+                    className="font-bold text-brand hover:underline disabled:opacity-50"
+                  >
+                    Kirim Ulang Kode
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => {
+                      setForgotStep('none');
+                      setStatusMessage(null);
+                      setCaptchaResetNonce((n) => n + 1);
+                      setHumanPayload(null);
+                    }}
+                    className="font-semibold text-muted hover:text-ink"
+                  >
+                    Kembali ke Login
+                  </button>
+                </div>
+              </form>
             ) : (
             <>
+
+            {successBanner && (
+              <div
+                role="status"
+                className="rounded-[var(--radius-md)] border border-emerald-accent/40 bg-emerald-soft px-3.5 py-2.5 type-body-sm font-semibold text-emerald-ink"
+              >
+                {successBanner}
+              </div>
+            )}
 
             {nextPath?.startsWith('/admin') && (
               <div className="rounded-[var(--radius-md)] bg-brand-soft p-3.5 type-body-sm font-semibold text-brand">
@@ -449,7 +831,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
               <div
                 role="radiogroup"
                 aria-label="Peran awal"
-                className="grid grid-cols-2 gap-2.5"
+                className="grid grid-cols-2 border-b border-line-subtle"
               >
                 <button
                   type="button"
@@ -457,19 +839,14 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                   data-testid="auth-role-employer"
                   aria-checked={selectedRole === 'employer'}
                   onClick={() => handleSelectRole('employer')}
-                  className={`flex min-h-[60px] flex-col items-start justify-center rounded-[var(--radius-md)] border p-3 text-left transition-colors ${
+                  className={`flex min-h-[48px] flex-col items-start justify-center border-b-2 pb-2.5 text-left transition-colors ${
                     selectedRole === 'employer'
-                      ? 'border-brand bg-brand-soft text-ink'
-                      : 'border-line-subtle bg-canvas text-muted hover:text-ink'
+                      ? 'border-ink text-ink'
+                      : 'border-transparent text-muted hover:text-ink'
                   }`}
                 >
-                  <span className="flex items-center gap-1.5 type-label-ui text-ink">
-                    <Briefcase className="h-4 w-4 text-brand" weight="duotone" aria-hidden="true" />
-                    UMKM
-                  </span>
-                  <span className="mt-0.5 text-[11px] text-caption">
-                    Bonus <span className="font-mono-num font-semibold">3 Token</span> baru
-                  </span>
+                  <span className="text-sm font-semibold">UMKM</span>
+                  <span className="text-xs text-caption">Bonus 3 Token</span>
                 </button>
 
                 <button
@@ -478,19 +855,49 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                   data-testid="auth-role-talent"
                   aria-checked={selectedRole === 'talent'}
                   onClick={() => handleSelectRole('talent')}
-                  className={`flex min-h-[60px] flex-col items-start justify-center rounded-[var(--radius-md)] border p-3 text-left transition-colors ${
+                  className={`flex min-h-[48px] flex-col items-start justify-center border-b-2 pb-2.5 text-left transition-colors ${
                     selectedRole === 'talent'
-                      ? 'border-brand bg-brand-soft text-ink'
-                      : 'border-line-subtle bg-canvas text-muted hover:text-ink'
+                      ? 'border-ink text-ink'
+                      : 'border-transparent text-muted hover:text-ink'
                   }`}
                 >
-                  <span className="flex items-center gap-1.5 type-label-ui text-ink">
-                    <User className="h-4 w-4 text-brand" weight="duotone" aria-hidden="true" />
-                    Talenta
-                  </span>
-                  <span className="mt-0.5 text-[11px] text-caption">
-                    First Quest <span className="font-mono-num font-semibold">+100 EXP</span>
-                  </span>
+                  <span className="text-sm font-semibold">Talenta</span>
+                  <span className="text-xs text-caption">First Quest +100 EXP</span>
+                </button>
+              </div>
+            )}
+
+            {mode === 'login' && (
+              <div
+                role="tablist"
+                aria-label="Masuk ke ruang kerja"
+                className="grid grid-cols-2 border-b border-line-subtle"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedRole === 'employer'}
+                  onClick={() => handleSelectRole('employer')}
+                  className={`min-h-[40px] border-b-2 text-sm font-semibold transition-colors ${
+                    selectedRole === 'employer'
+                      ? 'border-ink text-ink'
+                      : 'border-transparent text-muted hover:text-ink'
+                  }`}
+                >
+                  UMKM
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedRole === 'talent'}
+                  onClick={() => handleSelectRole('talent')}
+                  className={`min-h-[40px] border-b-2 text-sm font-semibold transition-colors ${
+                    selectedRole === 'talent'
+                      ? 'border-ink text-ink'
+                      : 'border-transparent text-muted hover:text-ink'
+                  }`}
+                >
+                  Talenta
                 </button>
               </div>
             )}
@@ -561,7 +968,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
               {mode === 'signup' && (
                 <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
                   <span
-                    className={`rounded-full px-2.5 py-0.5 ${
+                    className={`rounded-[var(--radius-sm)] px-2.5 py-0.5 ${
                       hasMinLen
                         ? 'bg-emerald-soft text-emerald-ink'
                         : 'bg-subtle text-muted'
@@ -570,7 +977,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                     {hasMinLen ? '✓' : '•'} Minimal 8 karakter
                   </span>
                   <span
-                    className={`rounded-full px-2.5 py-0.5 ${
+                    className={`rounded-[var(--radius-sm)] px-2.5 py-0.5 ${
                       hasLetter
                         ? 'bg-emerald-soft text-emerald-ink'
                         : 'bg-subtle text-muted'
@@ -579,7 +986,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                     {hasLetter ? '✓' : '•'} Mengandung huruf
                   </span>
                   <span
-                    className={`rounded-full px-2.5 py-0.5 ${
+                    className={`rounded-[var(--radius-sm)] px-2.5 py-0.5 ${
                       hasNumber
                         ? 'bg-emerald-soft text-emerald-ink'
                         : 'bg-subtle text-muted'
@@ -590,9 +997,29 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                 </div>
               )}
 
+              {mode === 'login' && (
+                <div className="-mt-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetEmail(email.trim());
+                      setStatusMessage(null);
+                      setSuccessBanner(null);
+                      setForgotStep('email');
+                      setCaptchaResetNonce((n) => n + 1);
+                      setHumanPayload(null);
+                    }}
+                    className="text-xs font-semibold text-brand hover:underline"
+                  >
+                    Lupa password?
+                  </button>
+                </div>
+              )}
+
               <HumanVerificationBox
                 resetNonce={captchaResetNonce}
                 onChange={setHumanPayload}
+                onChallengeMeta={handleChallengeMeta}
               />
 
               {statusMessage && (
@@ -605,30 +1032,14 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
               )}
 
               {mode === 'login' ? (
-                <div className="space-y-2.5 pt-1">
-                  <Button
-                    type="submit"
-                    variant="brand"
-                    disabled={submitting}
-                    onClick={() => setSelectedRole('employer')}
-                    className="w-full"
-                  >
-                    {submitting && selectedRole === 'employer'
-                      ? 'Memproses...'
-                      : 'Masuk Sebagai UMKM'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={submitting}
-                    onClick={() => void submitForRole('talent')}
-                    className="w-full"
-                  >
-                    {submitting && selectedRole === 'talent'
-                      ? 'Memproses...'
-                      : 'Masuk Sebagai Talenta'}
-                  </Button>
-                </div>
+                <Button
+                  type="submit"
+                  variant="brand"
+                  disabled={submitting}
+                  className="w-full"
+                >
+                  {submitting ? 'Memproses...' : 'Masuk'}
+                </Button>
               ) : (
                 <Button
                   type="submit"
@@ -640,6 +1051,22 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                 </Button>
               )}
             </form>
+
+            {googleClientId && (
+              <div className="space-y-3 pt-1">
+                <div className="flex items-center gap-3">
+                  <div className="h-px flex-1 bg-line-subtle" />
+                  <span className="text-[11px] font-semibold tracking-normal text-caption">
+                    atau
+                  </span>
+                  <div className="h-px flex-1 bg-line-subtle" />
+                </div>
+                <div
+                  ref={googleBtnRef}
+                  className="flex min-h-[44px] w-full items-center justify-center"
+                />
+              </div>
+            )}
             </>
             )}
 

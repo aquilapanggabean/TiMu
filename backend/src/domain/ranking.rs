@@ -392,6 +392,7 @@ mod tests {
                 profile_completion_exp_awarded: Some(false),
                 is_verified: true,
                 is_premium: false,
+                open_to_work: true,
                 completed_gigs_count: gigs,
                 avatar_palette: "#4F46E5".to_string(),
                 last_active_at: None,

@@ -78,7 +78,7 @@ export const AdminAuditPage: React.FC = () => {
         accessorKey: 'seqId',
         header: 'Seq',
         cell: ({ row }) => (
-          <span className="font-mono-num font-bold text-ink">#{row.original.seqId}</span>
+          <span className="tabular-nums font-bold text-ink">#{row.original.seqId}</span>
         ),
       },
       {
@@ -86,7 +86,7 @@ export const AdminAuditPage: React.FC = () => {
         header: 'Aksi & Entitas',
         cell: ({ row }) => (
           <div>
-            <p className="font-mono-num text-xs font-bold text-brand">{row.original.action}</p>
+            <p className="tabular-nums text-xs font-bold text-brand">{row.original.action}</p>
             <p className="text-xs text-muted">
               {row.original.entityType}: {row.original.entityId}
             </p>
@@ -106,7 +106,7 @@ export const AdminAuditPage: React.FC = () => {
         accessorKey: 'entryHash',
         header: 'Hash SHA-256',
         cell: ({ row }) => (
-          <span className="font-mono-num text-[11px] text-muted">
+          <span className="tabular-nums text-[11px] text-muted">
             {row.original.entryHash.slice(0, 16)}...
           </span>
         ),
@@ -115,7 +115,7 @@ export const AdminAuditPage: React.FC = () => {
         accessorKey: 'occurredAtWib',
         header: 'Waktu (WIB)',
         cell: ({ row }) => (
-          <span className="font-mono-num text-xs text-muted">{row.original.occurredAtWib}</span>
+          <span className="tabular-nums text-xs text-muted">{row.original.occurredAtWib}</span>
         ),
       },
     ],
@@ -130,7 +130,7 @@ export const AdminAuditPage: React.FC = () => {
         cell: ({ row }) => (
           <Link
             to={`/verify/${row.original.verificationCode}`}
-            className="font-mono-num text-xs font-bold text-brand hover:underline"
+            className="tabular-nums text-xs font-bold text-brand hover:underline"
           >
             {row.original.verificationCode}
           </Link>
@@ -185,7 +185,7 @@ export const AdminAuditPage: React.FC = () => {
       description="Pemeriksaan integritas log append-only (UTC+7) serta kontrol pencabutan sertifikat."
     >
       {loading ? (
-        <div className="h-64 rounded-2xl border border-line skeleton-block" />
+        <div className="h-64 rounded-[var(--radius-lg)] border border-line skeleton-block" />
       ) : error ? (
         <Card className="p-6 text-center space-y-3">
           <WarningCircle className="h-8 w-8 mx-auto text-status-error-text" weight="bold" />

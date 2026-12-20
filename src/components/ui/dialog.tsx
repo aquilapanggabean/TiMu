@@ -33,7 +33,7 @@ export const DialogContent = React.forwardRef<
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          'relative w-full max-w-lg rounded-2xl border border-line bg-surface text-ink shadow-modal overflow-hidden focus:outline-none',
+          'relative w-full max-w-lg rounded-[var(--radius-lg)] border border-line bg-surface text-ink shadow-modal overflow-hidden focus:outline-none',
           className
         )}
         {...props}
@@ -84,7 +84,7 @@ export const DialogCloseButton: React.FC<{ onClick?: () => void }> = ({ onClick 
     type="button"
     onClick={onClick}
     aria-label="Tutup dialog"
-    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-line bg-canvas text-ink hover:bg-subtle transition-colors"
+    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] border border-line bg-canvas text-ink hover:bg-subtle transition-colors"
   >
     <X className="h-4 w-4" weight="bold" aria-hidden="true" />
   </DialogPrimitive.Close>

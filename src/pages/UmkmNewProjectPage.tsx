@@ -289,7 +289,7 @@ export const UmkmNewProjectPage: React.FC = () => {
           Kembali ke Dasbor
         </Link>
         <div className="flex items-center gap-2">
-          <Badge variant="gold" className="font-mono-num">
+          <Badge variant="gold" className="tabular-nums">
             Saldo: {tokenBalance} Token
           </Badge>
           <Button
@@ -313,7 +313,7 @@ export const UmkmNewProjectPage: React.FC = () => {
                 ? 'Rekening Bersama PJP Berizin Bank Indonesia'
                 : 'Papan Lowongan Pasif (Permenaker 39/2016)'}
             </Badge>
-            <span className="font-mono-num text-xs font-semibold text-muted">
+            <span className="tabular-nums text-xs font-semibold text-muted">
               Langkah {step} / {opportunityType === 'escrow_gig' ? 3 : 2}
             </span>
           </div>
@@ -355,7 +355,7 @@ export const UmkmNewProjectPage: React.FC = () => {
             ].map((s) => (
               <li
                 key={s.num}
-                className={`rounded-xl border px-3 py-2.5 text-center transition-colors ${
+                className={`rounded-[var(--radius-md)] border px-3 py-2.5 text-center transition-colors ${
                   step === s.num
                     ? 'border-brand bg-brand-soft text-brand'
                     : step > s.num
@@ -373,7 +373,7 @@ export const UmkmNewProjectPage: React.FC = () => {
           {errorMsg && (
             <div
               role="alert"
-              className="rounded-xl border border-status-error-text/30 bg-status-error-bg p-4 text-sm font-semibold text-status-error-text space-y-2"
+              className="rounded-[var(--radius-md)] border border-status-error-text/30 bg-status-error-bg p-4 text-sm font-semibold text-status-error-text space-y-2"
             >
               <p>{errorMsg}</p>
               {insufficientTokens && (
@@ -426,7 +426,7 @@ export const UmkmNewProjectPage: React.FC = () => {
                   </ToggleGroupItem>
                 </ToggleGroup>
                 {opportunityType !== 'escrow_gig' && (
-                  <div className="rounded-xl border border-brand/30 bg-brand-soft/60 p-3 text-xs text-ink">
+                  <div className="rounded-[var(--radius-md)] border border-brand/30 bg-brand-soft/60 p-3 text-xs text-ink">
                     <p className="font-bold text-brand">
                       Papan Lowongan Pasif (Tanpa Escrow — Permenaker No. 39 Tahun 2016)
                     </p>
@@ -447,7 +447,7 @@ export const UmkmNewProjectPage: React.FC = () => {
                       key={tpl.id}
                       type="button"
                       onClick={() => applyTemplate(tpl.id)}
-                      className="min-h-[46px] rounded-xl border border-line bg-canvas px-3.5 py-2 text-left text-xs font-bold text-ink hover:border-brand hover:bg-brand-soft transition-colors"
+                      className="min-h-[46px] rounded-[var(--radius-md)] border border-line bg-canvas px-3.5 py-2 text-left text-xs font-bold text-ink hover:border-brand hover:bg-brand-soft transition-colors"
                     >
                       {tpl.label}
                     </button>
@@ -552,7 +552,7 @@ export const UmkmNewProjectPage: React.FC = () => {
                       type="date"
                       value={deadline}
                       onChange={(e) => setDeadline(e.target.value)}
-                      className="font-mono-num"
+                      className="tabular-nums"
                     />
                   </div>
                 </div>
@@ -580,7 +580,7 @@ export const UmkmNewProjectPage: React.FC = () => {
                       role="radio"
                       aria-checked={projectTier === 'solo'}
                       onClick={() => setProjectTier('solo')}
-                      className={`rounded-2xl border p-4 text-left transition-colors ${
+                      className={`rounded-[var(--radius-lg)] border p-4 text-left transition-colors ${
                         projectTier === 'solo'
                           ? 'border-brand bg-brand-soft'
                           : 'border-line bg-canvas hover:bg-subtle'
@@ -590,7 +590,7 @@ export const UmkmNewProjectPage: React.FC = () => {
                         <span className="font-display text-base font-extrabold text-ink">
                           Proyek Individu
                         </span>
-                        <Badge variant="gold" className="font-mono-num">
+                        <Badge variant="gold" className="tabular-nums">
                           {POST_PROJECT_TOKEN_COST} Token
                         </Badge>
                       </div>
@@ -607,7 +607,7 @@ export const UmkmNewProjectPage: React.FC = () => {
                         setProjectTier('team');
                         if (quotaTotal < 2) setQuotaTotal(2);
                       }}
-                      className={`rounded-2xl border p-4 text-left transition-colors ${
+                      className={`rounded-[var(--radius-lg)] border p-4 text-left transition-colors ${
                         projectTier === 'team'
                           ? 'border-brand bg-brand-soft'
                           : 'border-line bg-canvas hover:bg-subtle'
@@ -617,7 +617,7 @@ export const UmkmNewProjectPage: React.FC = () => {
                         <span className="font-display text-base font-extrabold text-ink">
                           Proyek Tim
                         </span>
-                        <Badge variant="gold" className="font-mono-num">
+                        <Badge variant="gold" className="tabular-nums">
                           {POST_TEAM_OR_HIRE_TOKEN_COST} Token
                         </Badge>
                       </div>
@@ -639,13 +639,13 @@ export const UmkmNewProjectPage: React.FC = () => {
                         max={20}
                         value={quotaTotal}
                         onChange={(e) => setQuotaTotal(Math.max(2, Number(e.target.value) || 2))}
-                        className="w-32 font-mono-num"
+                        className="w-32 tabular-nums"
                       />
                     </div>
                   )}
                 </>
               ) : (
-                <div className="rounded-2xl border border-brand/30 bg-brand-soft/60 p-4 flex items-center justify-between gap-3">
+                <div className="rounded-[var(--radius-lg)] border border-brand/30 bg-brand-soft/60 p-4 flex items-center justify-between gap-3">
                   <div>
                     <p className="font-display text-base font-extrabold text-ink">
                       Lowongan {opportunityType === 'part_time' ? 'Part-Time' : 'Full-Time'} (Individu)
@@ -654,7 +654,7 @@ export const UmkmNewProjectPage: React.FC = () => {
                       Lowongan kerja rutin berfokus pada rekrutmen individu tanpa mekanisme proyek tim atau Escrow.
                     </p>
                   </div>
-                  <Badge variant="gold" className="font-mono-num shrink-0">
+                  <Badge variant="gold" className="tabular-nums shrink-0">
                     {POST_TEAM_OR_HIRE_TOKEN_COST} Token
                   </Badge>
                 </div>
@@ -662,18 +662,13 @@ export const UmkmNewProjectPage: React.FC = () => {
 
               <label
                 htmlFor="proj-priority-switch"
-                className="flex items-center justify-between gap-4 rounded-2xl border border-line bg-canvas p-4 cursor-pointer"
+                className="flex items-center justify-between gap-4 rounded-[var(--radius-lg)] border border-line bg-canvas p-4 cursor-pointer"
               >
-                <div className="flex items-start gap-3">
-                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700 border border-amber-200">
-                    <Crown className="h-4 w-4" weight="fill" aria-hidden="true" />
-                  </span>
-                  <div>
-                    <p className="text-sm font-bold text-ink">Jadikan Proyek Prioritas</p>
-                    <p className="text-xs text-muted">
-                      Tampil paling atas di menu Cari Proyek Talenta dengan lencana Prioritas.
-                    </p>
-                  </div>
+                <div className="space-y-0.5">
+                  <p className="text-sm font-bold text-ink">Jadikan Proyek Prioritas</p>
+                  <p className="text-xs text-muted">
+                    Tampil paling atas di menu Cari Proyek Talenta.
+                  </p>
                 </div>
                 <Switch
                   id="proj-priority-switch"
@@ -693,7 +688,7 @@ export const UmkmNewProjectPage: React.FC = () => {
                   step={25000}
                   value={budgetMajor}
                   onChange={(e) => setBudgetMajor(e.target.value)}
-                  className="font-mono-num text-base font-bold"
+                  className="tabular-nums text-base font-bold"
                 />
               </div>
 
@@ -705,14 +700,14 @@ export const UmkmNewProjectPage: React.FC = () => {
                   providerLabel="Direct Settlement PJP Berizin Bank Indonesia"
                 />
               ) : (
-                <label className="flex items-start gap-3 rounded-xl border border-line bg-canvas p-3.5 text-xs sm:text-sm text-ink cursor-pointer">
+                <label className="flex items-start gap-3 rounded-[var(--radius-md)] border border-line bg-canvas p-3.5 text-xs sm:text-sm text-ink cursor-pointer">
                   <Checkbox
                     checked={confirmChecked}
                     onCheckedChange={(checked) => setConfirmChecked(checked === true)}
                     className="mt-0.5"
                   />
                   <span>
-                    Saya menyetujui pemotongan <strong className="font-mono-num">{tokenCost} Token</strong>{' '}
+                    Saya menyetujui pemotongan <strong className="tabular-nums">{tokenCost} Token</strong>{' '}
                     sebagai kuota akses fitur SaaS untuk menayangkan Papan Lowongan Pasif{' '}
                     <strong>{opportunityType === 'part_time' ? 'Part-Time' : 'Full-Time'}</strong> tanpa
                     mekanisme Escrow (Permenaker 39/2016).
@@ -735,9 +730,9 @@ export const UmkmNewProjectPage: React.FC = () => {
 
           {step === 3 && (
             <div className="space-y-5">
-              <div className="rounded-2xl bg-[var(--bg-navy)] p-5 text-white space-y-3">
+              <div className="rounded-[var(--radius-lg)] bg-[var(--bg-navy)] p-5 text-white space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#34D399]">
+                  <span className="text-xs font-bold tracking-normal text-[#34D399]">
                     Invoice Escrow Pra-Tayang
                   </span>
                   <span className="inline-flex items-center gap-1 text-xs font-bold text-[#34D399]">
@@ -751,31 +746,31 @@ export const UmkmNewProjectPage: React.FC = () => {
                 <div className="space-y-2 border-t border-white/15 pt-3 text-sm">
                   <div className="flex items-center justify-between">
                     <span className="text-white/75">Dana Escrow Dikunci UMKM (100%)</span>
-                    <span className="font-mono-num font-bold text-white">
+                    <span className="tabular-nums font-bold text-white">
                       {formatMoney(grossMinor, 'IDR', 'id')}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-white/75">Biaya Layanan Escrow untuk UMKM</span>
-                    <span className="font-mono-num font-bold text-[#34D399]">Rp0 (Gratis)</span>
+                    <span className="tabular-nums font-bold text-[#34D399]">Rp0 (Gratis)</span>
                   </div>
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-white/65">
                       Potongan Admin Platform 10% (saat cair ke Talenta)
                     </span>
-                    <span className="font-mono-num text-white/80">
+                    <span className="tabular-nums text-white/80">
                       {formatMoney(calculateEscrowBreakdown(grossMinor).platformFeeMinor, 'IDR', 'id')}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-white/65">Hak Bersih Talenta (90%)</span>
-                    <span className="font-mono-num font-semibold text-[#34D399]">
+                    <span className="tabular-nums font-semibold text-[#34D399]">
                       {formatMoney(calculateEscrowBreakdown(grossMinor).netTalentMinor, 'IDR', 'id')}
                     </span>
                   </div>
                   <div className="flex items-center justify-between border-t border-white/15 pt-2">
                     <span className="text-white/75">Biaya Tayang Proyek (Token)</span>
-                    <span className="font-mono-num font-bold text-amber-300">
+                    <span className="tabular-nums font-bold text-ink">
                       {tokenCost} Token (Saldo: {tokenBalance})
                     </span>
                   </div>
@@ -785,7 +780,7 @@ export const UmkmNewProjectPage: React.FC = () => {
               <div className="space-y-2">
                 <p className="text-sm font-semibold text-ink">Metode Setor Dana Rekening Bersama</p>
                 {useMidtransSnap ? (
-                  <div className="rounded-xl border border-brand/30 bg-brand-soft/60 px-4 py-3 text-xs sm:text-sm text-ink">
+                  <div className="rounded-[var(--radius-md)] border border-brand/30 bg-brand-soft/60 px-4 py-3 text-xs sm:text-sm text-ink">
                     Pembayaran diproses langsung di dalam aplikasi melalui{' '}
                     <strong>{paymentProviders.regionalProvider || 'Sistem Escrow Dummy TiMu'}</strong>{' '}
                     (tanpa redirect ke website luar).
@@ -803,7 +798,7 @@ export const UmkmNewProjectPage: React.FC = () => {
                         key={ch.id}
                         type="button"
                         onClick={() => setPaymentChannel(ch.id)}
-                        className={`min-h-[46px] rounded-xl border px-3 text-xs sm:text-sm font-bold transition-colors ${
+                        className={`min-h-[46px] rounded-[var(--radius-md)] border px-3 text-xs sm:text-sm font-bold transition-colors ${
                           paymentChannel === ch.id
                             ? 'border-brand bg-brand-soft text-brand'
                             : 'border-line bg-canvas text-ink hover:bg-subtle'
@@ -816,7 +811,7 @@ export const UmkmNewProjectPage: React.FC = () => {
                 )}
               </div>
 
-              <label className="flex items-start gap-3 rounded-xl border border-line bg-canvas p-3.5 text-xs sm:text-sm text-ink cursor-pointer">
+              <label className="flex items-start gap-3 rounded-[var(--radius-md)] border border-line bg-canvas p-3.5 text-xs sm:text-sm text-ink cursor-pointer">
                 <Checkbox
                   checked={confirmChecked}
                   onCheckedChange={(checked) => setConfirmChecked(checked === true)}
@@ -824,9 +819,9 @@ export const UmkmNewProjectPage: React.FC = () => {
                 />
                 <span>
                   <strong>Persetujuan Kontrak Elektronik (PP 71/2019 &amp; Pasal 1601b KUHPerdata):</strong>{' '}
-                  Saya menyetujui pemotongan <strong className="font-mono-num">{tokenCost} Token</strong>{' '}
+                  Saya menyetujui pemotongan <strong className="tabular-nums">{tokenCost} Token</strong>{' '}
                   (kuota SaaS prabayar) dan penguncian dana{' '}
-                  <strong className="font-mono-num">{formatMoney(grossMinor, 'IDR', 'id')}</strong>{' '}
+                  <strong className="tabular-nums">{formatMoney(grossMinor, 'IDR', 'id')}</strong>{' '}
                   untuk pemborongan jasa independen berbasis deliverables (90% Direct Payout ke Talenta,
                   10% biaya platform), dengan pengingat review 24 jam &amp; 60 jam sebelum rilis 72 jam
                   serta mediasi ODR (PP 80/2019).
@@ -836,7 +831,7 @@ export const UmkmNewProjectPage: React.FC = () => {
               {checkoutStage && (
                 <div
                   role="status"
-                  className="flex items-center gap-3 rounded-xl border border-brand/35 bg-brand-soft/70 px-4 py-3 text-xs sm:text-sm font-semibold text-brand"
+                  className="flex items-center gap-3 rounded-[var(--radius-md)] border border-brand/35 bg-brand-soft/70 px-4 py-3 text-xs sm:text-sm font-semibold text-brand"
                 >
                   <CircleNotch className="h-4 w-4 shrink-0 animate-spin" weight="bold" aria-hidden="true" />
                   <span>{checkoutStage}</span>

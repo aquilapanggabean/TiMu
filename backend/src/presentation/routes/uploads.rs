@@ -1,12 +1,16 @@
 use axum::{
-    extract::{Query, State},
+    extract::{Path, Query, State},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     Json,
 };
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::AppError;
+use crate::infrastructure::db::repositories::fetch_user_profile;
 use crate::presentation::dto::{
-    PresignGetQuery, PresignGetResponse, PresignPutRequest, PresignPutResponse,
+    PresignGetQuery, PresignGetResponse, PresignPutRequest, PresignPutResponse, UserProfile,
 };
 use crate::presentation::middleware::auth::AuthContext;
 use crate::presentation::state::AppState;
@@ -202,4 +206,82 @@ pub async fn presign_download(
         s3_key: key.to_string(),
         expires_in_secs,
     }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateAvatarRequest {
+    pub s3_key: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateAvatarResponse {
+    pub avatar_url: String,
+    pub profile: UserProfile,
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/account/avatar",
+    request_body = UpdateAvatarRequest,
+    responses((status = 200, body = UpdateAvatarResponse), (status = 400), (status = 403)),
+    tag = "Uploads"
+)]
+pub async fn update_account_avatar(
+    auth: AuthContext,
+    State(state): State<AppState>,
+    Json(req): Json<UpdateAvatarRequest>,
+) -> Result<Json<UpdateAvatarResponse>, AppError> {
+    let avatar_url = match req.s3_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => String::new(),
+        Some(key) => {
+            if key.contains("..") || key.starts_with('/') {
+                return Err(AppError::bad_request("s3Key avatar tidak valid."));
+            }
+            let expected_prefix = format!("avatars/{}/", auth.user_id);
+            if !key.starts_with(&expected_prefix) {
+                return Err(AppError::forbidden(
+                    "Tidak diizinkan menggunakan berkas avatar milik pengguna lain.",
+                ));
+            }
+            format!("/api/avatars/{key}")
+        }
+    };
+
+    sqlx::query("UPDATE users SET avatar_url = $1, updated_at = NOW() WHERE id = $2")
+        .bind(&avatar_url)
+        .bind(&auth.user_id)
+        .execute(&state.db)
+        .await?;
+
+    let profile = fetch_user_profile(&state.db, &state.pii_cipher, &auth.user_id).await?;
+    Ok(Json(UpdateAvatarResponse {
+        avatar_url,
+        profile,
+    }))
+}
+
+/// Streams/redirects a stored avatar key (`avatars/{user_id}/{file}`) via a short-lived S3 presigned GET URL
+/// so the underlying S3 bucket stays 100% private.
+pub async fn serve_avatar_redirect(
+    Path(raw_key): Path<String>,
+    State(state): State<AppState>,
+) -> Result<(StatusCode, HeaderMap), AppError> {
+    let key = raw_key.trim_start_matches('/').trim();
+    if !key.starts_with("avatars/") || key.contains("..") || key.len() > 240 {
+        return Err(AppError::bad_request("Key avatar tidak valid."));
+    }
+    let signed_url = state.s3.presign_get(key, 300).await?;
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::LOCATION,
+        HeaderValue::from_str(&signed_url)
+            .map_err(|_| AppError::internal("Invalid presigned avatar URL"))?,
+    );
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=240"),
+    );
+    Ok((StatusCode::TEMPORARY_REDIRECT, headers))
 }

@@ -95,12 +95,12 @@ export function DataTable<TData extends RowData>({
             aria-label={searchPlaceholder}
           />
         </div>
-        <p className="text-xs font-semibold text-muted font-mono-num">
+        <p className="text-xs font-semibold text-muted tabular-nums">
           {table.getFilteredRowModel().rows.length} entri ditemukan
         </p>
       </div>
 
-      <div className="rounded-2xl border border-line bg-surface overflow-hidden">
+      <div className="rounded-[var(--radius-lg)] border border-line bg-surface overflow-hidden">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -140,7 +140,7 @@ export function DataTable<TData extends RowData>({
 
       {pageCount > 1 && (
         <div className="flex items-center justify-between gap-3">
-          <p className="text-xs text-muted font-mono-num">
+          <p className="text-xs text-muted tabular-nums">
             Halaman {pageIndex + 1} dari {pageCount}
           </p>
           <div className="flex items-center gap-2">

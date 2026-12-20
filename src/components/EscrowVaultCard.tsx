@@ -114,43 +114,36 @@ export const EscrowVaultCard: React.FC<EscrowVaultCardProps> = ({
       ref={cardRef}
       aria-label={`Kartu Rekening Bersama Proyek ${projectCode}`}
       className={cn(
-        'relative w-full overflow-hidden rounded-[var(--radius-xl)] bg-[#0F172A] text-white shadow-focal',
-        compact ? 'p-5 space-y-4' : 'p-6 sm:p-7 space-y-5',
+        'relative w-full overflow-hidden rounded-[var(--radius-lg)] border border-line-subtle bg-surface text-ink',
+        compact ? 'p-5 space-y-4' : 'p-6 space-y-5',
         className
       )}
     >
-      <div
-        aria-hidden="true"
-        data-vault-sheen
-        className="pointer-events-none absolute inset-y-0 left-0 w-1/3 opacity-0 bg-gradient-to-r from-transparent via-white/10 to-transparent"
-      />
-      {/* Top Eyebrow + Status Badge */}
+      {/* Top Meta + Status */}
       <div data-vault-head className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-sans text-[11px] leading-[15px] font-semibold uppercase tracking-[0.02em] text-[#34D399]">
-          REKENING BERSAMA · PROYEK <span className="font-mono-num">{projectCode}</span>
+        <p className="text-xs font-medium text-muted">
+          Rekening Bersama · <span className="tabular-nums">{projectCode}</span>
         </p>
-        <Badge className="bg-[#ECFDF5] text-[#065F46]">
-          {resolvedBadge}
-        </Badge>
+        <Badge variant="emerald">{resolvedBadge}</Badge>
       </div>
 
       {/* Main Title, Gross Value, and 90% Talent Entitlement */}
       <div data-vault-head className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0 space-y-1">
-          <h3 className="font-display text-[18px] leading-[25px] font-bold tracking-[-0.01em] text-white sm:max-w-[320px]">
+          <h3 className="font-display text-lg font-bold tracking-tight text-ink sm:max-w-[360px]">
             {title}
           </h3>
-          <p className="type-mono-metric text-white">
+          <p className="text-2xl font-bold tabular-nums text-ink">
             {grossFormatted}
           </p>
         </div>
 
         <div className="flex flex-col sm:items-end gap-0.5 shrink-0">
-          <p className="type-mono-num text-[#34D399]">
+          <p className="text-sm font-semibold tabular-nums text-emerald-ink">
             Hak Talenta 90%: {netTalentFormatted}
           </p>
           {reviewStatusText && (
-            <p className="font-sans text-[13px] sm:text-[15px] leading-[21px] text-[#94A3B8]">
+            <p className="text-xs text-muted">
               {reviewStatusText}
             </p>
           )}
@@ -158,23 +151,23 @@ export const EscrowVaultCard: React.FC<EscrowVaultCardProps> = ({
       </div>
 
       {/* 4-Stage Milestone Progress */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-0.5">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1 border-t border-line-subtle">
         {milestones.map((m) => {
           const reached = m.step <= stage;
           return (
-            <div key={m.step} className="space-y-1.5 min-w-0">
+            <div key={m.step} className="space-y-1.5 min-w-0 pt-2">
               <div
                 data-vault-bar={reached ? 'reached' : 'idle'}
                 className={cn(
-                  'h-[6px] w-full origin-left rounded-[var(--radius-sm)] transition-colors',
-                  reached ? 'bg-[#059669]' : 'bg-[#475569]'
+                  'h-[4px] w-full origin-left rounded-[var(--radius-sm)] transition-colors',
+                  reached ? 'bg-ink' : 'bg-line-subtle'
                 )}
               />
               <p
                 data-vault-label
                 className={cn(
-                  'font-sans text-[11px] leading-[15px] font-semibold tracking-[0.02em] truncate',
-                  reached ? 'text-white' : 'text-[#94A3B8]'
+                  'text-[11px] font-medium truncate',
+                  reached ? 'text-ink' : 'text-caption'
                 )}
               >
                 {m.label}

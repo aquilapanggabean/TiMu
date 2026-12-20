@@ -51,7 +51,7 @@ export const AdminOverviewPage: React.FC = () => {
       {loading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {[0, 1, 2, 3].map((idx) => (
-            <div key={idx} className="h-32 rounded-2xl border border-line skeleton-block" />
+            <div key={idx} className="h-32 rounded-[var(--radius-lg)] border border-line skeleton-block" />
           ))}
         </div>
       ) : error ? (
@@ -72,7 +72,7 @@ export const AdminOverviewPage: React.FC = () => {
                 <p className="font-display text-sm font-extrabold text-ink">
                   Antrean tindakan operator memerlukan keputusan
                 </p>
-                <p className="mt-0.5 text-xs text-muted font-mono-num">
+                <p className="mt-0.5 text-xs text-muted tabular-nums">
                   {stats.openDisputesCount} sengketa aktif · {stats.pendingWithdrawalsCount}{' '}
                   permintaan pencairan ({formatIdr(stats.pendingWithdrawalsMinor)})
                 </p>
@@ -92,14 +92,14 @@ export const AdminOverviewPage: React.FC = () => {
             </Card>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-line rounded-2xl border border-line bg-surface overflow-hidden">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-line rounded-[var(--radius-lg)] border border-line bg-surface overflow-hidden">
             <div className="p-5 space-y-1.5">
               <p className="text-xs font-semibold text-muted">Total Dana Escrow Terkunci</p>
-              <p className="font-mono-num text-2xl font-bold text-ink">
+              <p className="tabular-nums text-2xl font-bold text-ink">
                 {formatIdr(stats.lockedEscrowMinor)}
               </p>
               <p className="text-xs text-muted">
-                <span className="font-mono-num font-bold text-ink">
+                <span className="tabular-nums font-bold text-ink">
                   {stats.fundedContractsCount}
                 </span>{' '}
                 kontrak aktif berjalan
@@ -108,7 +108,7 @@ export const AdminOverviewPage: React.FC = () => {
 
             <div className="p-5 space-y-1.5">
               <p className="text-xs font-semibold text-muted">Antrean Mediasi Sengketa</p>
-              <p className="font-mono-num text-2xl font-bold text-ink">
+              <p className="tabular-nums text-2xl font-bold text-ink">
                 {stats.openDisputesCount}
               </p>
               <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
@@ -123,11 +123,11 @@ export const AdminOverviewPage: React.FC = () => {
 
             <div className="p-5 space-y-1.5">
               <p className="text-xs font-semibold text-muted">Permintaan Pencairan Talenta</p>
-              <p className="font-mono-num text-2xl font-bold text-ink">
+              <p className="tabular-nums text-2xl font-bold text-ink">
                 {stats.pendingWithdrawalsCount}
               </p>
               <div className="flex items-center justify-between gap-2 pt-0.5 text-xs text-muted">
-                <span className="font-mono-num font-bold text-ink">
+                <span className="tabular-nums font-bold text-ink">
                   {formatIdr(stats.pendingWithdrawalsMinor)}
                 </span>
                 <Link to="/admin/finance" className="font-bold text-brand hover:underline">
@@ -138,12 +138,12 @@ export const AdminOverviewPage: React.FC = () => {
 
             <div className="p-5 space-y-1.5">
               <p className="text-xs font-semibold text-muted">Akun Terdaftar &amp; Webhook</p>
-              <p className="font-mono-num text-2xl font-bold text-ink">
+              <p className="tabular-nums text-2xl font-bold text-ink">
                 {stats.totalUsers} akun
               </p>
               <div className="flex items-center justify-between gap-2 pt-0.5 text-xs text-muted">
                 <span>
-                  Lowongan: <strong className="font-mono-num text-ink">{stats.openOpportunities}</strong>
+                  Lowongan: <strong className="tabular-nums text-ink">{stats.openOpportunities}</strong>
                 </span>
                 <Badge variant={stats.failedWebhooksCount > 0 ? 'danger' : 'default'}>
                   {stats.failedWebhooksCount} gagal
@@ -169,7 +169,7 @@ export const AdminOverviewPage: React.FC = () => {
               {stats.dailyVolume7d.every(
                 (d) => d.settledMinor === 0 && d.escrowLockedMinor === 0
               ) ? (
-                <div className="rounded-xl border border-line-subtle bg-canvas p-8 text-center space-y-2">
+                <div className="rounded-[var(--radius-md)] border border-line-subtle bg-canvas p-8 text-center space-y-2">
                   <p className="font-display text-sm font-bold text-ink">
                     Belum ada transaksi pada 7 hari terakhir
                   </p>
@@ -219,7 +219,7 @@ export const AdminOverviewPage: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <Card className="p-5 flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-soft text-brand">
+                <div className="flex h-10 w-10 items-center justify-center rounded-[var(--radius-md)] bg-primary-soft text-brand">
                   <Scales className="h-5 w-5" weight="duotone" aria-hidden="true" />
                 </div>
                 <div>
@@ -234,7 +234,7 @@ export const AdminOverviewPage: React.FC = () => {
 
             <Card className="p-5 flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gold-soft text-gold-soft-fg">
+                <div className="flex h-10 w-10 items-center justify-center rounded-[var(--radius-md)] bg-gold-soft text-gold-soft-fg">
                   <Bank className="h-5 w-5" weight="duotone" aria-hidden="true" />
                 </div>
                 <div>
@@ -249,7 +249,7 @@ export const AdminOverviewPage: React.FC = () => {
 
             <Card className="p-5 flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-soft text-emerald-accent">
+                <div className="flex h-10 w-10 items-center justify-center rounded-[var(--radius-md)] bg-emerald-soft text-emerald-accent">
                   <Users className="h-5 w-5" weight="duotone" aria-hidden="true" />
                 </div>
                 <div>

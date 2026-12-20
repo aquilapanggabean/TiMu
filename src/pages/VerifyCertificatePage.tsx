@@ -118,12 +118,12 @@ export const VerifyCertificatePage: React.FC = () => {
               value={lookupInput}
               onChange={(e) => setLookupInput(e.target.value)}
               placeholder="TIMU-2026-A84K2P"
-              className="min-h-[44px] w-48 rounded-xl border border-line-strong bg-surface px-3 font-mono-num text-sm text-ink"
+              className="min-h-[44px] w-48 rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 tabular-nums text-sm text-ink"
             />
             <button
               type="submit"
               aria-label="Verifikasi kode sertifikat"
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-brand px-4 text-sm font-semibold text-brand-fg hover:bg-brand-hover"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[var(--radius-md)] bg-brand px-4 text-sm font-semibold text-brand-fg hover:bg-brand-hover"
             >
               <MagnifyingGlass className="h-4 w-4" aria-hidden="true" />
               Verifikasi
@@ -153,7 +153,7 @@ export const VerifyCertificatePage: React.FC = () => {
 
         {!loading && !error && certificate && (
           <div className="space-y-4">
-            <div className="no-print flex items-center gap-2.5 rounded-xl border border-[#86EFAC] bg-status-success-bg px-4 py-3 text-sm font-semibold text-status-success-text">
+            <div className="no-print flex items-center gap-2.5 rounded-[var(--radius-md)] border border-[#86EFAC] bg-status-success-bg px-4 py-3 text-sm font-semibold text-status-success-text">
               <ShieldCheck className="h-5 w-5 shrink-0" aria-hidden="true" />
               <span>{dict.certificate.authenticBanner}</span>
             </div>

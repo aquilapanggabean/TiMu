@@ -52,7 +52,7 @@ export const WorkspaceDisputePage: React.FC = () => {
   if (error) return <PageErrorState message={error} onRetry={() => void retryLoad()} />;
   if (!contract) {
     return (
-      <div className="rounded-2xl border border-line bg-surface p-6 text-center space-y-3">
+      <div className="rounded-[var(--radius-lg)] border border-line bg-surface p-6 text-center space-y-3">
         <p className="text-sm font-semibold text-ink">Kontrak tidak ditemukan.</p>
         <Link to="/umkm/dashboard" className="text-sm font-bold text-brand hover:underline">
           Kembali ke Beranda
@@ -117,7 +117,7 @@ export const WorkspaceDisputePage: React.FC = () => {
       {/* Escrow Freeze Warning Box */}
       <div
         role="alert"
-        className="rounded-2xl border-2 border-[#FCA5A5] bg-[#FEF2F2] p-5 text-[#991B1B] space-y-2"
+        className="rounded-[var(--radius-lg)] border-2 border-[#FCA5A5] bg-[#FEF2F2] p-5 text-[#991B1B] space-y-2"
       >
         <div className="flex items-center gap-2 font-display text-base font-extrabold">
           <ShieldWarning className="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -131,7 +131,7 @@ export const WorkspaceDisputePage: React.FC = () => {
 
       <form
         onSubmit={handleSubmit}
-        className="rounded-2xl border border-line bg-surface p-5 sm:p-7 space-y-5 shadow-card"
+        className="rounded-[var(--radius-lg)] border border-line bg-surface p-5 sm:p-7 space-y-5 shadow-card"
       >
         <div>
           <h1 className="type-h1 text-ink">Laporan Sengketa Dua Arah</h1>
@@ -141,7 +141,7 @@ export const WorkspaceDisputePage: React.FC = () => {
         </div>
 
         {formError && (
-          <div className="rounded-xl border border-status-error-text/30 bg-status-error-bg p-3 text-xs font-semibold text-status-error-text">
+          <div className="rounded-[var(--radius-md)] border border-status-error-text/30 bg-status-error-bg p-3 text-xs font-semibold text-status-error-text">
             {formError}
           </div>
         )}
@@ -154,7 +154,7 @@ export const WorkspaceDisputePage: React.FC = () => {
             id="dispute-reason"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3 text-sm text-ink"
+            className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3 text-sm text-ink"
           >
             <option value="Hasil kerja tidak sesuai ruang lingkup brief awal">
               Hasil kerja tidak sesuai ruang lingkup brief awal
@@ -185,7 +185,7 @@ export const WorkspaceDisputePage: React.FC = () => {
             value={chronology}
             onChange={(e) => setChronology(e.target.value)}
             placeholder="Ceritakan urutan kejadian beserta poin yang tidak sesuai kesepakatan"
-            className="w-full rounded-xl border border-line-strong bg-canvas p-3.5 text-sm text-ink"
+            className="w-full rounded-[var(--radius-md)] border border-line-strong bg-canvas p-3.5 text-sm text-ink"
           />
         </div>
 
@@ -196,7 +196,7 @@ export const WorkspaceDisputePage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-3">
             <label
               htmlFor="dispute-file"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-dashed border-line-strong bg-canvas px-4 text-xs font-bold text-ink hover:border-brand"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] border border-dashed border-line-strong bg-canvas px-4 text-xs font-bold text-ink hover:border-brand"
             >
               <UploadSimple className="h-4 w-4 text-brand" aria-hidden="true" />
               <span>{uploading ? 'Mengunggah...' : 'Unggah File Bukti ke S3'}</span>
@@ -208,7 +208,7 @@ export const WorkspaceDisputePage: React.FC = () => {
               className="sr-only"
             />
             {evidenceFileName && (
-              <span className="font-mono-num text-xs text-muted">{evidenceFileName}</span>
+              <span className="tabular-nums text-xs text-muted">{evidenceFileName}</span>
             )}
           </div>
           <label htmlFor="dispute-url" className="block text-xs font-semibold text-muted pt-1">
@@ -220,11 +220,11 @@ export const WorkspaceDisputePage: React.FC = () => {
             value={evidenceUrl}
             onChange={(e) => setEvidenceUrl(e.target.value)}
             placeholder="https://..."
-            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+            className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 text-sm text-ink"
           />
         </div>
 
-        <label className="flex items-start gap-3 rounded-xl border border-line bg-canvas p-4 text-sm text-ink">
+        <label className="flex items-start gap-3 rounded-[var(--radius-md)] border border-line bg-canvas p-4 text-sm text-ink">
           <input
             type="checkbox"
             checked={attachChat}
@@ -233,7 +233,7 @@ export const WorkspaceDisputePage: React.FC = () => {
           />
           <span>
             Lampirkan transkrip chat proyek otomatis (
-            <span className="font-mono-num font-bold">{chatMessages.length}</span> pesan terekam)
+            <span className="tabular-nums font-bold">{chatMessages.length}</span> pesan terekam)
             sebagai bukti resmi mediasi.
           </span>
         </label>
@@ -241,14 +241,14 @@ export const WorkspaceDisputePage: React.FC = () => {
         <div className="flex justify-end gap-3 pt-2">
           <Link
             to={`/workspace/${contract.id}`}
-            className="inline-flex min-h-[46px] items-center rounded-xl border border-line-strong px-5 text-sm font-bold text-ink"
+            className="inline-flex min-h-[46px] items-center rounded-[var(--radius-md)] border border-line-strong px-5 text-sm font-bold text-ink"
           >
             Batal
           </Link>
           <button
             type="submit"
             disabled={submitting}
-            className="min-h-[48px] rounded-xl bg-[#DC2626] px-6 text-sm font-bold text-white hover:opacity-95"
+            className="min-h-[48px] rounded-[var(--radius-md)] bg-[#DC2626] px-6 text-sm font-bold text-white hover:opacity-95"
           >
             {submitting ? 'Mengirim...' : 'Bekukan Dana & Ajukan Sengketa'}
           </button>

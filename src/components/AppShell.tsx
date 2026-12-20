@@ -342,7 +342,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 >
                   <TimuLogo size="sm" showTagline={false} />
                 </Link>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1 text-xs font-extrabold text-brand-fg shadow-xs">
+                <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-brand px-3 py-1 text-xs font-extrabold text-brand-fg shadow-xs">
                   <Eye className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
                   Mode Sederhana
                 </span>
@@ -354,10 +354,10 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                     type="button"
                     data-testid="topbar-buy-token-btn"
                     onClick={() => setQuickTopUpOpen(true)}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border-2 border-gold/50 bg-gold-soft px-3.5 py-2 text-xs font-extrabold text-gold-ink hover:bg-gold hover:text-gold-fg transition-colors"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border-2 border-gold/50 bg-gold-soft px-3.5 py-2 text-xs font-extrabold text-gold-ink hover:bg-gold hover:text-gold-fg transition-colors"
                   >
                     <Coins className="h-4 w-4" weight="duotone" aria-hidden="true" />
-                    <span className="font-mono-num">{employerProfile?.tokenBalance ?? 0} Token</span>
+                    <span className="tabular-nums">{employerProfile?.tokenBalance ?? 0} Token</span>
                     <span className="rounded-md bg-gold px-1.5 py-0.5 text-[10px] text-gold-fg">
                       + Beli
                     </span>
@@ -365,7 +365,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 ) : (
                   <Link
                     to="/talent/wallet"
-                    className="inline-flex min-h-[44px] items-center rounded-xl border-2 border-emerald-accent/30 bg-emerald-soft px-3.5 py-2 text-xs font-extrabold text-emerald-ink"
+                    className="inline-flex min-h-[44px] items-center rounded-[var(--radius-md)] border-2 border-emerald-accent/30 bg-emerald-soft px-3.5 py-2 text-xs font-extrabold text-emerald-ink"
                   >
                     Saldo: {formatMoney(Math.max(0, availableWalletMinor), currency, locale)}
                   </Link>
@@ -374,7 +374,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 <button
                   type="button"
                   onClick={toggleEasyMode}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border-2 border-line-strong bg-canvas px-3.5 py-2 text-xs font-extrabold text-ink hover:border-brand hover:text-brand transition-colors"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border-2 border-line-strong bg-canvas px-3.5 py-2 text-xs font-extrabold text-ink hover:border-brand hover:text-brand transition-colors"
                 >
                   <span>Mode Normal</span>
                 </button>
@@ -407,7 +407,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                     key={item.to}
                     to={item.to}
                     aria-current={active ? 'page' : undefined}
-                    className={`timu-card-interactive flex min-h-[50px] items-center justify-center gap-2 rounded-2xl border-2 px-3 py-2 text-sm font-extrabold transition-all ${
+                    className={`timu-card-interactive flex min-h-[50px] items-center justify-center gap-2 rounded-[var(--radius-lg)] border-2 px-3 py-2 text-sm font-extrabold transition-colors ${
                       active
                         ? 'border-brand bg-brand text-brand-fg shadow-xs'
                         : 'border-line bg-canvas text-ink hover:border-brand/50 hover:bg-brand-soft/40'
@@ -417,7 +417,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                     <span>{item.label}</span>
                     {item.badge > 0 && (
                       <span
-                        className={`rounded-full px-2 py-0.5 font-mono-num text-xs font-extrabold ${
+                        className={`rounded-[var(--radius-sm)] px-2 py-0.5 tabular-nums text-xs font-extrabold ${
                           active ? 'bg-surface text-brand' : 'bg-brand text-brand-fg'
                         }`}
                       >
@@ -469,7 +469,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   >
                     <span>{item.label}</span>
                     {item.countBadge > 0 && (
-                      <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-brand px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-brand-fg">
+                      <span className="inline-flex min-w-[20px] items-center justify-center rounded-[var(--radius-sm)] bg-brand px-1.5 py-0.5 tabular-nums text-[11px] font-bold text-brand-fg">
                         {item.countBadge}
                       </span>
                     )}
@@ -558,7 +558,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                     className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-sm)] border border-gold/40 bg-gold-soft px-3 py-2 text-[12px] font-bold text-gold-ink hover:bg-gold hover:text-gold-fg transition-colors whitespace-nowrap"
                   >
                     <Coins className="h-4 w-4 shrink-0" weight="duotone" aria-hidden="true" />
-                    <span className="font-mono-num">{employerProfile?.tokenBalance ?? 0} Token</span>
+                    <span className="tabular-nums">{employerProfile?.tokenBalance ?? 0} Token</span>
                     <span className="hidden sm:inline-flex items-center gap-0.5 rounded-md bg-gold px-1.5 py-0.5 text-[10px] font-extrabold text-gold-fg">
                       <Plus className="h-2.5 w-2.5" weight="bold" aria-hidden="true" />
                       Beli
@@ -572,10 +572,10 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 <TooltipTrigger asChild>
                   <Link
                     to="/talent/wallet"
-                    className="hidden sm:inline-flex min-h-[44px] items-center rounded-[var(--radius-sm)] bg-emerald-soft px-3 py-2 text-[12px] font-semibold text-emerald-ink hover:opacity-90 transition-opacity whitespace-nowrap"
+                    className="hidden sm:inline-flex min-h-[40px] items-center rounded-[var(--radius-md)] border border-line-subtle bg-surface px-3 py-1.5 text-[12px] font-medium text-muted hover:border-line-strong hover:text-ink transition-colors whitespace-nowrap"
                   >
                     Dompet:{' '}
-                    <span className="ml-1 font-mono-num font-bold">
+                    <span className="ml-1 tabular-nums font-semibold text-ink">
                       {formatMoney(Math.max(0, availableWalletMinor), currency, locale)}
                     </span>
                   </Link>
@@ -613,7 +613,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                         key={item.to}
                         to={item.to}
                         onClick={() => setMobileSheetOpen(false)}
-                        className={`flex min-h-[44px] items-center justify-between rounded-xl px-3 text-sm font-semibold transition-colors ${
+                        className={`flex min-h-[44px] items-center justify-between rounded-[var(--radius-md)] px-3 text-sm font-semibold transition-colors ${
                           active ? 'bg-brand-soft text-brand' : 'text-ink hover:bg-subtle'
                         }`}
                       >
@@ -622,7 +622,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                           <span>{item.label}</span>
                         </span>
                         {item.countBadge > 0 && (
-                          <span className="rounded-full bg-brand px-2 py-0.5 font-mono-num text-[11px] font-bold text-brand-fg">
+                          <span className="rounded-[var(--radius-sm)] bg-brand px-2 py-0.5 tabular-nums text-[11px] font-bold text-brand-fg">
                             {item.countBadge}
                           </span>
                         )}
@@ -679,9 +679,17 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 <button
                   type="button"
                   aria-label={isId ? 'Menu Profil Pengguna' : 'User Profile Menu'}
-                  className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full bg-brand font-sans text-[12px] font-semibold tracking-[0.02em] text-brand-fg hover:bg-brand-hover transition-colors"
+                  className="flex h-[40px] w-[40px] shrink-0 items-center justify-center overflow-hidden rounded-full border border-line bg-subtle font-sans text-[12px] font-semibold tracking-[0.02em] text-ink hover:border-ink/30 transition-colors"
                 >
-                  {initials}
+                  {profile?.avatarUrl ? (
+                    <img
+                      src={profile.avatarUrl}
+                      alt={displayOwnerName || 'Foto profil'}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    initials
+                  )}
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent className="w-64">
@@ -847,7 +855,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             aria-pressed={easyMode}
             aria-label={easyMode ? 'Mode Sederhana: AKTIF' : 'Mode Sederhana'}
             data-testid="easy-mode-toggle"
-            className={`no-print fixed left-4 bottom-[76px] md:bottom-5 z-40 inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold shadow-card transition-all ${
+            className={`no-print fixed left-4 bottom-[76px] md:bottom-5 z-40 inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-sm)] border px-3 text-[11px] font-semibold shadow-card transition-colors ${
               easyMode
                 ? 'border-brand bg-brand text-brand-fg'
                 : 'border-line-strong bg-surface/95 text-muted hover:text-ink hover:border-brand/50'

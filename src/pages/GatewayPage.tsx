@@ -473,7 +473,7 @@ export const GatewayPage: React.FC = () => {
         {/* Hero */}
         <section
           ref={heroRef}
-          className="relative mx-3 mt-3 overflow-hidden rounded-[28px] bg-gradient-to-br from-brand-soft via-card to-brand-soft px-5 pb-14 pt-12 sm:px-10 lg:mx-auto lg:max-w-[1280px] lg:px-14 lg:pb-20 lg:pt-20"
+          className="relative mx-3 mt-3 overflow-hidden rounded-[var(--radius-lg)] bg-gradient-to-br from-brand-soft via-card to-brand-soft px-5 pb-14 pt-12 sm:px-10 lg:mx-auto lg:max-w-[1280px] lg:px-14 lg:pb-20 lg:pt-20"
         >
           <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-16">
             <div className="space-y-8 lg:col-span-6">
@@ -491,7 +491,7 @@ export const GatewayPage: React.FC = () => {
                 <p data-hero-item className="max-w-[52ch] text-[17px] leading-[27px] text-muted-foreground">
                   Dana proyek dikunci aman sebelum kerja dimulai. Seleksi talenta berbasis keahlian
                   tanpa bias, dengan garansi review{' '}
-                  <span className="font-mono-num font-semibold text-foreground">3×24 jam</span>.
+                  <span className="tabular-nums font-semibold text-foreground">3×24 jam</span>.
                 </p>
               </div>
 
@@ -520,15 +520,15 @@ export const GatewayPage: React.FC = () => {
                 <dl className="grid grid-cols-3 gap-4">
                   <div>
                     <dt className="text-[13px] text-muted-foreground">Dana pra-tayang</dt>
-                    <dd className="mt-1 font-mono-num text-2xl font-bold">100%</dd>
+                    <dd className="mt-1 tabular-nums text-2xl font-bold">100%</dd>
                   </div>
                   <div>
                     <dt className="text-[13px] text-muted-foreground">Batas review</dt>
-                    <dd className="mt-1 font-mono-num text-2xl font-bold">3×24 Jam</dd>
+                    <dd className="mt-1 tabular-nums text-2xl font-bold">3×24 Jam</dd>
                   </div>
                   <div>
                     <dt className="text-[13px] text-muted-foreground">Hak talenta</dt>
-                    <dd className="mt-1 font-mono-num text-2xl font-bold text-emerald-accent">90%</dd>
+                    <dd className="mt-1 tabular-nums text-2xl font-bold text-emerald-accent">90%</dd>
                   </div>
                 </dl>
               </div>
@@ -537,7 +537,7 @@ export const GatewayPage: React.FC = () => {
             <div className="relative lg:col-span-6">
               <div
                 data-hero-item
-                className="absolute left-8 -top-8 z-10 hidden items-center gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold shadow-card xl:flex"
+                className="absolute left-8 -top-8 z-10 hidden items-center gap-2.5 rounded-[var(--radius-md)] border border-border bg-card px-4 py-3 text-sm font-semibold shadow-card xl:flex"
               >
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-brand-fg">
                   <LockKey className="h-4 w-4" weight="bold" aria-hidden="true" />
@@ -546,7 +546,7 @@ export const GatewayPage: React.FC = () => {
               </div>
               <div
                 data-hero-item
-                className="absolute -bottom-8 right-8 z-10 hidden items-center gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold shadow-card xl:flex"
+                className="absolute -bottom-8 right-8 z-10 hidden items-center gap-2.5 rounded-[var(--radius-md)] border border-border bg-card px-4 py-3 text-sm font-semibold shadow-card xl:flex"
               >
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-soft text-emerald-accent">
                   <Clock className="h-4 w-4" weight="bold" aria-hidden="true" />
@@ -556,15 +556,15 @@ export const GatewayPage: React.FC = () => {
               <Card data-hero-item className="shadow-focal">
                 <CardHeader className="gap-3 xl:pt-12">
                   <div className="flex items-center justify-between gap-3">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Rekening Bersama · Proyek <span className="font-mono-num">#1042</span>
+                    <p className="text-xs font-semibold tracking-normal text-muted-foreground">
+                      Rekening Bersama · Proyek <span className="tabular-nums">#1042</span>
                     </p>
                     <Badge variant="emerald">Escrow Terkunci</Badge>
                   </div>
                   <CardTitle className="text-xl">Desain Kemasan &amp; Foto Menu Kopi Nusantara</CardTitle>
                   <CardDescription className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    <span className="font-mono-num text-2xl font-bold text-foreground">Rp1.500.000</span>
-                    <span className="font-mono-num text-sm font-semibold text-emerald-accent">
+                    <span className="tabular-nums text-2xl font-bold text-foreground">Rp1.500.000</span>
+                    <span className="tabular-nums text-sm font-semibold text-emerald-accent">
                       Hak talenta 90%: Rp1.350.000
                     </span>
                   </CardDescription>
@@ -607,7 +607,7 @@ export const GatewayPage: React.FC = () => {
                       </span>
                       <div>
                         <p className="text-sm font-semibold">
-                          Kandidat <span className="font-mono-num">TM-5190</span>
+                          Kandidat <span className="tabular-nums">TM-5190</span>
                         </p>
                         <p className="text-[13px] text-muted-foreground">Desain Kemasan · Bandung</p>
                       </div>
@@ -635,50 +635,44 @@ export const GatewayPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <Card className="border-brand/30 bg-surface shadow-card">
-              <CardHeader className="gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-brand-soft text-brand">
-                    <Briefcase className="h-5 w-5" weight="duotone" aria-hidden="true" />
-                  </span>
-                  <Badge variant="gold">0% Biaya Escrow UMKM</Badge>
-                </div>
-                <CardTitle className="text-xl">Saya Pemilik UMKM / Pemberi Kerja</CardTitle>
-                <CardDescription>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-stretch">
+            <Card className="flex flex-col border-line-subtle bg-surface">
+              <CardHeader className="gap-2 pb-4">
+                <span className="text-xs font-semibold tracking-normal text-muted">
+                  Untuk Pemberi Kerja · 0% Biaya Escrow
+                </span>
+                <CardTitle className="text-xl">Saya Pemilik UMKM</CardTitle>
+                <CardDescription className="min-h-[40px]">
                   Butuh desain, konten medsos, foto produk, web, atau kru event yang aman dan jelas.
                 </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-4">
-                <ol className="space-y-2 text-sm text-muted-foreground">
-                  <li className="flex items-start gap-2">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand" weight="bold" />
+              <CardContent className="flex flex-1 flex-col justify-between gap-6 border-t border-line-subtle pt-5">
+                <ol className="space-y-3 text-sm text-muted-foreground">
+                  <li className="flex items-start gap-2.5">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-ink/40" aria-hidden="true" />
                     <span>
                       <strong className="text-foreground">Posting proyek atau swipe talenta:</strong>{' '}
                       pilih berdasarkan keahlian &amp; portofolio nyata (kode anonim TM-XXXX).
                     </span>
                   </li>
-                  <li className="flex items-start gap-2">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand" weight="bold" />
+                  <li className="flex items-start gap-2.5">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-ink/40" aria-hidden="true" />
                     <span>
                       <strong className="text-foreground">Chat gratis saat ACC pelamar:</strong>{' '}
-                      begitu Anda ACC pelamar proyek, ruang chat langsung terbuka (0 Token tambahan).
+                      begitu Anda ACC pelamar proyek, ruang chat langsung terbuka tanpa Token tambahan.
                     </span>
                   </li>
-                  <li className="flex items-start gap-2">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand" weight="bold" />
+                  <li className="flex items-start gap-2.5">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-ink/40" aria-hidden="true" />
                     <span>
                       <strong className="text-foreground">Dana aman sampai hasil sesuai:</strong>{' '}
                       setor 100% anggaran ke Escrow, periksa hasil 3×24 jam, baru cairkan.
                     </span>
                   </li>
                 </ol>
-                <div className="flex flex-wrap gap-2 pt-1">
+                <div className="flex flex-wrap gap-2.5 pt-2">
                   <Button asChild variant="brand" size="sm">
-                    <Link to={employerEntryPath}>
-                      Masuk / Daftar sebagai UMKM
-                      <ArrowRight className="h-4 w-4" weight="bold" aria-hidden="true" />
-                    </Link>
+                    <Link to={employerEntryPath}>Masuk / Daftar sebagai UMKM</Link>
                   </Button>
                   <Button asChild variant="outline" size="sm">
                     <a href="#katalog-publik" onClick={() => setShowcaseTab('talents')}>
@@ -689,49 +683,43 @@ export const GatewayPage: React.FC = () => {
               </CardContent>
             </Card>
 
-            <Card className="border-emerald-accent/35 bg-surface shadow-card">
-              <CardHeader className="gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-soft text-emerald-accent">
-                    <UserCircle className="h-5 w-5" weight="duotone" aria-hidden="true" />
-                  </span>
-                  <Badge variant="emerald">Gratis Daftar · Hak 90% Upah</Badge>
-                </div>
+            <Card className="flex flex-col border-line-subtle bg-surface">
+              <CardHeader className="gap-2 pb-4">
+                <span className="text-xs font-semibold tracking-normal text-muted">
+                  Untuk Talenta · Gratis Daftar · Hak 90% Upah
+                </span>
                 <CardTitle className="text-xl">Saya Talenta Muda / Mahasiswa</CardTitle>
-                <CardDescription>
+                <CardDescription className="min-h-[40px]">
                   Ingin dapat proyek nyata UMKM, kepastian bayaran, dan sertifikat portofolio QR.
                 </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-4">
-                <ol className="space-y-2 text-sm text-muted-foreground">
-                  <li className="flex items-start gap-2">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-accent" weight="bold" />
+              <CardContent className="flex flex-1 flex-col justify-between gap-6 border-t border-line-subtle pt-5">
+                <ol className="space-y-3 text-sm text-muted-foreground">
+                  <li className="flex items-start gap-2.5">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-ink/40" aria-hidden="true" />
                     <span>
                       <strong className="text-foreground">Seleksi adil tanpa bias:</strong> UMKM
                       menilai dari skill &amp; karya Anda, lengkap dengan 30% kuota rotasi pemula.
                     </span>
                   </li>
-                  <li className="flex items-start gap-2">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-accent" weight="bold" />
+                  <li className="flex items-start gap-2.5">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-ink/40" aria-hidden="true" />
                     <span>
                       <strong className="text-foreground">Upah dikunci sebelum mulai kerja:</strong>{' '}
                       tidak ada lagi kerja dulu lalu di-ghosting; otomatis cair jika UMKM diam 3×24 jam.
                     </span>
                   </li>
-                  <li className="flex items-start gap-2">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-accent" weight="bold" />
+                  <li className="flex items-start gap-2.5">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-ink/40" aria-hidden="true" />
                     <span>
                       <strong className="text-foreground">Bangun CV terverifikasi:</strong> setiap
                       proyek selesai otomatis menerbitkan sertifikat QR +75 EXP.
                     </span>
                   </li>
                 </ol>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <Button asChild variant="emerald" size="sm">
-                    <Link to={talentEntryPath}>
-                      Masuk / Daftar sebagai Talenta
-                      <ArrowRight className="h-4 w-4" weight="bold" aria-hidden="true" />
-                    </Link>
+                <div className="flex flex-wrap gap-2.5 pt-2">
+                  <Button asChild variant="dark" size="sm">
+                    <Link to={talentEntryPath}>Masuk / Daftar sebagai Talenta</Link>
                   </Button>
                   <Button asChild variant="outline" size="sm">
                     <a href="#katalog-publik" onClick={() => setShowcaseTab('projects')}>
@@ -749,12 +737,12 @@ export const GatewayPage: React.FC = () => {
           id="katalog-publik"
           className="mx-auto max-w-[1200px] px-5 pt-14 pb-4 sm:px-8 lg:px-6 lg:pt-20"
         >
-          <div className="rounded-[24px] border border-border bg-subtle/70 p-6 sm:p-8 space-y-6">
+          <div className="rounded-[var(--radius-lg)] border border-border bg-subtle/70 p-6 sm:p-8 space-y-6">
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="emerald">Pratinjau Katalog Publik</Badge>
-                  <span className="font-mono-num text-xs font-semibold text-muted-foreground">
+                  <span className="tabular-nums text-xs font-semibold text-muted-foreground">
                     {publicShowcase.openProjectsCount} proyek terbuka · {publicShowcase.activeTalentsCount}{' '}
                     talenta aktif
                   </span>
@@ -803,7 +791,7 @@ export const GatewayPage: React.FC = () => {
                     <CardContent className="space-y-3">
                       <div className="flex items-baseline justify-between border-t border-border pt-3">
                         <span className="text-xs text-muted-foreground">Anggaran Proyek</span>
-                        <span className="font-mono-num text-base font-extrabold text-brand">
+                        <span className="tabular-nums text-base font-extrabold text-brand">
                           {formatIdr(opp.budgetMinor)}
                         </span>
                       </div>
@@ -826,7 +814,7 @@ export const GatewayPage: React.FC = () => {
                   >
                     <CardHeader className="gap-2">
                       <div className="flex items-center justify-between gap-2">
-                        <Badge variant="brand" className="font-mono-num">
+                        <Badge variant="brand" className="tabular-nums">
                           {tal.candidateCode}
                         </Badge>
                         <Badge variant="emerald">
@@ -866,7 +854,7 @@ export const GatewayPage: React.FC = () => {
 
         {/* Jenis proyek (marquee) */}
         <section className="py-12">
-          <p className="mb-6 px-5 text-center text-[13px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <p className="mb-6 px-5 text-center text-[13px] font-semibold tracking-normal text-muted-foreground">
             Jenis proyek yang dikerjakan di TiMu
           </p>
           <div
@@ -890,7 +878,7 @@ export const GatewayPage: React.FC = () => {
         {/* Masalah */}
         <section ref={problemRef} className="mx-auto max-w-[1200px] space-y-10 px-5 py-12 sm:px-8 lg:px-6 lg:py-20">
           <div data-reveal className="max-w-[760px] space-y-3">
-            <Badge variant="outline" className="rounded-sm uppercase tracking-wider">Terdengar akrab?</Badge>
+            <Badge variant="outline" className="rounded-sm tracking-normal">Terdengar akrab?</Badge>
             <h2 className="font-display text-3xl font-extrabold tracking-tight sm:text-[44px] sm:leading-[50px]">
               Kerja sama freelance seharusnya tidak serumit dan seberisiko ini.
             </h2>
@@ -929,9 +917,9 @@ export const GatewayPage: React.FC = () => {
 
         {/* Solusi */}
         <section ref={solutionRef} className="mx-auto max-w-[1200px] px-5 pb-16 sm:px-8 lg:px-6 lg:pb-24">
-          <div className="grid grid-cols-1 gap-10 rounded-[28px] bg-[var(--bg-navy)] px-6 py-12 text-white sm:px-10 lg:grid-cols-12 lg:gap-14 lg:px-14 lg:py-16">
+          <div className="grid grid-cols-1 gap-10 rounded-[var(--radius-lg)] bg-[var(--bg-navy)] px-6 py-12 text-white sm:px-10 lg:grid-cols-12 lg:gap-14 lg:px-14 lg:py-16">
             <div data-reveal className="space-y-5 lg:col-span-6">
-              <p className="text-[13px] font-semibold uppercase tracking-wider text-emerald-accent">Kenalan dengan TiMu</p>
+              <p className="text-[13px] font-semibold tracking-normal text-emerald-accent">Kenalan dengan TiMu</p>
               <h2 className="font-display text-3xl font-extrabold tracking-tight sm:text-[40px] sm:leading-[46px]">
                 Jalur yang jelas dari brief sampai uang cair.
               </h2>
@@ -952,7 +940,7 @@ export const GatewayPage: React.FC = () => {
               ].map((s) => {
                 const Icon = s.icon;
                 return (
-                  <div key={s.t} data-reveal className="flex gap-4 rounded-2xl bg-white/[0.06] p-5">
+                  <div key={s.t} data-reveal className="flex gap-4 rounded-[var(--radius-lg)] bg-white/[0.06] p-5">
                     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/10 text-emerald-accent">
                       <Icon className="h-5 w-5" weight="duotone" aria-hidden="true" />
                     </span>
@@ -990,7 +978,7 @@ export const GatewayPage: React.FC = () => {
                         <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-brand-soft text-brand">
                           <Icon className="h-5 w-5" weight="duotone" aria-hidden="true" />
                         </span>
-                        <span className="font-mono-num text-sm font-semibold text-muted-foreground">
+                        <span className="tabular-nums text-sm font-semibold text-muted-foreground">
                           {String(i + 1).padStart(2, '0')}
                         </span>
                       </div>
@@ -1119,14 +1107,14 @@ export const GatewayPage: React.FC = () => {
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-subtle px-6 py-4">
                       <span className="text-sm font-semibold">First Quest · 5 Langkah</span>
                       <Badge variant="emerald">
-                        <span className="font-mono-num">+100 EXP</span>
+                        <span className="tabular-nums">+100 EXP</span>
                       </Badge>
                     </div>
                     <div className="space-y-5 p-6">
                       <div className="space-y-2">
                         <div className="flex items-center justify-between text-[13px]">
                           <span className="font-medium">Progres profil</span>
-                          <span className="font-mono-num font-semibold">4/5</span>
+                          <span className="tabular-nums font-semibold">4/5</span>
                         </div>
                         <Progress value={80} className="h-2 bg-subtle [&>*]:bg-emerald-accent" />
                       </div>
@@ -1194,7 +1182,7 @@ export const GatewayPage: React.FC = () => {
                         <ToggleGroupItem
                           key={p}
                           value={p}
-                          className="min-h-[44px] font-mono-num px-4 data-[state=on]:bg-brand data-[state=on]:text-brand-fg"
+                          className="min-h-[44px] tabular-nums px-4 data-[state=on]:bg-brand data-[state=on]:text-brand-fg"
                         >
                           {formatIdr(Number(p))}
                         </ToggleGroupItem>
@@ -1207,7 +1195,7 @@ export const GatewayPage: React.FC = () => {
                       step={10000}
                       value={simAmount}
                       onChange={(e) => setSimAmount(Number(e.target.value) || 0)}
-                      className="font-mono-num font-bold"
+                      className="tabular-nums font-bold"
                     />
                   </div>
 
@@ -1222,16 +1210,16 @@ export const GatewayPage: React.FC = () => {
                   <dl className="space-y-3 text-sm">
                     <div className="flex items-center justify-between">
                       <dt className="text-muted-foreground">Nilai kontrak</dt>
-                      <dd className="font-mono-num font-semibold">{formatIdr(displayAmount)}</dd>
+                      <dd className="tabular-nums font-semibold">{formatIdr(displayAmount)}</dd>
                     </div>
                     <Separator />
                     <div className="flex items-center justify-between">
                       <dt className="text-muted-foreground">Diterima talenta (90%)</dt>
-                      <dd className="font-mono-num font-bold text-emerald-accent">{formatIdr(displayNet)}</dd>
+                      <dd className="tabular-nums font-bold text-emerald-accent">{formatIdr(displayNet)}</dd>
                     </div>
                     <div className="flex items-center justify-between">
                       <dt className="text-muted-foreground">Biaya platform (10%)</dt>
-                      <dd className="font-mono-num font-semibold">{formatIdr(displayFee)}</dd>
+                      <dd className="tabular-nums font-semibold">{formatIdr(displayFee)}</dd>
                     </div>
                   </dl>
                 </CardContent>
@@ -1256,42 +1244,38 @@ export const GatewayPage: React.FC = () => {
                         className="flex items-center justify-between gap-3 rounded-lg bg-subtle px-4 py-3"
                       >
                         <span className="text-sm font-medium">{tier.label}</span>
-                        <Badge variant="brand" className="shrink-0 font-mono-num">
+                        <Badge variant="brand" className="shrink-0 tabular-nums">
                           {tier.cost}
                         </Badge>
                       </div>
                     ))}
                   </div>
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="divide-y divide-line-subtle border-y border-line-subtle">
                     {[
-                      { label: '1T', price: 'Rp10.000', note: 'Satuan' },
-                      { label: '5T', price: 'Rp50.000', note: 'Proyek Individu' },
-                      { label: '15T', price: 'Rp150.000', note: 'Proyek Tim', featured: true },
+                      { label: '1 Token', price: 'Rp10.000', note: 'Satuan' },
+                      { label: '5 Token', price: 'Rp50.000', note: 'Proyek Individu' },
+                      { label: '15 Token', price: 'Rp150.000', note: 'Proyek Tim' },
                     ].map((b) => (
                       <Link
                         key={b.label}
                         to={employerEntryPath}
-                        className={
-                          b.featured
-                            ? 'flex min-h-[84px] flex-col justify-between rounded-lg border border-brand bg-brand-soft p-3.5 transition-opacity hover:opacity-90'
-                            : 'flex min-h-[84px] flex-col justify-between rounded-lg border border-border p-3.5 transition-colors hover:bg-subtle'
-                        }
+                        className="flex items-center justify-between gap-4 py-3 text-sm transition-colors hover:bg-subtle/60 px-2 -mx-2 rounded-[var(--radius-sm)]"
                       >
-                        <span className="text-[13px] text-muted-foreground">
-                          {b.note} · <span className="font-mono-num font-semibold text-foreground">{b.label}</span>
+                        <span className="text-muted-foreground">
+                          <strong className="font-semibold text-foreground">{b.note}</strong> · {b.label}
                         </span>
-                        <span className="font-mono-num text-base font-bold">{b.price}</span>
+                        <span className="font-semibold tabular-nums text-foreground">{b.price}</span>
                       </Link>
                     ))}
                   </div>
 
                   <p className="rounded-lg bg-gold-soft px-4 py-3 text-[13px] leading-[19px] text-gold-ink">
-                    Auto-Refund Token <span className="font-mono-num font-semibold">100%</span> bila
+                    Auto-Refund Token <span className="tabular-nums font-semibold">100%</span> bila
                     kandidat tidak merespons dalam{' '}
-                    <span className="font-mono-num font-semibold">2×24 jam</span>, tidak terjadi
+                    <span className="tabular-nums font-semibold">2×24 jam</span>, tidak terjadi
                     kesepakatan kerja (sebelum Escrow dibuat), atau proyek tanpa pelamar{' '}
-                    <span className="font-mono-num font-semibold">7</span> hari kerja.
+                    <span className="tabular-nums font-semibold">7</span> hari kerja.
                   </p>
                 </CardContent>
               </Card>
@@ -1302,7 +1286,7 @@ export const GatewayPage: React.FC = () => {
         {/* Cocok / Belum cocok */}
         <section ref={fitRef} className="mx-auto max-w-[1200px] space-y-10 px-5 py-16 sm:px-8 lg:px-6 lg:py-24">
           <div data-reveal className="max-w-[720px] space-y-3">
-            <Badge variant="outline" className="rounded-sm uppercase tracking-wider">Kecocokan</Badge>
+            <Badge variant="outline" className="rounded-sm tracking-normal">Kecocokan</Badge>
             <h2 className="font-display text-3xl font-extrabold tracking-tight sm:text-[40px] sm:leading-[46px]">
               Cocok untuk yang siap bekerja dengan aturan yang adil.
             </h2>
@@ -1362,7 +1346,7 @@ export const GatewayPage: React.FC = () => {
           </div>
         </section>
         <section className="mx-auto max-w-[1200px] px-5 pb-16 sm:px-8 lg:px-6 lg:pb-24">
-          <div className="flex flex-col items-start justify-between gap-6 rounded-[28px] bg-brand px-6 py-12 text-brand-fg sm:px-10 lg:flex-row lg:items-center lg:px-14 lg:py-16">
+          <div className="flex flex-col items-start justify-between gap-6 rounded-[var(--radius-lg)] bg-brand px-6 py-12 text-brand-fg sm:px-10 lg:flex-row lg:items-center lg:px-14 lg:py-16">
             <h2 className="max-w-[640px] font-display text-3xl font-extrabold tracking-tight sm:text-[40px] sm:leading-[46px]">
               Ubah niat baik jadi kerja sama yang aman untuk kedua pihak.
             </h2>

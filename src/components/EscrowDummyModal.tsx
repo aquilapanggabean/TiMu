@@ -150,7 +150,7 @@ export const EscrowDummyModal: React.FC<EscrowDummyModalProps> = ({
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="emerald">Sistem Escrow Dummy · Dalam Aplikasi</Badge>
-              <span className="font-mono-num text-[11px] font-semibold text-muted">
+              <span className="tabular-nums text-[11px] font-semibold text-muted">
                 {invoiceId}
               </span>
             </div>
@@ -162,16 +162,16 @@ export const EscrowDummyModal: React.FC<EscrowDummyModalProps> = ({
 
         <div className="overflow-y-auto px-6 py-5 space-y-4">
           {/* Navy Amount Banner */}
-          <div className="rounded-2xl bg-[var(--bg-navy)] p-4 text-white flex items-center justify-between gap-4">
+          <div className="rounded-[var(--radius-lg)] bg-[var(--bg-navy)] p-4 text-white flex items-center justify-between gap-4">
             <div className="space-y-0.5">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-white/70">
+              <p className="text-[11px] font-semibold tracking-normal text-white/70">
                 Total Setoran Rekening Bersama
               </p>
-              <p className="font-mono-num text-2xl font-extrabold text-white">
+              <p className="tabular-nums text-2xl font-extrabold text-white">
                 {formatMoney(amountMinor, 'IDR', 'id')}
               </p>
             </div>
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/10 text-[#34D399]">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-white/10 text-[#34D399]">
               <LockKey className="h-5 w-5" weight="bold" aria-hidden="true" />
             </span>
           </div>
@@ -196,7 +196,7 @@ export const EscrowDummyModal: React.FC<EscrowDummyModalProps> = ({
                     type="button"
                     disabled={phase !== 'ready'}
                     onClick={() => setChannel(item.id)}
-                    className={`min-h-[44px] rounded-xl border px-3 py-2 text-xs font-bold transition-colors text-left flex items-center gap-2 ${
+                    className={`min-h-[44px] rounded-[var(--radius-md)] border px-3 py-2 text-xs font-bold transition-colors text-left flex items-center gap-2 ${
                       active
                         ? 'border-brand bg-brand-soft text-brand'
                         : 'border-line bg-canvas text-ink hover:bg-subtle'
@@ -217,12 +217,12 @@ export const EscrowDummyModal: React.FC<EscrowDummyModalProps> = ({
           </div>
 
           {/* Channel Instructions / QR or VA Box */}
-          <div className="rounded-2xl border border-line bg-canvas p-4 space-y-3">
+          <div className="rounded-[var(--radius-lg)] border border-line bg-canvas p-4 space-y-3">
             <p className="text-xs text-muted">{activeChannel.note}</p>
 
             {channel === 'QRIS' ? (
-              <div className="flex items-center gap-4 rounded-xl border border-line-subtle bg-surface p-3.5">
-                <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-line bg-white p-2 text-ink">
+              <div className="flex items-center gap-4 rounded-[var(--radius-md)] border border-line-subtle bg-surface p-3.5">
+                <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-[var(--radius-md)] border border-line bg-white p-2 text-ink">
                   <QrCode className="h-14 w-14" weight="regular" aria-hidden="true" />
                 </div>
                 <div className="space-y-1 text-xs">
@@ -232,10 +232,10 @@ export const EscrowDummyModal: React.FC<EscrowDummyModalProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-line-subtle bg-surface px-4 py-3">
+              <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-line-subtle bg-surface px-4 py-3">
                 <div>
                   <p className="text-[11px] font-semibold text-muted">{activeChannel.label}</p>
-                  <p className="font-mono-num text-base font-extrabold text-ink">
+                  <p className="tabular-nums text-base font-extrabold text-ink">
                     {activeChannel.vaNumber}
                   </p>
                 </div>
@@ -250,7 +250,7 @@ export const EscrowDummyModal: React.FC<EscrowDummyModalProps> = ({
           {phase === 'verified' && (
             <div
               role="status"
-              className="flex items-center gap-2.5 rounded-xl border border-emerald-accent/30 bg-emerald-soft px-4 py-3 text-xs font-bold text-emerald-ink"
+              className="flex items-center gap-2.5 rounded-[var(--radius-md)] border border-emerald-accent/30 bg-emerald-soft px-4 py-3 text-xs font-bold text-emerald-ink"
             >
               <CheckCircle className="h-5 w-5 shrink-0 text-emerald-accent" weight="fill" aria-hidden="true" />
               <span>Dana berhasil diverifikasi dan dikunci di Rekening Bersama TiMu!</span>
@@ -260,7 +260,7 @@ export const EscrowDummyModal: React.FC<EscrowDummyModalProps> = ({
           {errorMsg && (
             <div
               role="alert"
-              className="rounded-xl border border-status-error-text/30 bg-status-error-bg px-3.5 py-2.5 text-xs font-semibold text-status-error-text"
+              className="rounded-[var(--radius-md)] border border-status-error-text/30 bg-status-error-bg px-3.5 py-2.5 text-xs font-semibold text-status-error-text"
             >
               {errorMsg}
             </div>

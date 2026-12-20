@@ -147,7 +147,7 @@ export const WorkspaceHubPage: React.FC = () => {
         <Card className="shadow-card">
           <CardContent className="p-5 space-y-1">
             <span className="text-xs font-semibold text-muted">Ruang Kerja Aktif</span>
-            <p className="font-mono-num text-2xl font-extrabold text-ink">
+            <p className="tabular-nums text-2xl font-extrabold text-ink">
               {activeWorkspaces.length}
             </p>
             <span className="text-xs text-caption">
@@ -161,7 +161,7 @@ export const WorkspaceHubPage: React.FC = () => {
         <Card className="shadow-card">
           <CardContent className="p-5 space-y-1">
             <span className="text-xs font-semibold text-muted">Total Dana Escrow Terkunci</span>
-            <p className="font-mono-num text-2xl font-extrabold text-brand">
+            <p className="tabular-nums text-2xl font-extrabold text-brand">
               {formatMoney(totalLockedMinor, currency, locale)}
             </p>
             <span className="text-xs text-emerald-accent font-semibold">
@@ -173,7 +173,7 @@ export const WorkspaceHubPage: React.FC = () => {
         <Card className="shadow-card">
           <CardContent className="p-5 space-y-1">
             <span className="text-xs font-semibold text-muted">Proyek Selesai &amp; Tersertifikasi</span>
-            <p className="font-mono-num text-2xl font-extrabold text-ink">
+            <p className="tabular-nums text-2xl font-extrabold text-ink">
               {completedWorkspaces.length}
             </p>
             <span className="text-xs text-caption">Sertifikat QR permanen diterbitkan</span>
@@ -185,7 +185,7 @@ export const WorkspaceHubPage: React.FC = () => {
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="type-h2 text-ink">Proyek Berjalan</h2>
-          <Badge variant="brand" className="font-mono-num">
+          <Badge variant="brand" className="tabular-nums">
             {activeWorkspaces.length} Aktif
           </Badge>
         </div>
@@ -193,7 +193,7 @@ export const WorkspaceHubPage: React.FC = () => {
         {activeWorkspaces.length === 0 ? (
           <Card className="shadow-card">
             <CardContent className="p-8 sm:p-10 text-center space-y-4">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-[var(--radius-lg)] bg-brand-soft text-brand">
                 <FolderOpen className="h-7 w-7" weight="duotone" aria-hidden="true" />
               </div>
               <div className="space-y-1.5 max-w-md mx-auto">
@@ -205,19 +205,19 @@ export const WorkspaceHubPage: React.FC = () => {
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-2xl mx-auto pt-2 text-left text-xs">
-                <div className="rounded-xl border border-line bg-canvas p-3">
+                <div className="rounded-[var(--radius-md)] border border-line bg-canvas p-3">
                   <p className="font-bold text-ink">1. Sepakat di Pesan</p>
                   <p className="mt-0.5 text-muted">
                     Diskusikan brief &amp; target hasil kerja langsung di ruang Pesan TiMu.
                   </p>
                 </div>
-                <div className="rounded-xl border border-line bg-canvas p-3">
+                <div className="rounded-[var(--radius-md)] border border-line bg-canvas p-3">
                   <p className="font-bold text-ink">2. Kunci Dana Escrow</p>
                   <p className="mt-0.5 text-muted">
                     Dana proyek 100% dikunci aman sehingga kedua pihak terlindungi.
                   </p>
                 </div>
-                <div className="rounded-xl border border-line bg-canvas p-3">
+                <div className="rounded-[var(--radius-md)] border border-line bg-canvas p-3">
                   <p className="font-bold text-ink">3. Serah Terima &amp; Cair</p>
                   <p className="mt-0.5 text-muted">
                     Kirim hasil di Ruang Kerja, review 3×24 jam, cair 90% + Sertifikat QR.
@@ -254,7 +254,7 @@ export const WorkspaceHubPage: React.FC = () => {
               return (
                 <Card
                   key={ctr.id}
-                  className={`shadow-card transition-all hover:border-brand/40 ${
+                  className={`shadow-card transition-colors hover:border-brand/40 ${
                     ctr.escrowStatus === 'deliverable_submitted'
                       ? 'border-brand/50 ring-1 ring-brand/15'
                       : ''
@@ -265,7 +265,7 @@ export const WorkspaceHubPage: React.FC = () => {
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <EscrowStatusBadge status={ctr.escrowStatus} easyMode={easyMode} />
-                          <span className="font-mono-num text-[11px] font-semibold text-caption">
+                          <span className="tabular-nums text-[11px] font-semibold text-caption">
                             #{ctr.id}
                           </span>
                         </div>
@@ -278,7 +278,7 @@ export const WorkspaceHubPage: React.FC = () => {
                       </div>
 
                       <div className="text-right shrink-0">
-                        <p className="font-mono-num text-lg font-extrabold text-brand">
+                        <p className="tabular-nums text-lg font-extrabold text-brand">
                           {formatMoney(ctr.grossAmountMinor, ctr.currency, locale)}
                         </p>
                         <p className="text-[11px] text-emerald-accent font-semibold">
@@ -293,7 +293,7 @@ export const WorkspaceHubPage: React.FC = () => {
                           <Clock className="h-3.5 w-3.5 text-brand" weight="bold" aria-hidden="true" />
                           {stageHint}
                         </span>
-                        <span className="font-mono-num font-bold text-muted">{progress}%</span>
+                        <span className="tabular-nums font-bold text-muted">{progress}%</span>
                       </div>
                       <Progress value={progress} className="h-2 bg-subtle [&>*]:bg-brand" />
                     </div>
@@ -302,14 +302,14 @@ export const WorkspaceHubPage: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-2">
                         <Link
                           to={chatHref}
-                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line bg-canvas px-3 text-xs font-bold text-ink hover:bg-subtle transition-colors"
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-md)] border border-line bg-canvas px-3 text-xs font-bold text-ink hover:bg-subtle transition-colors"
                         >
                           <ChatCircle className="h-4 w-4 text-brand" weight="duotone" aria-hidden="true" />
                           <span>Pesan</span>
                         </Link>
                         <Link
                           to={`/workspace/${ctr.id}/board`}
-                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-brand/30 bg-brand-soft/50 px-3 text-xs font-bold text-brand hover:bg-brand-soft transition-colors"
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-md)] border border-brand/30 bg-brand-soft/50 px-3 text-xs font-bold text-brand hover:bg-brand-soft transition-colors"
                         >
                           <Kanban className="h-4 w-4" weight="duotone" aria-hidden="true" />
                           <span>Papan Tugas</span>
@@ -339,7 +339,7 @@ export const WorkspaceHubPage: React.FC = () => {
       {completedWorkspaces.length > 0 && (
         <section className="space-y-3">
           <h2 className="type-h2 text-ink">Riwayat Ruang Kerja Selesai</h2>
-          <div className="divide-y divide-line overflow-hidden rounded-[20px] border border-line bg-surface">
+          <div className="divide-y divide-line overflow-hidden rounded-[var(--radius-lg)] border border-line bg-surface">
             {completedWorkspaces.map((ctr) => {
               const cert = certificates.find((c) => c.contractId === ctr.id);
               return (
@@ -359,7 +359,7 @@ export const WorkspaceHubPage: React.FC = () => {
                     </div>
                     <p className="text-xs text-muted">
                       {isEmployerMode ? ctr.talentName : ctr.businessName} ·{' '}
-                      <span className="font-mono-num font-semibold text-ink">
+                      <span className="tabular-nums font-semibold text-ink">
                         {formatMoney(ctr.grossAmountMinor, ctr.currency, locale)}
                       </span>
                     </p>
@@ -369,7 +369,7 @@ export const WorkspaceHubPage: React.FC = () => {
                     {cert && (
                       <Link
                         to={`/verify/${cert.verificationCode}`}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-soft px-3 text-xs font-bold text-emerald-ink hover:opacity-90"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--radius-md)] bg-emerald-soft px-3 text-xs font-bold text-emerald-ink hover:opacity-90"
                       >
                         <SealCheck className="h-4 w-4" weight="fill" aria-hidden="true" />
                         <span>Sertifikat QR</span>
@@ -377,7 +377,7 @@ export const WorkspaceHubPage: React.FC = () => {
                     )}
                     <Link
                       to={`/workspace/${ctr.id}`}
-                      className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-line bg-canvas px-3 text-xs font-bold text-ink hover:bg-subtle"
+                      className="inline-flex min-h-[38px] items-center gap-1 rounded-[var(--radius-md)] border border-line bg-canvas px-3 text-xs font-bold text-ink hover:bg-subtle"
                     >
                       <ShieldCheck className="h-3.5 w-3.5 text-brand" weight="duotone" aria-hidden="true" />
                       <span>Detail</span>

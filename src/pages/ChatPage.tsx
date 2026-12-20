@@ -303,7 +303,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
 
   if (role === 'employer' && roleConversations.length === 0) {
     return (
-      <div className="mx-auto my-8 max-w-md rounded-[20px] border border-line bg-surface px-8 py-12 text-center space-y-4">
+      <div className="mx-auto my-8 max-w-md rounded-[var(--radius-lg)] border border-line bg-surface px-8 py-12 text-center space-y-4">
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-subtle text-brand">
           <Lock className="h-7 w-7" weight="duotone" aria-hidden="true" />
         </div>
@@ -314,7 +314,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
         <button
           type="button"
           onClick={() => navigate('/employer/discover')}
-          className="min-h-[46px] rounded-xl bg-gold px-6 text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+          className="min-h-[46px] rounded-[var(--radius-md)] bg-gold px-6 text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
         >
           {easyMode ? 'Cari Pekerja Sekarang' : 'Cari Talenta Tanpa Bias'}
         </button>
@@ -345,7 +345,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
       {/* Prominent Legal Proof & Escrow Protection Banner (Top of Chat) */}
       <div
         data-testid="chat-protection-banner"
-        className="flex items-start gap-3 rounded-2xl border border-brand/35 bg-subtle px-4 py-3.5 text-xs sm:text-sm font-bold text-ink"
+        className="flex items-start gap-3 rounded-[var(--radius-lg)] border border-brand/35 bg-subtle px-4 py-3.5 text-xs sm:text-sm font-bold text-ink"
       >
         <ShieldCheck className="h-5 w-5 shrink-0 text-brand mt-0.5" aria-hidden="true" />
         <p>
@@ -356,7 +356,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
       </div>
 
       {/* Desktop Split-Pane & Mobile List-to-Thread */}
-      <div className="grid min-h-[580px] grid-cols-1 overflow-hidden rounded-[20px] border border-line bg-surface lg:grid-cols-12">
+      <div className="grid min-h-[580px] grid-cols-1 overflow-hidden rounded-[var(--radius-lg)] border border-line bg-surface lg:grid-cols-12">
         {/* Conversation List Pane */}
         <aside
           className={`border-r border-line lg:col-span-4 ${
@@ -418,7 +418,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                     type="button"
                     onClick={() => setSelectedConvId(null)}
                     aria-label="Kembali ke daftar percakapan"
-                    className="lg:hidden flex h-10 w-10 items-center justify-center rounded-xl border border-line text-ink hover:bg-subtle"
+                    className="lg:hidden flex h-10 w-10 items-center justify-center rounded-[var(--radius-md)] border border-line text-ink hover:bg-subtle"
                   >
                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -441,7 +441,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                     type="button"
                     disabled={sending}
                     onClick={handleShareWhatsApp}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line bg-canvas px-3 text-xs font-bold text-ink hover:bg-subtle whitespace-nowrap"
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-md)] border border-line bg-canvas px-3 text-xs font-bold text-ink hover:bg-subtle whitespace-nowrap"
                   >
                     <Phone className="h-3.5 w-3.5 text-brand-fresh" aria-hidden="true" />
                     Bagikan WhatsApp
@@ -466,7 +466,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                     <div className="flex flex-wrap items-center gap-2">
                       <Link
                         to={`/workspace/${activeContract.id}`}
-                        className="inline-flex min-h-[40px] items-center rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-ink hover:bg-subtle"
+                        className="inline-flex min-h-[40px] items-center rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 text-xs font-bold text-ink hover:bg-subtle"
                       >
                         Buka Ruang Kerja
                       </Link>
@@ -476,7 +476,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                           type="button"
                           data-testid="chat-submit-deliverable-btn"
                           onClick={() => setDeliverableModalOpen(true)}
-                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-gold px-4 text-xs font-extrabold text-gold-fg hover:bg-gold-hover"
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-md)] bg-gold px-4 text-xs font-extrabold text-gold-fg hover:bg-gold-hover"
                         >
                           <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                           {activeContract.escrowStatus === 'revision_requested'
@@ -492,7 +492,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                             type="button"
                             disabled={actionBusy}
                             onClick={() => setReleaseConfirmOpen(true)}
-                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 text-xs font-extrabold text-white hover:bg-emerald-800"
+                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-md)] bg-emerald-700 px-3.5 text-xs font-extrabold text-white hover:bg-emerald-800"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                             {easyMode ? 'Pekerjaan Selesai' : 'Proyek Selesai'}
@@ -504,7 +504,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                               setRevisionNote('');
                               setRevisionOpen(true);
                             }}
-                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-ink hover:bg-canvas"
+                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 text-xs font-bold text-ink hover:bg-canvas"
                           >
                             <RefreshCcw className="h-3.5 w-3.5" aria-hidden="true" />
                             Revisi
@@ -517,7 +517,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                         <button
                           type="button"
                           onClick={() => setDisputeOpen(true)}
-                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-50 px-3 text-xs font-bold text-rose-800 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-200"
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-md)] border border-rose-500/50 bg-rose-50 px-3 text-xs font-bold text-rose-800 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-200"
                         >
                           <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
                           Laporkan
@@ -528,7 +528,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                       {activeContract.escrowStatus === 'released' && activeCertificate && (
                         <Link
                           to={`/verify/${activeCertificate.verificationCode}`}
-                          className="inline-flex min-h-[38px] items-center rounded-xl bg-brand px-3.5 text-xs font-bold text-brand-fg"
+                          className="inline-flex min-h-[38px] items-center rounded-[var(--radius-md)] bg-brand px-3.5 text-xs font-bold text-brand-fg"
                         >
                           Lihat Sertifikat ({activeCertificate.verificationCode})
                         </Link>
@@ -545,7 +545,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                         type="button"
                         disabled={actionBusy}
                         onClick={() => setNoDealRefundOpen(true)}
-                        className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3.5 text-xs font-bold text-ink hover:bg-canvas whitespace-nowrap"
+                        className="inline-flex min-h-[42px] items-center gap-1.5 rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 text-xs font-bold text-ink hover:bg-canvas whitespace-nowrap"
                       >
                         <RefreshCcw className="h-3.5 w-3.5" aria-hidden="true" />
                         Tidak Sepakat · Refund 1 Token
@@ -557,7 +557,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                           setHireConfirmChecked(false);
                           setHireModalOpen(true);
                         }}
-                        className="min-h-[42px] rounded-xl bg-gold px-4 text-xs font-extrabold text-gold-fg hover:bg-gold-hover whitespace-nowrap"
+                        className="min-h-[42px] rounded-[var(--radius-md)] bg-gold px-4 text-xs font-extrabold text-gold-fg hover:bg-gold-hover whitespace-nowrap"
                       >
                         {easyMode ? 'Buka Rekening Bersama' : 'Buka Escrow'}
                       </button>
@@ -573,7 +573,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               {feedback && (
                 <div
                   role="status"
-                  className={`mx-4 mt-3 rounded-xl px-3.5 py-2.5 text-xs font-semibold ${
+                  className={`mx-4 mt-3 rounded-[var(--radius-md)] px-3.5 py-2.5 text-xs font-semibold ${
                     feedback.type === 'success'
                       ? 'bg-status-success-bg text-status-success-text'
                       : 'bg-status-error-bg text-status-error-text'
@@ -591,7 +591,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                   if (isSystem) {
                     return (
                       <div key={msg.id} className="flex justify-center">
-                        <div className="max-w-[90%] rounded-xl border border-line bg-canvas px-3.5 py-2 text-center text-xs font-semibold text-muted">
+                        <div className="max-w-[90%] rounded-[var(--radius-md)] border border-line bg-canvas px-3.5 py-2 text-center text-xs font-semibold text-muted">
                           {msg.body}
                         </div>
                       </div>
@@ -600,7 +600,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                   return (
                     <div key={msg.id} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
                       <div
-                        className={`max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                        className={`max-w-[78%] rounded-[var(--radius-lg)] px-4 py-3 text-sm leading-relaxed ${
                           isMine
                             ? 'rounded-br-sm bg-brand text-brand-fg'
                             : 'rounded-bl-sm border border-line bg-subtle text-ink'
@@ -635,7 +635,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                       type="button"
                       disabled={sending}
                       onClick={() => handleQuickReply(reply)}
-                      className="rounded-full border border-line bg-canvas px-3 py-1 text-xs font-medium text-muted hover:border-line-strong hover:text-ink"
+                      className="rounded-[var(--radius-sm)] border border-line bg-canvas px-3 py-1 text-xs font-medium text-muted hover:border-line-strong hover:text-ink"
                     >
                       {reply}
                     </button>
@@ -649,13 +649,13 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                     onChange={(e) => setDraftMsg(e.target.value)}
                     placeholder="Tulis pesan..."
                     aria-label="Tulis pesan"
-                    className="min-h-[44px] flex-1 rounded-xl border border-line-strong bg-canvas px-4 text-sm text-ink placeholder:text-muted/80"
+                    className="min-h-[44px] flex-1 rounded-[var(--radius-md)] border border-line-strong bg-canvas px-4 text-sm text-ink placeholder:text-muted/80"
                   />
                   <button
                     type="submit"
                     disabled={sending || !draftMsg.trim()}
                     aria-label="Kirim pesan"
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gold text-gold-fg hover:bg-gold-hover"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-gold text-gold-fg hover:bg-gold-hover"
                   >
                     <Send className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -680,7 +680,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
       >
         <form onSubmit={handleFundEscrow} className="space-y-4">
           {activeConv && (
-            <div className="rounded-xl bg-subtle px-3.5 py-2.5 text-xs font-semibold text-ink">
+            <div className="rounded-[var(--radius-md)] bg-subtle px-3.5 py-2.5 text-xs font-semibold text-ink">
               Nama Talenta: <strong>{activeConv.talentName}</strong>
             </div>
           )}
@@ -694,7 +694,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               required
               value={hireTitle}
               onChange={(e) => setHireTitle(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
+              className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 text-sm text-ink"
             />
           </div>
           <div>
@@ -707,7 +707,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               required
               value={hireScope}
               onChange={(e) => setHireScope(e.target.value)}
-              className="w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink"
+              className="w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink"
             />
           </div>
           <div>
@@ -721,14 +721,14 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               required
               value={hireBudgetMajor}
               onChange={(e) => setHireBudgetMajor(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink tabular-nums"
+              className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 text-sm text-ink tabular-nums"
             />
           </div>
           <EscrowBreakdownBox
             grossAmountMinor={parseMajorToMinor(hireBudgetMajor, currency)}
             currency={currency}
           />
-          <label className="flex items-start gap-3 rounded-xl border border-brand/40 bg-canvas p-3.5 text-xs font-semibold text-ink cursor-pointer">
+          <label className="flex items-start gap-3 rounded-[var(--radius-md)] border border-brand/40 bg-canvas p-3.5 text-xs font-semibold text-ink cursor-pointer">
             <input
               type="checkbox"
               checked={hireConfirmChecked}
@@ -744,7 +744,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
           <button
             type="submit"
             disabled={actionBusy || !hireConfirmChecked}
-            className="w-full min-h-[48px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+            className="w-full min-h-[48px] rounded-[var(--radius-md)] bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
           >
             {actionBusy ? 'Mengunci Dana...' : `Konfirmasi & Buka ${escrowWord}`}
           </button>
@@ -768,7 +768,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               required
               value={deliverableUrl}
               onChange={(e) => setDeliverableUrl(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
+              className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 text-sm text-ink"
             />
           </div>
           <div>
@@ -782,13 +782,13 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               minLength={5}
               value={deliverableNote}
               onChange={(e) => setDeliverableNote(e.target.value)}
-              className="w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink"
+              className="w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink"
             />
           </div>
           <button
             type="submit"
             disabled={actionBusy}
-            className="w-full min-h-[48px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+            className="w-full min-h-[48px] rounded-[var(--radius-md)] bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
           >
             {actionBusy ? 'Mengirim...' : 'Kirim Hasil Kerja'}
           </button>
@@ -803,7 +803,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
       >
         {activeContract && (
           <div className="space-y-4">
-            <div className="flex items-start gap-3 rounded-2xl border border-amber-500/50 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-950/60 dark:text-amber-100">
+            <div className="flex items-start gap-3 rounded-[var(--radius-md)] border border-line-strong bg-subtle p-4 text-sm text-ink">
               <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
               <p className="font-semibold leading-relaxed">
                 Pastikan hasil kerja sudah sesuai. Dana akan langsung diteruskan ke talenta dan{' '}
@@ -814,7 +814,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               <button
                 type="button"
                 onClick={() => setReleaseConfirmOpen(false)}
-                className="flex-1 min-h-[46px] rounded-xl border border-line bg-surface text-sm font-bold text-ink"
+                className="flex-1 min-h-[46px] rounded-[var(--radius-md)] border border-line bg-surface text-sm font-bold text-ink"
               >
                 Periksa Lagi
               </button>
@@ -822,7 +822,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                 type="button"
                 disabled={actionBusy}
                 onClick={handleConfirmReleaseFunds}
-                className="flex-1 min-h-[46px] rounded-xl bg-emerald-700 text-sm font-extrabold text-white hover:bg-emerald-800"
+                className="flex-1 min-h-[46px] rounded-[var(--radius-md)] bg-emerald-700 text-sm font-extrabold text-white hover:bg-emerald-800"
               >
                 {actionBusy ? 'Mencairkan...' : 'Ya, Selesai & Cairkan'}
               </button>
@@ -845,12 +845,12 @@ export const ChatPage: React.FC<ChatPageProps> = ({
             value={revisionNote}
             onChange={(e) => setRevisionNote(e.target.value)}
             placeholder="Jelaskan bagian yang perlu diperbaiki..."
-            className="w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink"
+            className="w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink"
           />
           <button
             type="submit"
             disabled={actionBusy || revisionNote.trim().length < 5}
-            className="w-full min-h-[46px] rounded-xl bg-brand text-sm font-extrabold text-brand-fg"
+            className="w-full min-h-[46px] rounded-[var(--radius-md)] bg-brand text-sm font-extrabold text-brand-fg"
           >
             {actionBusy ? 'Mengirim...' : 'Kirim Permintaan Revisi'}
           </button>
@@ -866,7 +866,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
         description="Gunakan opsi ini jika diskusi dengan kandidat tidak mencapai kesepakatan kerja."
       >
         <div className="space-y-4">
-          <div className="rounded-xl border border-line bg-subtle p-3.5 text-xs text-muted space-y-1.5 leading-relaxed">
+          <div className="rounded-[var(--radius-md)] border border-line bg-subtle p-3.5 text-xs text-muted space-y-1.5 leading-relaxed">
             <p className="font-bold text-ink">Syarat Auto-Refund Token (100%):</p>
             <p>• Belum ada kontrak Escrow yang dibuka bersama kandidat ini.</p>
             <p>• Kontak WhatsApp/telepon belum saling dibagikan (Mutual Opt-In).</p>
@@ -876,7 +876,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
             <button
               type="button"
               onClick={() => setNoDealRefundOpen(false)}
-              className="min-h-[42px] rounded-xl border border-line bg-canvas px-4 text-xs font-bold text-ink hover:bg-subtle"
+              className="min-h-[42px] rounded-[var(--radius-md)] border border-line bg-canvas px-4 text-xs font-bold text-ink hover:bg-subtle"
             >
               Batal
             </button>
@@ -884,7 +884,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               type="button"
               disabled={actionBusy}
               onClick={() => void handleConfirmNoDealRefund()}
-              className="min-h-[42px] rounded-xl bg-brand px-4 text-xs font-extrabold text-brand-fg hover:opacity-95"
+              className="min-h-[42px] rounded-[var(--radius-md)] bg-brand px-4 text-xs font-extrabold text-brand-fg hover:opacity-95"
             >
               {actionBusy ? 'Memproses...' : 'Konfirmasi Refund 1 Token'}
             </button>

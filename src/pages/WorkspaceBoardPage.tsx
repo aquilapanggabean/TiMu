@@ -155,7 +155,7 @@ export const WorkspaceBoardPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2.5 min-w-0">
             <Link
               to={`/workspace/${contract.id}`}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-line bg-canvas px-3 text-xs font-extrabold text-ink hover:border-brand hover:text-brand transition-colors shrink-0"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--radius-md)] border border-line bg-canvas px-3 text-xs font-extrabold text-ink hover:border-brand hover:text-brand transition-colors shrink-0"
             >
               <ArrowLeft className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
               <span>Keluar Mode Workspace</span>
@@ -175,7 +175,7 @@ export const WorkspaceBoardPage: React.FC = () => {
                 aria-label="Pindah proyek workspace"
                 value={contract.id}
                 onChange={(e) => navigate(`/workspace/${e.target.value}/board`)}
-                className="h-9 max-w-[260px] truncate rounded-xl border border-line-strong bg-canvas px-3 text-xs font-extrabold text-ink"
+                className="h-9 max-w-[260px] truncate rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3 text-xs font-extrabold text-ink"
               >
                 {myContracts.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -194,10 +194,10 @@ export const WorkspaceBoardPage: React.FC = () => {
 
           {/* Right: Escrow Chip + Mode Sederhana Toggle + Docked Chat/Escrow Panel Button */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="hidden xl:flex items-center gap-2 rounded-xl border border-line bg-canvas px-3 py-1.5 text-xs">
+            <div className="hidden xl:flex items-center gap-2 rounded-[var(--radius-md)] border border-line bg-canvas px-3 py-1.5 text-xs">
               <ShieldCheck className="h-4 w-4 text-emerald-accent" weight="fill" />
               <span className="text-muted">Escrow:</span>
-              <span className="font-mono-num font-extrabold text-brand">{grossFormatted}</span>
+              <span className="tabular-nums font-extrabold text-brand">{grossFormatted}</span>
               <span className="text-caption">·</span>
               <span className="text-muted">Mitra:</span>
               <span className="font-bold text-ink">{counterpartyName}</span>
@@ -206,7 +206,7 @@ export const WorkspaceBoardPage: React.FC = () => {
             <button
               type="button"
               onClick={toggleEasyMode}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--radius-md)] border px-3 text-xs font-bold transition-colors ${
                 easyMode
                   ? 'border-brand bg-brand text-brand-fg'
                   : 'border-line bg-canvas text-muted hover:text-ink'
@@ -325,7 +325,7 @@ export const WorkspaceBoardPage: React.FC = () => {
                     return (
                       <div
                         key={m.id}
-                        className={`rounded-xl px-3 py-2 space-y-0.5 text-xs ${
+                        className={`rounded-[var(--radius-md)] px-3 py-2 space-y-0.5 text-xs ${
                           mine ? 'bg-brand-soft text-ink' : 'bg-canvas border border-line text-ink'
                         }`}
                       >
@@ -351,7 +351,7 @@ export const WorkspaceBoardPage: React.FC = () => {
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
                   placeholder={`Kirim pesan ke ${counterpartyName}...`}
-                  className="h-10 flex-1 rounded-xl border border-line-strong bg-canvas px-3 text-xs text-ink focus:outline-none focus:border-brand"
+                  className="h-10 flex-1 rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3 text-xs text-ink focus:outline-none focus:border-brand"
                 />
                 <Button
                   type="submit"

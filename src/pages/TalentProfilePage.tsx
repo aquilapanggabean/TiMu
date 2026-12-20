@@ -29,6 +29,7 @@ import { Modal } from '../components/Modal';
 import { RoleActivationModal } from '../components/RoleActivationModal';
 import { PageErrorState, PageSkeleton } from '../components/StateBlocks';
 import { SkillTagInput } from '../components/SkillTagInput';
+import { Switch } from '../components/ui/switch';
 
 export const TalentProfilePage: React.FC = () => {
   const navigate = useNavigate();
@@ -43,6 +44,9 @@ export const TalentProfilePage: React.FC = () => {
     certificates,
     skillBadges,
     saveTalentProfile,
+    setOpenToWork,
+    uploadProfileAvatar,
+    removeProfileAvatar,
     activateSubscription,
     switchMode,
     logout,
@@ -52,6 +56,62 @@ export const TalentProfilePage: React.FC = () => {
   const [editOpen, setEditOpen] = useState(false);
   const [addRoleTarget, setAddRoleTarget] = useState<WorkspaceMode | null>(null);
   const [busy, setBusy] = useState(false);
+  const [openToWorkBusy, setOpenToWorkBusy] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const avatarInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  const isOpenToWork = talentProfile?.openToWork !== false;
+  const userInitials = (profile?.fullName || 'TM')
+    .trim()
+    .split(/\s+/)
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+
+  const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAvatarBusy(true);
+    setFeedback(null);
+    const res = await uploadProfileAvatar(file);
+    setAvatarBusy(false);
+    if (res.ok) {
+      setFeedback({ type: 'success', text: 'Foto profil berhasil diperbarui.' });
+    } else {
+      setFeedback({ type: 'error', text: res.error || 'Gagal mengunggah foto profil.' });
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setAvatarBusy(true);
+    setFeedback(null);
+    const res = await removeProfileAvatar();
+    setAvatarBusy(false);
+    if (res.ok) {
+      setFeedback({ type: 'success', text: 'Foto profil dihapus.' });
+    } else {
+      setFeedback({ type: 'error', text: res.error || 'Gagal menghapus foto profil.' });
+    }
+  };
+
+  const handleToggleOpenToWork = async (next: boolean) => {
+    setOpenToWorkBusy(true);
+    setFeedback(null);
+    const res = await setOpenToWork(next);
+    setOpenToWorkBusy(false);
+    if (res.ok) {
+      setFeedback({
+        type: 'success',
+        text: next
+          ? 'Status Open to Work aktif. UMKM sekarang bisa menemukan profil & mengajak Anda kerja.'
+          : 'Status Open to Work nonaktif. Profil Anda disembunyikan dari pencarian & undangan baru UMKM.',
+      });
+    } else {
+      setFeedback({ type: 'error', text: res.error || 'Gagal memperbarui status Open to Work.' });
+    }
+  };
 
   const [fullName, setFullName] = useState('');
   const [educationDetail, setEducationDetail] = useState('');
@@ -174,7 +234,7 @@ export const TalentProfilePage: React.FC = () => {
       {feedback && (
         <div
           role="status"
-          className={`rounded-2xl px-4 py-3 text-sm font-semibold ${
+          className={`rounded-[var(--radius-lg)] px-4 py-3 text-sm font-semibold ${
             feedback.type === 'success'
               ? 'bg-status-success-bg text-status-success-text'
               : 'bg-status-error-bg text-status-error-text'
@@ -185,12 +245,30 @@ export const TalentProfilePage: React.FC = () => {
       )}
 
       {/* 1. Identity Header Card + 2. Dual-Mode Switcher */}
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
-        <section className="md:col-span-7 rounded-[20px] border border-line bg-surface p-5 sm:p-6 space-y-4">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-12 md:items-start">
+        <section className="md:col-span-7 rounded-[var(--radius-lg)] border border-line bg-surface p-5 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-4">
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-brand ring-2 ring-brand-fresh text-brand-fg">
-                <UserRound className="h-8 w-8" aria-hidden="true" />
+              <div className="relative shrink-0">
+                {profile?.avatarUrl ? (
+                  <img
+                    src={profile.avatarUrl}
+                    alt={profile.fullName || 'Foto profil'}
+                    className="h-16 w-16 rounded-full border border-line object-cover bg-subtle"
+                  />
+                ) : (
+                  <div className="flex h-16 w-16 items-center justify-center rounded-full border border-line bg-subtle font-display text-lg font-bold text-ink">
+                    {userInitials}
+                  </div>
+                )}
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => void handleAvatarFileChange(e)}
+                  className="hidden"
+                  aria-label="Unggah foto profil"
+                />
               </div>
               <div>
                 <h2 className="font-display text-xl font-extrabold text-ink">
@@ -199,15 +277,30 @@ export const TalentProfilePage: React.FC = () => {
                 <p className="text-xs text-muted">
                   {talentProfile?.educationDetail} · {profile?.city}
                 </p>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-brand px-3 py-0.5 text-xs font-semibold text-brand-fg">
+                <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
+                  <span className="font-semibold text-ink">
                     Level {tier.level} · {expPoints} EXP
                   </span>
                   {talentProfile?.isVerified && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-subtle px-2.5 py-0.5 text-xs font-semibold text-ink">
-                      <ShieldCheck className="h-3.5 w-3.5 text-brand-fresh" aria-hidden="true" />
-                      Terverifikasi
-                    </span>
+                    <span className="text-emerald-ink font-semibold">Terverifikasi</span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={avatarBusy}
+                    onClick={() => avatarInputRef.current?.click()}
+                    className="font-semibold text-brand hover:underline disabled:opacity-50"
+                  >
+                    {avatarBusy ? 'Mengunggah...' : profile?.avatarUrl ? 'Ganti Foto' : 'Unggah Foto'}
+                  </button>
+                  {profile?.avatarUrl && (
+                    <button
+                      type="button"
+                      disabled={avatarBusy}
+                      onClick={() => void handleRemoveAvatar()}
+                      className="font-medium text-muted hover:text-ink disabled:opacity-50"
+                    >
+                      Hapus
+                    </button>
                   )}
                 </div>
               </div>
@@ -217,11 +310,40 @@ export const TalentProfilePage: React.FC = () => {
               type="button"
               data-testid="edit-talent-profile-btn"
               onClick={() => setEditOpen(true)}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-line-strong bg-canvas px-4 text-xs font-bold text-ink hover:bg-subtle"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 text-xs font-semibold text-ink hover:bg-subtle transition-colors"
             >
               <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-              Edit Profil & Keahlian
+              Edit Profil
             </button>
+          </div>
+
+          {/* Open to Work Toggle */}
+          <div className="flex items-center justify-between gap-4 border-t border-line pt-4">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className={`h-2 w-2 rounded-full ${
+                    isOpenToWork ? 'bg-emerald-accent' : 'bg-line-strong'
+                  }`}
+                />
+                <span className="text-sm font-semibold text-ink">
+                  {isOpenToWork ? 'Open to Work' : 'Tidak Tersedia'}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-muted">
+                {isOpenToWork
+                  ? 'UMKM bisa menemukan profil anonim Anda dan mengirim undangan kerja.'
+                  : 'Profil disembunyikan dari pencarian UMKM. Tidak ada undangan baru yang bisa masuk.'}
+              </p>
+            </div>
+            <Switch
+              checked={isOpenToWork}
+              disabled={openToWorkBusy}
+              onCheckedChange={(checked) => void handleToggleOpenToWork(checked)}
+              aria-label="Status Open to Work"
+              data-testid="open-to-work-toggle"
+            />
           </div>
 
           {/* Career Field, Custom Skills & Interests summary */}
@@ -264,7 +386,7 @@ export const TalentProfilePage: React.FC = () => {
             )}
 
             {!talentProfile?.profileCompletionExpAwarded && (
-              <div className="flex items-center gap-2 rounded-xl bg-gold-soft px-3 py-2 text-xs font-bold text-gold-soft-fg">
+              <div className="flex items-center gap-2 rounded-[var(--radius-md)] bg-gold-soft px-3 py-2 text-xs font-bold text-gold-soft-fg">
                 <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>
                   Lengkapi biodata, portofolio, & minimal 3 keahlian untuk dapat bonus +
@@ -275,7 +397,7 @@ export const TalentProfilePage: React.FC = () => {
           </div>
         </section>
 
-        <section className="md:col-span-5 flex flex-col justify-center rounded-[20px] border border-line bg-surface p-5 sm:p-6 space-y-3">
+        <section className="md:col-span-5 flex flex-col justify-center rounded-[var(--radius-lg)] border border-line bg-surface p-5 sm:p-6 space-y-3">
           <div>
             <h2 className="font-display text-base font-bold text-ink">Mode Ruang Kerja</h2>
             <p className="text-xs text-muted">
@@ -301,7 +423,7 @@ export const TalentProfilePage: React.FC = () => {
       </div>
 
       {/* 3. Verifiable Certificates Gallery */}
-      <section className="rounded-[20px] border border-line bg-surface p-5 sm:p-6 space-y-5">
+      <section className="rounded-[var(--radius-lg)] border border-line bg-surface p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="inline-flex items-center gap-2 font-display text-lg font-bold text-ink">
@@ -318,7 +440,7 @@ export const TalentProfilePage: React.FC = () => {
               type="button"
               disabled={busy}
               onClick={handleActivateBadge}
-              className="min-h-[40px] rounded-xl bg-brand px-4 text-xs font-bold text-brand-fg hover:bg-brand-hover"
+              className="min-h-[40px] rounded-[var(--radius-md)] bg-brand px-4 text-xs font-bold text-brand-fg hover:bg-brand-hover"
             >
               Aktifkan Lencana Verifikasi (
               {formatMoney(getSubscriptionPriceMinor('verification_badge', currency), currency, locale)})
@@ -331,7 +453,7 @@ export const TalentProfilePage: React.FC = () => {
             {skillBadges.map((b) => (
               <span
                 key={b.id}
-                className="rounded-full bg-subtle px-3.5 py-1 text-xs font-semibold text-ink"
+                className="rounded-[var(--radius-sm)] bg-subtle px-3.5 py-1 text-xs font-semibold text-ink"
               >
                 {b.badgeName} · {b.careerField}
               </span>
@@ -344,7 +466,7 @@ export const TalentProfilePage: React.FC = () => {
             <Link
               key={cert.id}
               to={`/verify/${cert.verificationCode}`}
-              className="flex flex-col justify-between rounded-2xl border border-line bg-canvas p-4 transition-all hover:border-line-strong hover:shadow-card"
+              className="flex flex-col justify-between rounded-[var(--radius-lg)] border border-line bg-canvas p-4 transition-colors hover:border-line-strong hover:shadow-card"
             >
               <div>
                 <p className="text-xs font-semibold text-muted">{cert.businessName}</p>
@@ -364,7 +486,7 @@ export const TalentProfilePage: React.FC = () => {
       </section>
 
       {/* 4. App Preferences & Sign Out */}
-      <section className="rounded-[20px] border border-line bg-surface divide-y divide-line overflow-hidden">
+      <section className="rounded-[var(--radius-lg)] border border-line bg-surface divide-y divide-line overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <span className="text-sm font-semibold text-ink">Bahasa &amp; Mata Uang</span>
           <span className="text-xs font-semibold text-muted">
@@ -387,7 +509,7 @@ export const TalentProfilePage: React.FC = () => {
           <button
             type="button"
             onClick={handleLogout}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line px-4 text-xs font-bold text-muted hover:border-line-strong hover:text-ink"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-md)] border border-line px-4 text-xs font-bold text-muted hover:border-line-strong hover:text-ink"
           >
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
             Keluar
@@ -415,7 +537,7 @@ export const TalentProfilePage: React.FC = () => {
               required
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
+              className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 text-sm text-ink"
             />
           </div>
 
@@ -475,7 +597,7 @@ export const TalentProfilePage: React.FC = () => {
               required
               value={educationDetail}
               onChange={(e) => setEducationDetail(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
+              className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 text-sm text-ink"
             />
           </div>
 
@@ -488,7 +610,7 @@ export const TalentProfilePage: React.FC = () => {
               rows={3}
               value={experienceSummary}
               onChange={(e) => setExperienceSummary(e.target.value)}
-              className="w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink"
+              className="w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink"
             />
           </div>
 
@@ -503,7 +625,7 @@ export const TalentProfilePage: React.FC = () => {
                 required
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
+                className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 text-sm text-ink"
               />
             </div>
             <div>
@@ -516,7 +638,7 @@ export const TalentProfilePage: React.FC = () => {
                 required
                 value={timezone}
                 onChange={(e) => setTimezone(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
+                className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 text-sm text-ink"
               />
             </div>
           </div>
@@ -530,7 +652,7 @@ export const TalentProfilePage: React.FC = () => {
               type="text"
               value={bootcampHistory}
               onChange={(e) => setBootcampHistory(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
+              className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 text-sm text-ink"
             />
           </div>
 
@@ -543,7 +665,7 @@ export const TalentProfilePage: React.FC = () => {
               type="url"
               value={portfolioUrl}
               onChange={(e) => setPortfolioUrl(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
+              className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 text-sm text-ink"
             />
           </div>
 
@@ -556,7 +678,7 @@ export const TalentProfilePage: React.FC = () => {
               type="url"
               value={linkedinUrl}
               onChange={(e) => setLinkedinUrl(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
+              className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 text-sm text-ink"
             />
           </div>
 
@@ -564,7 +686,7 @@ export const TalentProfilePage: React.FC = () => {
             type="submit"
             disabled={busy}
             data-testid="save-talent-profile-btn"
-            className="w-full min-h-[48px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+            className="w-full min-h-[48px] rounded-[var(--radius-md)] bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
           >
             {busy ? 'Menyimpan...' : 'Simpan Perubahan'}
           </button>

@@ -188,14 +188,14 @@ export const TalentWalletPage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Saldo Bersih 90% & Form Penarikan */}
         <div className="lg:col-span-5 space-y-5">
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 space-y-3">
+          <div className="rounded-[var(--radius-lg)] border border-line-strong bg-subtle p-6 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+              <span className="text-xs font-bold tracking-normal text-emerald-800">
                 Saldo Bersih 90% Tersedia
               </span>
               <Wallet className="h-5 w-5 text-emerald-800" aria-hidden="true" />
             </div>
-            <p className="font-mono-num text-3xl font-extrabold text-ink">
+            <p className="tabular-nums text-3xl font-extrabold text-ink">
               {formatMoney(availableMinor, currency, locale)}
             </p>
             <p className="text-xs text-muted">
@@ -206,7 +206,7 @@ export const TalentWalletPage: React.FC = () => {
                 type="button"
                 disabled={submitting}
                 onClick={() => void handleSandboxTopUp()}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition-colors"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--radius-md)] border border-line-strong bg-white px-3.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition-colors"
               >
                 + Rp1 Jt (Testing)
               </button>
@@ -215,14 +215,14 @@ export const TalentWalletPage: React.FC = () => {
 
           <form
             onSubmit={handleWithdraw}
-            className="rounded-2xl border border-line bg-surface p-5 space-y-4 shadow-xs"
+            className="rounded-[var(--radius-lg)] border border-line bg-surface p-5 space-y-4 shadow-xs"
           >
             <h2 className="type-h2 text-ink">Tarik Dana (Bank / E-Wallet)</h2>
 
             {feedback && (
               <div
                 role="status"
-                className={`rounded-xl border p-3 text-xs font-semibold ${
+                className={`rounded-[var(--radius-md)] border p-3 text-xs font-semibold ${
                   feedback.type === 'success'
                     ? 'border-[#86EFAC] bg-status-success-bg text-status-success-text'
                     : 'border-status-error-text/30 bg-status-error-bg text-status-error-text'
@@ -244,7 +244,7 @@ export const TalentWalletPage: React.FC = () => {
                 required
                 value={amountMajor}
                 onChange={(e) => setAmountMajor(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 font-mono-num text-sm font-bold text-ink"
+                className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 tabular-nums text-sm font-bold text-ink"
               />
             </div>
 
@@ -259,14 +259,14 @@ export const TalentWalletPage: React.FC = () => {
                 value={destination}
                 onChange={(e) => setDestination(e.target.value)}
                 placeholder="Contoh: BCA 1234567890 a.n. Nama Anda"
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 text-sm text-ink"
               />
             </div>
 
             <button
               type="submit"
               disabled={submitting || availableMinor <= 0}
-              className="w-full min-h-[48px] rounded-xl bg-brand px-4 text-sm font-bold text-brand-fg hover:bg-brand-hover"
+              className="w-full min-h-[48px] rounded-[var(--radius-md)] bg-brand px-4 text-sm font-bold text-brand-fg hover:bg-brand-hover"
             >
               {submitting ? 'Memproses Penarikan...' : 'Ajukan Direct Payout (Saldo Lama)'}
             </button>
@@ -275,7 +275,7 @@ export const TalentWalletPage: React.FC = () => {
           {/* Direct Payout Bank & Tax KYC Form (PBI 10/2025, PMK 37/2025, UU PDP Crypto-Shredding) */}
           <form
             onSubmit={handleSaveCompliance}
-            className="rounded-2xl border border-line bg-surface p-5 space-y-3.5 shadow-xs"
+            className="rounded-[var(--radius-lg)] border border-line bg-surface p-5 space-y-3.5 shadow-xs"
           >
             <div>
               <h2 className="type-h2 text-ink">Rekening Direct Payout &amp; Pajak</h2>
@@ -286,10 +286,10 @@ export const TalentWalletPage: React.FC = () => {
             </div>
 
             {compliance && (
-              <div className="rounded-xl bg-canvas border border-line-subtle p-3 text-xs space-y-1">
+              <div className="rounded-[var(--radius-md)] bg-canvas border border-line-subtle p-3 text-xs space-y-1">
                 <p className="text-muted">
                   Status Rekening:{' '}
-                  <strong className="text-ink font-mono-num">
+                  <strong className="text-ink tabular-nums">
                     {compliance.payoutBankCode && compliance.payoutAccountMasked
                       ? `${compliance.payoutBankCode} ${compliance.payoutAccountMasked}`
                       : 'Belum diisi'}
@@ -297,13 +297,13 @@ export const TalentWalletPage: React.FC = () => {
                 </p>
                 <p className="text-muted">
                   NIK/NPWP 16 Digit:{' '}
-                  <strong className="text-ink font-mono-num">
+                  <strong className="text-ink tabular-nums">
                     {compliance.nikNpwpMasked || 'Belum diisi'}
                   </strong>
                 </p>
                 <p className="text-muted">
                   Akumulasi Bruto Tahun Ini:{' '}
-                  <strong className="text-ink font-mono-num">
+                  <strong className="text-ink tabular-nums">
                     {formatMoney(compliance.annualGrossMinor, 'IDR', locale)}
                   </strong>
                 </p>
@@ -318,7 +318,7 @@ export const TalentWalletPage: React.FC = () => {
                 id="tal-entity"
                 value={legalEntityType}
                 onChange={(e) => setLegalEntityType(e.target.value as LegalEntityType)}
-                className="w-full min-h-[42px] rounded-xl border border-line-strong bg-canvas px-3 text-sm text-ink"
+                className="w-full min-h-[42px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3 text-sm text-ink"
               >
                 <option value="individual">Orang Pribadi (Freelancer)</option>
                 <option value="company_cv">Badan Usaha (CV)</option>
@@ -338,7 +338,7 @@ export const TalentWalletPage: React.FC = () => {
                 value={nikNpwp16}
                 onChange={(e) => setNikNpwp16(e.target.value)}
                 placeholder="16 digit angka (contoh: 3273010101010001)"
-                className="w-full min-h-[42px] rounded-xl border border-line-strong bg-canvas px-3 font-mono-num text-sm text-ink"
+                className="w-full min-h-[42px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3 tabular-nums text-sm text-ink"
               />
             </div>
 
@@ -351,7 +351,7 @@ export const TalentWalletPage: React.FC = () => {
                   id="tal-bank"
                   value={bankCode}
                   onChange={(e) => setBankCode(e.target.value)}
-                  className="w-full min-h-[42px] rounded-xl border border-line-strong bg-canvas px-3 text-sm text-ink"
+                  className="w-full min-h-[42px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3 text-sm text-ink"
                 >
                   <option value="BCA">BCA</option>
                   <option value="MANDIRI">MANDIRI</option>
@@ -375,7 +375,7 @@ export const TalentWalletPage: React.FC = () => {
                   value={bankAccountNumber}
                   onChange={(e) => setBankAccountNumber(e.target.value)}
                   placeholder="6-24 digit angka"
-                  className="w-full min-h-[42px] rounded-xl border border-line-strong bg-canvas px-3 font-mono-num text-sm text-ink"
+                  className="w-full min-h-[42px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3 tabular-nums text-sm text-ink"
                 />
               </div>
             </div>
@@ -390,12 +390,12 @@ export const TalentWalletPage: React.FC = () => {
                 value={bankHolderName}
                 onChange={(e) => setBankHolderName(e.target.value)}
                 placeholder="Sesuai buku tabungan / e-wallet"
-                className="w-full min-h-[42px] rounded-xl border border-line-strong bg-canvas px-3 text-sm text-ink"
+                className="w-full min-h-[42px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3 text-sm text-ink"
               />
             </div>
 
             {legalEntityType === 'individual' && (
-              <label className="flex items-start gap-2.5 rounded-xl border border-line bg-canvas p-3 text-xs text-ink cursor-pointer">
+              <label className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-line bg-canvas p-3 text-xs text-ink cursor-pointer">
                 <input
                   type="checkbox"
                   checked={pmk37Declared}
@@ -412,7 +412,7 @@ export const TalentWalletPage: React.FC = () => {
             <button
               type="submit"
               disabled={savingCompliance}
-              className="w-full min-h-[44px] rounded-xl bg-brand px-4 text-sm font-bold text-brand-fg hover:bg-brand-hover"
+              className="w-full min-h-[44px] rounded-[var(--radius-md)] bg-brand px-4 text-sm font-bold text-brand-fg hover:bg-brand-hover"
             >
               {savingCompliance ? 'Menyimpan...' : 'Simpan Profil Rekening & Pajak'}
             </button>
@@ -421,7 +421,7 @@ export const TalentWalletPage: React.FC = () => {
               type="button"
               disabled={exportingData}
               onClick={() => void handleExportPersonalData()}
-              className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-canvas px-4 text-xs font-bold text-ink hover:bg-subtle"
+              className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-[var(--radius-md)] border border-line bg-canvas px-4 text-xs font-bold text-ink hover:bg-subtle"
             >
               <DownloadSimple className="h-4 w-4" aria-hidden="true" />
               {exportingData
@@ -434,16 +434,16 @@ export const TalentWalletPage: React.FC = () => {
         {/* Right: Mutasi Dompet, Tier & Galeri Skill Badges / Sertifikat */}
         <div className="lg:col-span-7 space-y-6">
           {/* Tier & EXP Card */}
-          <div className="rounded-2xl border border-line bg-surface p-5 space-y-3">
+          <div className="rounded-[var(--radius-lg)] border border-line bg-surface p-5 space-y-3">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-xs font-semibold text-muted">Level &amp; Progres Talenta</p>
                 <h2 className="font-display text-lg font-extrabold text-ink">
-                  <span className="font-mono-num">Lv {tierInfo.level}</span> ·{' '}
+                  <span className="tabular-nums">Lv {tierInfo.level}</span> ·{' '}
                   {locale === 'id' ? tierInfo.labelId : tierInfo.labelEn}
                 </h2>
               </div>
-              <span className="font-mono-num rounded-lg bg-primary-soft px-3 py-1 text-xs font-bold text-brand">
+              <span className="tabular-nums rounded-lg bg-primary-soft px-3 py-1 text-xs font-bold text-brand">
                 {talentProfile?.expPoints ?? 0} EXP
               </span>
             </div>
@@ -457,7 +457,7 @@ export const TalentWalletPage: React.FC = () => {
                   {skillBadges.map((b) => (
                     <span
                       key={b.id}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-primary-soft px-3 py-1 text-xs font-bold text-brand"
+                      className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-line bg-primary-soft px-3 py-1 text-xs font-bold text-brand"
                     >
                       <Certificate className="h-3.5 w-3.5" aria-hidden="true" />
                       {b.badgeName}
@@ -470,23 +470,23 @@ export const TalentWalletPage: React.FC = () => {
 
           {/* Certificates */}
           {certificates.length > 0 && (
-            <div className="rounded-2xl border border-line bg-surface p-5 space-y-3">
+            <div className="rounded-[var(--radius-lg)] border border-line bg-surface p-5 space-y-3">
               <h2 className="type-h2 text-ink">Sertifikat Penyelesaian Terverifikasi</h2>
               <div className="space-y-2">
                 {certificates.map((cert) => (
                   <div
                     key={cert.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-line bg-canvas p-3.5"
+                    className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-line bg-canvas p-3.5"
                   >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-ink">{cert.projectTitle}</p>
-                      <p className="font-mono-num text-xs text-muted">
+                      <p className="tabular-nums text-xs text-muted">
                         {cert.verificationCode} · {cert.businessName}
                       </p>
                     </div>
                     <Link
                       to={`/verify/${encodeURIComponent(cert.verificationCode)}`}
-                      className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-emerald-soft px-3 text-xs font-bold text-emerald-accent"
+                      className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-[var(--radius-md)] bg-emerald-soft px-3 text-xs font-bold text-emerald-accent"
                     >
                       <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                       Lihat QR
@@ -499,10 +499,10 @@ export const TalentWalletPage: React.FC = () => {
 
           {/* Direct Payout Ledgers (PBI 10/2025) */}
           {payoutLedgers.length > 0 && (
-            <div className="rounded-2xl border border-line bg-surface p-5 space-y-3">
+            <div className="rounded-[var(--radius-lg)] border border-line bg-surface p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="type-h2 text-ink">Riwayat Direct Payout PJP (90%)</h2>
-                <span className="rounded-full bg-emerald-soft px-2.5 py-0.5 text-[11px] font-bold text-emerald-ink">
+                <span className="rounded-[var(--radius-sm)] bg-emerald-soft px-2.5 py-0.5 text-[11px] font-bold text-emerald-ink">
                   PBI 10/2025
                 </span>
               </div>
@@ -510,7 +510,7 @@ export const TalentWalletPage: React.FC = () => {
                 {payoutLedgers.map((pl) => (
                   <div
                     key={pl.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-line-subtle bg-canvas p-3.5"
+                    className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-line-subtle bg-canvas p-3.5"
                   >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold text-ink">
@@ -524,7 +524,7 @@ export const TalentWalletPage: React.FC = () => {
                           : ''}
                       </p>
                     </div>
-                    <span className="font-mono-num shrink-0 text-sm font-bold text-emerald-accent">
+                    <span className="tabular-nums shrink-0 text-sm font-bold text-emerald-accent">
                       + {formatMoney(pl.netTalentMinor, pl.currency, locale)}
                     </span>
                   </div>
@@ -534,7 +534,7 @@ export const TalentWalletPage: React.FC = () => {
           )}
 
           {/* Wallet Ledger */}
-          <div className="rounded-2xl border border-line bg-surface p-5 space-y-3">
+          <div className="rounded-[var(--radius-lg)] border border-line bg-surface p-5 space-y-3">
             <h2 className="type-h2 text-ink">Riwayat Mutasi Dompet</h2>
             {walletTransactions.length === 0 ? (
               <EmptyState
@@ -551,7 +551,7 @@ export const TalentWalletPage: React.FC = () => {
                   return (
                     <div
                       key={tx.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-line-subtle bg-canvas p-3.5"
+                      className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-line-subtle bg-canvas p-3.5"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <span
@@ -578,7 +578,7 @@ export const TalentWalletPage: React.FC = () => {
                         </div>
                       </div>
                       <span
-                        className={`font-mono-num shrink-0 text-sm font-bold ${
+                        className={`tabular-nums shrink-0 text-sm font-bold ${
                           isIn ? 'text-emerald-accent' : 'text-ink'
                         }`}
                       >

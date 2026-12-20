@@ -64,6 +64,8 @@ const LIMIT_WEBHOOK_JSON: usize = 256 * 1024;
         auth::login,
         auth::verify_email_otp,
         auth::resend_email_otp,
+        auth::forgot_password,
+        auth::reset_password,
         auth::google_auth,
         auth::refresh_token,
         auth::logout,
@@ -78,6 +80,7 @@ const LIMIT_WEBHOOK_JSON: usize = 256 * 1024;
         workspace::activate_role,
         talent::complete_first_quest,
         talent::update_talent_profile,
+        talent::update_open_to_work,
         talent::apply_to_opportunity,
         talent::list_wallet_transactions,
         talent::withdraw_wallet,
@@ -111,6 +114,7 @@ const LIMIT_WEBHOOK_JSON: usize = 256 * 1024;
         webhooks::midtrans_webhook,
         uploads::presign_upload,
         uploads::presign_download,
+        uploads::update_account_avatar,
         certificates::verify_certificate,
         admin::get_admin_overview,
         admin::list_admin_disputes,
@@ -215,7 +219,7 @@ pub fn build_router(state: AppState) -> Router {
     let otp_verify_route = Router::new()
         .route("/api/auth/verify-email", post(auth::verify_email_otp))
         .route_layer(middleware::from_fn_with_state(
-            otp_verify_limiter,
+            otp_verify_limiter.clone(),
             rate_limit_middleware,
         ))
         .layer(RequestBodyLimitLayer::new(LIMIT_COMPACT_JSON))
@@ -224,7 +228,25 @@ pub fn build_router(state: AppState) -> Router {
     let otp_resend_route = Router::new()
         .route("/api/auth/resend-otp", post(auth::resend_email_otp))
         .route_layer(middleware::from_fn_with_state(
+            otp_resend_limiter.clone(),
+            rate_limit_middleware,
+        ))
+        .layer(RequestBodyLimitLayer::new(LIMIT_COMPACT_JSON))
+        .layer(TimeoutLayer::new(Duration::from_secs(15)));
+
+    let forgot_password_route = Router::new()
+        .route("/api/auth/forgot-password", post(auth::forgot_password))
+        .route_layer(middleware::from_fn_with_state(
             otp_resend_limiter,
+            rate_limit_middleware,
+        ))
+        .layer(RequestBodyLimitLayer::new(LIMIT_COMPACT_JSON))
+        .layer(TimeoutLayer::new(Duration::from_secs(15)));
+
+    let reset_password_route = Router::new()
+        .route("/api/auth/reset-password", post(auth::reset_password))
+        .route_layer(middleware::from_fn_with_state(
+            otp_verify_limiter,
             rate_limit_middleware,
         ))
         .layer(RequestBodyLimitLayer::new(LIMIT_COMPACT_JSON))
@@ -258,6 +280,7 @@ pub fn build_router(state: AppState) -> Router {
             get(certificates::verify_certificate),
         )
         .route("/api/public/showcase", get(workspace::get_public_showcase))
+        .route("/api/avatars/*key", get(uploads::serve_avatar_redirect))
         .route_layer(middleware::from_fn_with_state(
             auth_public_limiter,
             rate_limit_middleware,
@@ -277,6 +300,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/uploads/presign",
             post(uploads::presign_upload).get(uploads::presign_download),
         )
+        .route("/api/account/avatar", patch(uploads::update_account_avatar))
         .route_layer(middleware::from_fn_with_state(
             sensitive_action_limiter.clone(),
             rate_limit_middleware,
@@ -352,6 +376,10 @@ pub fn build_router(state: AppState) -> Router {
             post(talent::complete_first_quest),
         )
         .route("/api/talent/profile", post(talent::update_talent_profile))
+        .route(
+            "/api/talent/open-to-work",
+            patch(talent::update_open_to_work),
+        )
         .route(
             "/api/opportunities/:id/apply",
             post(talent::apply_to_opportunity),
@@ -519,6 +547,8 @@ pub fn build_router(state: AppState) -> Router {
         .merge(login_route)
         .merge(otp_verify_route)
         .merge(otp_resend_route)
+        .merge(forgot_password_route)
+        .merge(reset_password_route)
         .merge(challenge_route)
         .merge(compact_auth_routes)
         .merge(webhook_routes)

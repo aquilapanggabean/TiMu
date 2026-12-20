@@ -242,13 +242,13 @@ export const TalentFirstQuestPage: React.FC = () => {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
         <div className="lg:col-span-7 space-y-4">
           {/* Deep Navy EXP Progress Header */}
-          <div className="sticky top-16 lg:top-20 z-20 rounded-2xl bg-[var(--bg-navy)] p-5 text-white shadow-card space-y-3">
+          <div className="sticky top-16 lg:top-20 z-20 rounded-[var(--radius-lg)] bg-[var(--bg-navy)] p-5 text-white shadow-card space-y-3">
             <div className="flex items-center justify-between gap-3 text-sm">
               <span className="inline-flex items-center gap-2 font-bold text-white">
                 <Sparkles className="h-4 w-4 text-[#34D399]" weight="fill" aria-hidden="true" />
                 Progres First Quest (5 Langkah)
               </span>
-              <span data-testid="first-quest-exp-counter" className="font-mono-num font-bold text-white">
+              <span data-testid="first-quest-exp-counter" className="tabular-nums font-bold text-white">
                 {questExp} / 100 EXP {questExp >= 100 ? '· Rookie Lv 1' : '· Starter Lv 0'}
               </span>
             </div>
@@ -270,7 +270,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                   key={step.idx}
                   value={`step-${step.idx + 1}`}
                   data-testid={`first-quest-step-${step.idx + 1}`}
-                  className={`rounded-2xl border bg-surface px-5 transition-colors ${
+                  className={`rounded-[var(--radius-lg)] border bg-surface px-5 transition-colors ${
                     isDone ? 'border-brand/35' : 'border-line-subtle'
                   }`}
                 >
@@ -288,7 +288,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                         <span className="text-sm font-bold text-ink truncate">{step.title}</span>
                       </div>
                       <span
-                        className={`font-mono-num text-xs font-bold shrink-0 ${
+                        className={`tabular-nums text-xs font-bold shrink-0 ${
                           isDone ? 'text-emerald-accent' : 'text-muted'
                         }`}
                       >
@@ -310,7 +310,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                             value={draft.fullName}
                             onChange={(e) => setDraft({ ...draft, fullName: e.target.value })}
                             placeholder="Nama lengkap sesuai identitas"
-                            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                            className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 text-sm text-ink"
                           />
                         </div>
                         <div>
@@ -323,7 +323,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                             value={draft.phonePrivate}
                             onChange={(e) => setDraft({ ...draft, phonePrivate: e.target.value })}
                             placeholder="Contoh: +6281234567890"
-                            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                            className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 text-sm text-ink"
                           />
                         </div>
                         <div>
@@ -335,7 +335,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                             type="text"
                             value={draft.city}
                             onChange={(e) => setDraft({ ...draft, city: e.target.value })}
-                            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                            className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 text-sm text-ink"
                           />
                         </div>
                         <div>
@@ -346,7 +346,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                             id="fq-tz"
                             value={draft.timezone}
                             onChange={(e) => setDraft({ ...draft, timezone: e.target.value })}
-                            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                            className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 text-sm text-ink"
                           >
                             <option value="UTC+7">UTC+7 (WIB)</option>
                             <option value="UTC+8">UTC+8 (WITA)</option>
@@ -366,7 +366,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                                   type="button"
                                   aria-pressed={active}
                                   onClick={() => toggleWorkMode(wm)}
-                                  className={`min-h-[42px] rounded-xl px-4 text-xs font-bold border transition-colors ${
+                                  className={`min-h-[42px] rounded-[var(--radius-md)] px-4 text-xs font-bold border transition-colors ${
                                     active
                                       ? 'border-brand bg-brand text-brand-fg'
                                       : 'border-line-strong bg-canvas text-ink hover:bg-subtle'
@@ -391,7 +391,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                             id="fq-cat"
                             value={draft.category}
                             onChange={(e) => setDraft({ ...draft, category: e.target.value })}
-                            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                            className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 text-sm text-ink"
                           >
                             <option value="Mahasiswa">Mahasiswa</option>
                             <option value="Mahasiswa Tingkat Akhir">Mahasiswa Tingkat Akhir</option>
@@ -410,7 +410,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                             value={draft.educationDetail}
                             onChange={(e) => setDraft({ ...draft, educationDetail: e.target.value })}
                             placeholder="Contoh: Teknik Informatika, Semester 6"
-                            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                            className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 text-sm text-ink"
                           />
                         </div>
                       </div>
@@ -420,7 +420,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                       <div className="space-y-4">
                         <label
                           htmlFor="fq-no-exp"
-                          className="flex items-center gap-3 rounded-xl border border-line bg-canvas p-3.5 text-sm font-semibold text-ink cursor-pointer"
+                          className="flex items-center gap-3 rounded-[var(--radius-md)] border border-line bg-canvas p-3.5 text-sm font-semibold text-ink cursor-pointer"
                         >
                           <Checkbox
                             id="fq-no-exp"
@@ -445,7 +445,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                                 setDraft({ ...draft, experienceSummary: e.target.value })
                               }
                               placeholder="Ceritakan proyek kampus, organisasi, magang, atau karya freelance Anda"
-                              className="w-full rounded-xl border border-line-strong bg-canvas p-3 text-sm text-ink"
+                              className="w-full rounded-[var(--radius-md)] border border-line-strong bg-canvas p-3 text-sm text-ink"
                             />
                           </div>
                         )}
@@ -460,7 +460,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                             value={draft.bootcampHistory}
                             onChange={(e) => setDraft({ ...draft, bootcampHistory: e.target.value })}
                             placeholder="Contoh: Kelas Desain Produk UMKM 2025"
-                            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                            className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 text-sm text-ink"
                           />
                         </div>
 
@@ -474,7 +474,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                             value={draft.portfolioUrl}
                             onChange={(e) => setDraft({ ...draft, portfolioUrl: e.target.value })}
                             placeholder="https://..."
-                            className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                            className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 text-sm text-ink"
                           />
                         </div>
                       </div>
@@ -524,7 +524,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                               B. Minat Kolaborasi / Jenis Proyek
                             </span>
                             <Badge variant={draft.interests.length >= 1 ? 'emerald' : 'neutral'} data-testid="interest-count-badge">
-                              <span className="font-mono-num">
+                              <span className="tabular-nums">
                                 {draft.interests.length}/{MAX_INTEREST_SELECTIONS}
                               </span>{' '}
                               dipilih (min. 1)
@@ -542,7 +542,7 @@ export const TalentFirstQuestPage: React.FC = () => {
                                   type="button"
                                   aria-pressed={active}
                                   onClick={() => toggleInterest(item)}
-                                  className={`min-h-[40px] rounded-xl px-3.5 text-xs font-bold border transition-colors ${
+                                  className={`min-h-[40px] rounded-[var(--radius-md)] px-3.5 text-xs font-bold border transition-colors ${
                                     active
                                       ? 'border-brand bg-brand text-brand-fg'
                                       : 'border-line bg-canvas text-ink hover:bg-subtle'
@@ -570,7 +570,7 @@ export const TalentFirstQuestPage: React.FC = () => {
           {submitError && (
             <div
               role="alert"
-              className="rounded-xl border border-status-error-text/30 bg-status-error-bg px-4 py-3 text-sm font-medium text-status-error-text"
+              className="rounded-[var(--radius-md)] border border-status-error-text/30 bg-status-error-bg px-4 py-3 text-sm font-medium text-status-error-text"
             >
               {submitError}
             </div>

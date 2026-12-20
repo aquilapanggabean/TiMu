@@ -112,16 +112,16 @@ export const QuickTokenTopUpModal: React.FC<QuickTokenTopUpModalProps> = ({
         description="Isi saldo Token langsung dari sini tanpa meninggalkan halaman kerja Anda."
       >
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gold/30 bg-gold-soft/70 px-4 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-gold/30 bg-gold-soft/70 px-4 py-3.5">
             <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gold text-gold-fg">
+              <span className="flex h-10 w-10 items-center justify-center rounded-[var(--radius-md)] bg-gold text-gold-fg">
                 <Coins className="h-5 w-5" weight="bold" aria-hidden="true" />
               </span>
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gold-ink/80">
+                <p className="text-[11px] font-bold tracking-normal text-gold-ink/80">
                   Saldo Token Anda
                 </p>
-                <p className="font-mono-num text-xl font-extrabold text-gold-ink">
+                <p className="tabular-nums text-xl font-extrabold text-gold-ink">
                   {currentBalance} Token
                 </p>
               </div>
@@ -136,7 +136,7 @@ export const QuickTokenTopUpModal: React.FC<QuickTokenTopUpModalProps> = ({
           {feedback && (
             <div
               role="status"
-              className={`rounded-xl px-3.5 py-2.5 text-xs font-semibold ${
+              className={`rounded-[var(--radius-md)] px-3.5 py-2.5 text-xs font-semibold ${
                 feedback.type === 'success'
                   ? 'bg-emerald-soft text-emerald-ink'
                   : 'bg-status-error-bg text-status-error-text'
@@ -165,7 +165,7 @@ export const QuickTokenTopUpModal: React.FC<QuickTokenTopUpModalProps> = ({
                   disabled={Boolean(busyPackId)}
                   data-testid={`quick-topup-${pack.id}`}
                   onClick={() => handleSelectPack(pack.id)}
-                  className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-4 text-left transition-all disabled:opacity-60 ${
+                  className={`flex w-full items-center justify-between gap-3 rounded-[var(--radius-lg)] border p-4 text-left transition-colors disabled:opacity-60 ${
                     isPopular
                       ? 'border-brand bg-brand-soft/60 hover:bg-brand-soft'
                       : 'border-line bg-canvas hover:border-line-strong hover:bg-subtle/60'
@@ -194,7 +194,7 @@ export const QuickTokenTopUpModal: React.FC<QuickTokenTopUpModalProps> = ({
                       <CircleNotch className="h-5 w-5 animate-spin text-brand" weight="bold" />
                     ) : (
                       <>
-                        <p className="font-mono-num text-sm font-extrabold text-brand">
+                        <p className="tabular-nums text-sm font-extrabold text-brand">
                           {formatMoney(price, currency, locale)}
                         </p>
                         <span className="text-[11px] font-bold text-ink">Pilih →</span>
@@ -206,7 +206,7 @@ export const QuickTokenTopUpModal: React.FC<QuickTokenTopUpModalProps> = ({
             })}
           </div>
 
-          <div className="flex items-start gap-2 rounded-xl bg-subtle px-3 py-2.5 text-[11px] text-muted leading-relaxed">
+          <div className="flex items-start gap-2 rounded-[var(--radius-md)] bg-subtle px-3 py-2.5 text-[11px] text-muted leading-relaxed">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-brand" weight="duotone" aria-hidden="true" />
             <span>
               Pembayaran via QRIS / Virtual Account Midtrans. Pelamar yang Anda ACC di proyek

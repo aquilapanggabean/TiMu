@@ -19,7 +19,7 @@ use crate::infrastructure::auth::{
     },
     refresh_tokens::{
         issue_refresh_token_tx, revoke_all_user_sessions_tx, revoke_single_token_family_tx,
-        rotate_refresh_token_tx,
+        rotate_refresh_token_tx, REFRESH_SLIDING_DAYS,
     },
 };
 use crate::infrastructure::crypto::pii_cipher::{
@@ -31,8 +31,8 @@ use crate::infrastructure::db::{
     repositories::{fetch_user_profile, schedule_job_tx, user_row_to_dto, UserRow},
 };
 use crate::presentation::dto::{
-    AuthResponse, GoogleAuthRequest, LoginRequest, RegisterRequest, ResendEmailOtpRequest,
-    VerifyEmailOtpRequest,
+    AuthResponse, ForgotPasswordRequest, GoogleAuthRequest, LoginRequest, RegisterRequest,
+    ResendEmailOtpRequest, ResetPasswordRequest, VerifyEmailOtpRequest,
 };
 use crate::presentation::middleware::auth::AuthContext;
 use crate::presentation::middleware::rate_limit::extract_client_ip_from_parts;
@@ -64,8 +64,9 @@ pub struct OkStatusResponse {
 
 fn build_refresh_cookie(raw_token: &str, is_prod: bool) -> Result<HeaderValue, AppError> {
     let secure_attr = if is_prod { "; Secure" } else { "" };
+    let max_age_secs = REFRESH_SLIDING_DAYS * 86_400;
     let val = format!(
-        "{REFRESH_COOKIE_NAME}={raw_token}; HttpOnly; SameSite=Strict; Path=/api/auth; Max-Age=604800{secure_attr}"
+        "{REFRESH_COOKIE_NAME}={raw_token}; HttpOnly; SameSite=Strict; Path=/api/auth; Max-Age={max_age_secs}{secure_attr}"
     );
     HeaderValue::from_str(&val).map_err(|e| AppError::internal(format!("Cookie build error: {e}")))
 }
@@ -166,7 +167,9 @@ async fn verify_google_id_token(
 pub async fn get_auth_challenge(
     State(state): State<AppState>,
 ) -> Result<Json<AuthChallengeResponse>, AppError> {
-    Ok(Json(state.human_check.issue_challenge()))
+    let mut challenge = state.human_check.issue_challenge();
+    challenge.google_client_id = state.config.google_client_id.clone();
+    Ok(Json(challenge))
 }
 
 #[utoipa::path(
@@ -754,7 +757,7 @@ pub async fn verify_email_otp(
             r#"
             SELECT id, otp_hash, attempts, max_attempts, expires_at
             FROM email_verification_otps
-            WHERE user_id = $1 AND consumed_at IS NULL
+            WHERE user_id = $1 AND id LIKE 'otp_%' AND consumed_at IS NULL
             ORDER BY created_at DESC
             LIMIT 1
             FOR UPDATE
@@ -954,6 +957,264 @@ pub async fn resend_email_otp(
         ok: true,
         message: "Kode OTP baru (6 digit) telah dikirim ke email Anda.".to_string(),
         dev_otp_code,
+    }))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BasicAuthMessageResponse {
+    pub ok: bool,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dev_otp_code: Option<String>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/auth/forgot-password",
+    request_body = ForgotPasswordRequest,
+    responses((status = 200, body = BasicAuthMessageResponse), (status = 400), (status = 429)),
+    tag = "Auth"
+)]
+pub async fn forgot_password(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<ForgotPasswordRequest>,
+) -> Result<Json<BasicAuthMessageResponse>, AppError> {
+    let client_ip =
+        extract_client_ip_from_parts(&headers, None, state.config.trust_cdn_ip_headers);
+    let has_human_payload = req.captcha_token.is_some()
+        || req.challenge_id.is_some()
+        || req.pow_nonce.is_some()
+        || req
+            .website
+            .as_deref()
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+    if has_human_payload || state.config.app_env == "production" {
+        state
+            .human_check
+            .verify_human(
+                HumanVerificationInput {
+                    captcha_token: req.captcha_token.as_deref(),
+                    challenge_id: req.challenge_id.as_deref(),
+                    challenge_nonce: req.challenge_nonce.as_deref(),
+                    challenge_issued_at_ms: req.challenge_issued_at_ms,
+                    challenge_expires_at_ms: req.challenge_expires_at_ms,
+                    challenge_signature: req.challenge_signature.as_deref(),
+                    pow_nonce: req.pow_nonce.as_deref(),
+                    website_honeypot: req.website.as_deref(),
+                    remote_ip: Some(&client_ip),
+                },
+                false,
+            )
+            .await?;
+    }
+
+    let email = req.email.trim().to_lowercase();
+    if !email.contains('@') {
+        return Err(AppError::bad_request("Format email tidak valid."));
+    }
+    let email_hash = hash_email(&email);
+    let canonical_hash = hash_canonical_email(&email);
+
+    let mut tx = begin_financial_tx(&state.db).await?;
+    let row: Option<(String, String, Vec<u8>)> = sqlx::query_as(
+        r#"
+        SELECT id, full_name, email_enc
+        FROM users
+        WHERE (email_hash = $1 OR canonical_email_hash = $2) AND erased_at IS NULL
+        ORDER BY (email_hash = $1) DESC
+        LIMIT 1
+        FOR UPDATE
+        "#,
+    )
+    .bind(&email_hash)
+    .bind(&canonical_hash)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let generic_msg =
+        "Jika email terdaftar di TiMu, kode reset kata sandi 6 digit telah dikirim.".to_string();
+
+    let Some((user_id, full_name, email_enc)) = row else {
+        return Ok(Json(BasicAuthMessageResponse {
+            ok: true,
+            message: generic_msg,
+            dev_otp_code: None,
+        }));
+    };
+
+    let (code, _) = EmailOtpService::create_reset_otp_tx(&mut tx, &user_id).await?;
+    tx.commit().await?;
+
+    let real_email = state
+        .pii_cipher
+        .decrypt(&user_id, &email_enc)
+        .unwrap_or(email);
+    let dev_otp_code = state
+        .email_otp
+        .send_reset_otp_email(&real_email, &full_name, &code)
+        .await?;
+
+    Ok(Json(BasicAuthMessageResponse {
+        ok: true,
+        message: generic_msg,
+        dev_otp_code,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/auth/reset-password",
+    request_body = ResetPasswordRequest,
+    responses((status = 200, body = BasicAuthMessageResponse), (status = 400), (status = 429)),
+    tag = "Auth"
+)]
+pub async fn reset_password(
+    State(state): State<AppState>,
+    Json(req): Json<ResetPasswordRequest>,
+) -> Result<Json<BasicAuthMessageResponse>, AppError> {
+    let email = req.email.trim().to_lowercase();
+    let code = req.code.trim();
+    if !email.contains('@') {
+        return Err(AppError::bad_request("Format email tidak valid."));
+    }
+    if code.len() != 6 || !code.chars().all(|c| c.is_ascii_digit()) {
+        return Err(AppError::bad_request(
+            "Kode reset wajib berupa 6 digit angka.",
+        ));
+    }
+    validate_registration_password(&req.new_password)?;
+
+    let email_hash = hash_email(&email);
+    let canonical_hash = hash_canonical_email(&email);
+
+    let mut tx = begin_financial_tx(&state.db).await?;
+    let user_id_opt: Option<String> = sqlx::query_scalar(
+        r#"
+        SELECT id
+        FROM users
+        WHERE (email_hash = $1 OR canonical_email_hash = $2) AND erased_at IS NULL
+        ORDER BY (email_hash = $1) DESC
+        LIMIT 1
+        FOR UPDATE
+        "#,
+    )
+    .bind(&email_hash)
+    .bind(&canonical_hash)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let Some(user_id) = user_id_opt else {
+        return Err(AppError::bad_request(
+            "Kode reset tidak valid atau sudah kedaluwarsa.",
+        ));
+    };
+
+    #[derive(sqlx::FromRow)]
+    struct ResetOtpRow {
+        id: String,
+        otp_hash: String,
+        attempts: i32,
+        max_attempts: i32,
+        expires_at: chrono::DateTime<Utc>,
+    }
+
+    let otp_opt: Option<ResetOtpRow> = sqlx::query_as(
+        r#"
+        SELECT id, otp_hash, attempts, max_attempts, expires_at
+        FROM email_verification_otps
+        WHERE user_id = $1 AND id LIKE 'rst_%' AND consumed_at IS NULL
+        ORDER BY created_at DESC
+        LIMIT 1
+        FOR UPDATE
+        "#,
+    )
+    .bind(&user_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let Some(otp) = otp_opt else {
+        return Err(AppError::bad_request(
+            "Tidak ada kode reset aktif. Silakan minta kode baru.",
+        ));
+    };
+
+    if Utc::now() > otp.expires_at {
+        sqlx::query("UPDATE email_verification_otps SET consumed_at = NOW() WHERE id = $1")
+            .bind(&otp.id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        return Err(AppError::bad_request(
+            "Kode reset telah kedaluwarsa (lebih dari 10 menit). Silakan minta kode baru.",
+        ));
+    }
+
+    if otp.attempts >= otp.max_attempts {
+        return Err(AppError::too_many_requests(
+            "Terlalu banyak salah memasukkan kode reset. Silakan minta kode baru.",
+        ));
+    }
+
+    if !EmailOtpService::verify_reset_otp_hash(&user_id, code, &otp.otp_hash) {
+        sqlx::query("UPDATE email_verification_otps SET attempts = attempts + 1 WHERE id = $1")
+            .bind(&otp.id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        let remaining = (otp.max_attempts - (otp.attempts + 1)).max(0);
+        return Err(AppError::bad_request(format!(
+            "Kode reset salah. Sisa percobaan: {remaining} kali."
+        )));
+    }
+
+    let new_hash = state
+        .password_service
+        .hash_password(req.new_password)
+        .await?;
+
+    sqlx::query("UPDATE email_verification_otps SET consumed_at = NOW() WHERE id = $1")
+        .bind(&otp.id)
+        .execute(&mut *tx)
+        .await?;
+
+    sqlx::query(
+        "UPDATE users SET password_hash = $1, email_verified = true, updated_at = NOW() WHERE id = $2",
+    )
+    .bind(&new_hash)
+    .bind(&user_id)
+    .execute(&mut *tx)
+    .await?;
+
+    revoke_all_user_sessions_tx(&mut tx, &user_id, "password_reset_otp").await?;
+    state
+        .human_check
+        .clear_login_failures(&canonical_hash)
+        .await;
+
+    append_audit_log(
+        &mut tx,
+        AuditLogInput {
+            actor_user_id: Some(&user_id),
+            actor_role: Some("user"),
+            entity_type: "user",
+            entity_id: &user_id,
+            action: "AUTH_PASSWORD_RESET_OTP",
+            before_state: None,
+            after_state: json!({ "passwordReset": true, "sessionsRevoked": true }),
+        },
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    Ok(Json(BasicAuthMessageResponse {
+        ok: true,
+        message: "Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru Anda."
+            .to_string(),
+        dev_otp_code: None,
     }))
 }
 

@@ -88,7 +88,7 @@ export const AdminFinancePage: React.FC = () => {
         accessorKey: 'amountMinor',
         header: 'Nominal',
         cell: ({ row }) => (
-          <span className="font-mono-num font-bold text-ink">
+          <span className="tabular-nums font-bold text-ink">
             {formatIdr(row.original.amountMinor)}
           </span>
         ),
@@ -97,7 +97,7 @@ export const AdminFinancePage: React.FC = () => {
         accessorKey: 'payoutDestination',
         header: 'Tujuan Rekening',
         cell: ({ row }) => (
-          <span className="font-mono-num text-xs text-muted">
+          <span className="tabular-nums text-xs text-muted">
             {row.original.payoutDestination || 'Belum dicantumkan'}
           </span>
         ),
@@ -150,7 +150,7 @@ export const AdminFinancePage: React.FC = () => {
       title="Keuangan & Pencairan Dana Talenta"
       description="Mode Direct Payout PJP berizin (PBI 10/2025) aktif untuk pencairan otomatis tanpa saldo mengendap."
     >
-      <div className="mb-4 rounded-2xl border border-brand/30 bg-brand-soft/60 p-4 text-xs sm:text-sm text-ink">
+      <div className="mb-4 rounded-[var(--radius-lg)] border border-brand/30 bg-brand-soft/60 p-4 text-xs sm:text-sm text-ink">
         <p className="font-bold text-brand">Kepatuhan PBI 10/2025 &amp; PADG 32/2025 (Direct Payout)</p>
         <p className="mt-1 text-muted">
           Persetujuan pencairan manual oleh Admin dinonaktifkan di produksi. Setiap kontrak selesai
@@ -159,7 +159,7 @@ export const AdminFinancePage: React.FC = () => {
         </p>
       </div>
       {loading ? (
-        <div className="h-64 rounded-2xl border border-line skeleton-block" />
+        <div className="h-64 rounded-[var(--radius-lg)] border border-line skeleton-block" />
       ) : error ? (
         <Card className="p-6 text-center space-y-3">
           <WarningCircle className="h-8 w-8 mx-auto text-status-error-text" weight="bold" />

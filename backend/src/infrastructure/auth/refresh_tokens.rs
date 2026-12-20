@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::error::AppError;
 use crate::infrastructure::db::audit_repo::{append_audit_log, AuditLogInput};
 
-pub const REFRESH_SLIDING_DAYS: i64 = 7;
+pub const REFRESH_SLIDING_DAYS: i64 = 1;
 pub const REFRESH_ABSOLUTE_MAX_DAYS: i64 = 30;
 
 async fn lock_user_auth_tx(

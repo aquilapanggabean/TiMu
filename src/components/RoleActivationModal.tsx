@@ -148,8 +148,8 @@ export const RoleActivationModal: React.FC<RoleActivationModalProps> = ({
       }
     >
       <form onSubmit={handleSubmit} className="space-y-4" data-testid="role-activation-form">
-        <div className="flex items-start gap-3 rounded-2xl border border-line bg-subtle p-3.5 text-xs text-muted">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand text-brand-fg">
+        <div className="flex items-start gap-3 rounded-[var(--radius-lg)] border border-line bg-subtle p-3.5 text-xs text-muted">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-brand text-brand-fg">
             {isEmployerTarget ? (
               <Briefcase className="h-4 w-4" aria-hidden="true" />
             ) : (
@@ -181,7 +181,7 @@ export const RoleActivationModal: React.FC<RoleActivationModalProps> = ({
                 value={businessName}
                 onChange={(e) => setBusinessName(e.target.value)}
                 placeholder={isId ? 'Contoh: Kedai Kopi Nusantara' : 'e.g. Nusantara Coffee Shop'}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 text-sm text-ink"
               />
             </div>
 
@@ -194,7 +194,7 @@ export const RoleActivationModal: React.FC<RoleActivationModalProps> = ({
                 data-testid="activate-industry"
                 value={industry}
                 onChange={(e) => setIndustry(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 text-sm text-ink"
               >
                 {INDUSTRY_PRESETS.map((opt) => (
                   <option key={opt} value={opt}>
@@ -216,7 +216,7 @@ export const RoleActivationModal: React.FC<RoleActivationModalProps> = ({
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
                 placeholder={isId ? 'Contoh: Bandung' : 'e.g. Bandung'}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 text-sm text-ink"
               />
             </div>
           </>
@@ -234,7 +234,7 @@ export const RoleActivationModal: React.FC<RoleActivationModalProps> = ({
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder={isId ? 'Contoh: Aldi Pratama' : 'e.g. Aldi Pratama'}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 text-sm text-ink"
               />
             </div>
 
@@ -247,7 +247,7 @@ export const RoleActivationModal: React.FC<RoleActivationModalProps> = ({
                 data-testid="activate-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 text-sm text-ink"
               >
                 {TALENT_CATEGORIES.map((opt) => (
                   <option key={opt} value={opt}>
@@ -266,7 +266,7 @@ export const RoleActivationModal: React.FC<RoleActivationModalProps> = ({
                 data-testid="activate-career-field"
                 value={careerField}
                 onChange={(e) => setCareerField(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 text-sm text-ink"
               >
                 {CAREER_FIELD_OPTIONS.map((opt) => (
                   <option key={opt} value={opt}>
@@ -288,7 +288,7 @@ export const RoleActivationModal: React.FC<RoleActivationModalProps> = ({
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
                 placeholder={isId ? 'Contoh: Bandung' : 'e.g. Bandung'}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-canvas px-3.5 text-sm text-ink"
+                className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-3.5 text-sm text-ink"
               />
             </div>
           </>
@@ -297,7 +297,7 @@ export const RoleActivationModal: React.FC<RoleActivationModalProps> = ({
         {errorMsg && (
           <div
             role="alert"
-            className="rounded-xl bg-status-error-bg px-3.5 py-2.5 text-xs font-semibold text-status-error-text"
+            className="rounded-[var(--radius-md)] bg-status-error-bg px-3.5 py-2.5 text-xs font-semibold text-status-error-text"
           >
             {errorMsg}
           </div>
@@ -307,7 +307,7 @@ export const RoleActivationModal: React.FC<RoleActivationModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] rounded-xl border border-line-strong bg-canvas px-4 text-sm font-semibold text-ink hover:bg-subtle"
+            className="min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-canvas px-4 text-sm font-semibold text-ink hover:bg-subtle"
           >
             {isId ? 'Batal' : 'Cancel'}
           </button>
@@ -315,7 +315,7 @@ export const RoleActivationModal: React.FC<RoleActivationModalProps> = ({
             type="submit"
             disabled={submitting}
             data-testid="confirm-activate-role-btn"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-brand px-5 text-sm font-bold text-brand-fg hover:bg-brand-hover transition-colors disabled:opacity-60"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] bg-brand px-5 text-sm font-bold text-brand-fg hover:bg-brand-hover transition-colors disabled:opacity-60"
           >
             <PlusCircle className="h-4 w-4" aria-hidden="true" />
             {submitting

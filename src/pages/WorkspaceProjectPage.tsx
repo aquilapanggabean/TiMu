@@ -389,7 +389,7 @@ export const WorkspaceProjectPage: React.FC = () => {
           <Card className="p-6 sm:p-7 space-y-5 border-2 border-brand/30 bg-surface shadow-card">
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-soft px-3.5 py-1 text-xs font-extrabold text-emerald-ink">
+                <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-emerald-soft px-3.5 py-1 text-xs font-extrabold text-emerald-ink">
                   <ShieldCheck className="h-4 w-4 text-emerald-accent" weight="fill" />
                   Uang Aman Ditahan TiMu
                 </span>
@@ -433,7 +433,7 @@ export const WorkspaceProjectPage: React.FC = () => {
               ].map((st) => (
                 <div
                   key={st.num}
-                  className={`rounded-2xl border-2 p-3 text-center transition-all ${
+                  className={`rounded-[var(--radius-lg)] border-2 p-3 text-center transition-colors ${
                     st.done
                       ? 'border-emerald-accent/40 bg-emerald-soft/60 text-emerald-ink'
                       : st.active
@@ -441,7 +441,7 @@ export const WorkspaceProjectPage: React.FC = () => {
                       : 'border-line bg-canvas text-muted'
                   }`}
                 >
-                  <p className="font-mono-num text-lg font-extrabold">
+                  <p className="tabular-nums text-lg font-extrabold">
                     {st.done ? '✓' : st.num}
                   </p>
                   <p className="text-xs font-extrabold mt-0.5">{st.label}</p>
@@ -451,7 +451,7 @@ export const WorkspaceProjectPage: React.FC = () => {
 
             {/* Big Primary Decision CTA when Deliverable is Ready */}
             {isEmployer && canEmployerApproveRelease(contract.escrowStatus) && (
-              <div className="rounded-2xl border-2 border-emerald-accent bg-emerald-soft/70 p-4 space-y-3 animate-pop-in">
+              <div className="rounded-[var(--radius-lg)] border-2 border-emerald-accent bg-emerald-soft/70 p-4 space-y-3 animate-pop-in">
                 <p className="text-sm font-extrabold text-emerald-ink">
                   Hasil akhir sudah dikirim oleh {contract.talentName}! Silakan cek dan setujui jika
                   sudah cocok.
@@ -505,7 +505,7 @@ export const WorkspaceProjectPage: React.FC = () => {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setEasyTab(tab.id)}
-                  className={`timu-card-interactive flex min-h-[56px] items-center justify-center gap-2 rounded-2xl border-2 px-4 py-3 text-sm font-extrabold transition-all ${
+                  className={`timu-card-interactive flex min-h-[56px] items-center justify-center gap-2 rounded-[var(--radius-lg)] border-2 px-4 py-3 text-sm font-extrabold transition-colors ${
                     active
                       ? 'border-brand bg-brand text-brand-fg shadow-card'
                       : 'border-line-strong bg-surface text-ink hover:border-brand/50'
@@ -562,7 +562,7 @@ export const WorkspaceProjectPage: React.FC = () => {
                       return (
                         <div
                           key={m.id}
-                          className={`rounded-2xl px-4 py-3 space-y-1 ${
+                          className={`rounded-[var(--radius-lg)] px-4 py-3 space-y-1 ${
                             mine
                               ? 'bg-brand-soft border border-brand/25 text-ink'
                               : 'bg-canvas border border-line text-ink'
@@ -600,7 +600,7 @@ export const WorkspaceProjectPage: React.FC = () => {
                         type="button"
                         disabled={busy}
                         onClick={() => void sendMessage(conversation.id, quickText)}
-                        className="rounded-xl border-2 border-brand/35 bg-brand-soft/60 px-3.5 py-2 text-xs font-extrabold text-brand hover:bg-brand hover:text-brand-fg transition-colors"
+                        className="rounded-[var(--radius-md)] border-2 border-brand/35 bg-brand-soft/60 px-3.5 py-2 text-xs font-extrabold text-brand hover:bg-brand hover:text-brand-fg transition-colors"
                       >
                         {quickText}
                       </button>
@@ -615,7 +615,7 @@ export const WorkspaceProjectPage: React.FC = () => {
                       placeholder={
                         isEmployer ? 'Ketik pesan untuk pekerja...' : 'Ketik pesan untuk UMKM...'
                       }
-                      className="flex-1 rounded-xl border-2 border-line-strong bg-canvas px-4 py-3 text-base text-ink"
+                      className="flex-1 rounded-[var(--radius-md)] border-2 border-line-strong bg-canvas px-4 py-3 text-base text-ink"
                     />
                     <Button
                       type="submit"
@@ -639,7 +639,7 @@ export const WorkspaceProjectPage: React.FC = () => {
               </div>
 
               {contract.deliverableUrl ? (
-                <div className="rounded-2xl border-2 border-brand/30 bg-brand-soft/50 p-4 space-y-2">
+                <div className="rounded-[var(--radius-lg)] border-2 border-brand/30 bg-brand-soft/50 p-4 space-y-2">
                   <p className="text-sm font-extrabold text-ink">Hasil Kerja Sudah Dikirim:</p>
                   <p className="text-sm text-muted">{contract.deliverableNote}</p>
                   {isSafeExternalUrl(contract.deliverableUrl) && (
@@ -675,7 +675,7 @@ export const WorkspaceProjectPage: React.FC = () => {
                   </Button>
                 </form>
               ) : (
-                <p className="rounded-2xl bg-canvas p-4 text-sm font-semibold text-muted">
+                <p className="rounded-[var(--radius-lg)] bg-canvas p-4 text-sm font-semibold text-muted">
                   Hasil akhir belum dikirim. Anda bisa memantau progres pekerjaan kecil di tab{' '}
                   <strong>1. Ceklis Pekerjaan</strong>.
                 </p>
@@ -683,7 +683,7 @@ export const WorkspaceProjectPage: React.FC = () => {
 
               {/* Mutual WhatsApp Contact in Plain Language */}
               {conversation && (
-                <div className="rounded-2xl border border-line bg-canvas p-4 space-y-2.5">
+                <div className="rounded-[var(--radius-lg)] border border-line bg-canvas p-4 space-y-2.5">
                   <p className="text-sm font-extrabold text-ink inline-flex items-center gap-2">
                     <Phone className="h-5 w-5 text-emerald-accent" weight="duotone" />
                     Hubungi lewat WhatsApp (Jika Sama-Sama Setuju)
@@ -799,7 +799,7 @@ export const WorkspaceProjectPage: React.FC = () => {
                   }}
                 >
                   Setujui &amp; Cairkan{' '}
-                  <span className="font-mono-num">{netTalentFormatted}</span>
+                  <span className="tabular-nums">{netTalentFormatted}</span>
                 </Button>
 
                 {canRequestRev && (
@@ -808,7 +808,7 @@ export const WorkspaceProjectPage: React.FC = () => {
                     variant="outline"
                     onClick={() => setRevisionOpen(true)}
                   >
-                    Ajukan Revisi (<span className="font-mono-num">{revisionsUsed}/2</span>)
+                    Ajukan Revisi (<span className="tabular-nums">{revisionsUsed}/2</span>)
                   </Button>
                 )}
               </div>
@@ -843,7 +843,7 @@ export const WorkspaceProjectPage: React.FC = () => {
                     className="sr-only"
                   />
                   {uploadedS3Key && (
-                    <p className="font-mono-num text-[11px] font-semibold text-emerald-ink">
+                    <p className="tabular-nums text-[11px] font-semibold text-emerald-ink">
                       Tersimpan aman: {uploadedS3Key}
                     </p>
                   )}
@@ -1001,7 +1001,7 @@ export const WorkspaceProjectPage: React.FC = () => {
                             href={sharedContacts.whatsappDeepLink}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="font-mono-num"
+                            className="tabular-nums"
                           >
                             WhatsApp (
                             {isEmployer
@@ -1097,7 +1097,7 @@ export const WorkspaceProjectPage: React.FC = () => {
                       type="button"
                       disabled={busy}
                       onClick={() => void sendMessage(conversation.id, quickText)}
-                      className="rounded-xl border border-brand/30 bg-brand-soft/60 px-3 py-1.5 text-xs font-bold text-brand hover:bg-brand-soft transition-colors"
+                      className="rounded-[var(--radius-md)] border border-brand/30 bg-brand-soft/60 px-3 py-1.5 text-xs font-bold text-brand hover:bg-brand-soft transition-colors"
                     >
                       {quickText}
                     </button>
@@ -1176,7 +1176,7 @@ export const WorkspaceProjectPage: React.FC = () => {
             />
             <span>
               Saya telah memeriksa hasil kerja talenta dan menyetujui pencairan permanen{' '}
-              <strong className="font-mono-num">{netTalentFormatted}</strong> kepada{' '}
+              <strong className="tabular-nums">{netTalentFormatted}</strong> kepada{' '}
               {contract.talentName}.
             </span>
           </label>
@@ -1199,7 +1199,7 @@ export const WorkspaceProjectPage: React.FC = () => {
                 'Mencairkan...'
               ) : (
                 <>
-                  Ya, Cairkan <span className="font-mono-num">{netTalentFormatted}</span>
+                  Ya, Cairkan <span className="tabular-nums">{netTalentFormatted}</span>
                 </>
               )}
             </Button>
@@ -1213,7 +1213,7 @@ export const WorkspaceProjectPage: React.FC = () => {
         onClose={() => setRevisionOpen(false)}
         badge={
           <Badge variant="brand">
-            Revisi <span className="font-mono-num">{revisionsUsed + 1}/2</span>
+            Revisi <span className="tabular-nums">{revisionsUsed + 1}/2</span>
           </Badge>
         }
         title="Ajukan Revisi Hasil Kerja"
@@ -1257,15 +1257,15 @@ export const WorkspaceProjectPage: React.FC = () => {
         {taxDocsLoading ? (
           <p className="py-6 text-center text-sm text-muted">Memuat dokumen pajak kontrak...</p>
         ) : taxDocsError ? (
-          <p className="rounded-xl bg-status-error-bg p-3 text-xs font-semibold text-status-error-text">
+          <p className="rounded-[var(--radius-md)] bg-status-error-bg p-3 text-xs font-semibold text-status-error-text">
             {taxDocsError}
           </p>
         ) : taxDocs ? (
           <div className="space-y-4 text-xs sm:text-sm">
-            <div className="rounded-xl border border-line bg-canvas p-4 space-y-2">
+            <div className="rounded-[var(--radius-md)] border border-line bg-canvas p-4 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <p className="font-bold text-ink">1. Invoice Jasa Proyek (atas nama Talenta)</p>
-                <Badge variant="brand" className="font-mono-num">
+                <Badge variant="brand" className="tabular-nums">
                   {taxDocs.talentServiceInvoice.documentNumber}
                 </Badge>
               </div>
@@ -1281,7 +1281,7 @@ export const WorkspaceProjectPage: React.FC = () => {
                 Ditujukan ke: <strong className="text-ink">{taxDocs.talentServiceInvoice.recipientName}</strong>{' '}
                 ({taxDocs.talentServiceInvoice.recipientEntityType})
               </p>
-              <div className="grid grid-cols-3 gap-2 border-t border-line pt-2 font-mono-num">
+              <div className="grid grid-cols-3 gap-2 border-t border-line pt-2 tabular-nums">
                 <div>
                   <p className="text-[11px] text-muted">Nilai Bruto Jasa</p>
                   <p className="font-bold text-ink">
@@ -1304,10 +1304,10 @@ export const WorkspaceProjectPage: React.FC = () => {
               <p className="text-xs text-muted">{taxDocs.talentServiceInvoice.taxGuidanceNote}</p>
             </div>
 
-            <div className="rounded-xl border border-line bg-canvas p-4 space-y-2">
+            <div className="rounded-[var(--radius-md)] border border-line bg-canvas p-4 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <p className="font-bold text-ink">2. Kuitansi Biaya Layanan Platform (10%)</p>
-                <Badge variant="gold" className="font-mono-num">
+                <Badge variant="gold" className="tabular-nums">
                   {taxDocs.platformFeeReceipt.documentNumber}
                 </Badge>
               </div>
@@ -1315,7 +1315,7 @@ export const WorkspaceProjectPage: React.FC = () => {
                 Penerbit: <strong className="text-ink">{taxDocs.platformFeeReceipt.issuerName}</strong> ·
                 Penerima: <strong className="text-ink">{taxDocs.platformFeeReceipt.recipientName}</strong>
               </p>
-              <div className="grid grid-cols-3 gap-2 border-t border-line pt-2 font-mono-num">
+              <div className="grid grid-cols-3 gap-2 border-t border-line pt-2 tabular-nums">
                 <div>
                   <p className="text-[11px] text-muted">Biaya Layanan 10%</p>
                   <p className="font-bold text-ink">
@@ -1338,7 +1338,7 @@ export const WorkspaceProjectPage: React.FC = () => {
               <p className="text-xs text-muted">{taxDocs.platformFeeReceipt.vatNote}</p>
             </div>
 
-            <p className="rounded-xl bg-subtle p-3 text-xs text-muted">{taxDocs.psak115Note}</p>
+            <p className="rounded-[var(--radius-md)] bg-subtle p-3 text-xs text-muted">{taxDocs.psak115Note}</p>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => window.print()}>
                 Cetak / Simpan PDF

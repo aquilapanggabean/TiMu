@@ -152,16 +152,16 @@ export const UmkmDashboardPage: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-[var(--radius-lg)] border border-brand bg-brand-soft px-6 py-5">
             <div className="space-y-1">
               <h2 className="type-h3 text-ink">
-                <span className="font-mono-num">{pendingApprovals.length}</span> Hasil Kerja Siap
+                <span className="tabular-nums">{pendingApprovals.length}</span> Hasil Kerja Siap
                 Anda Periksa (Batas{' '}
-                <span className="font-mono-num">
+                <span className="tabular-nums">
                   {formatReviewHoursLeft(pendingApprovals[0].reviewDeadlineAt)}
                 </span>
                 )
               </h2>
               <p className="type-body-sm text-muted">
                 {pendingApprovals[0].title} · Pekerja: {pendingApprovals[0].talentName} ·{' '}
-                <span className="font-mono-num font-bold text-ink">
+                <span className="tabular-nums font-bold text-ink">
                   {formatMoney(
                     pendingApprovals[0].grossAmountMinor,
                     pendingApprovals[0].currency,
@@ -191,7 +191,7 @@ export const UmkmDashboardPage: React.FC = () => {
               <h2 className="type-h2 text-ink">Cari Pekerja</h2>
               <p className="type-body text-muted">
                 Lihat keahlian kandidat anonim lalu buka kontak (
-                <span className="font-mono-num font-semibold text-ink">1 Token</span>).
+                <span className="tabular-nums font-semibold text-ink">1 Token</span>).
               </p>
             </div>
           </Link>
@@ -223,15 +223,15 @@ export const UmkmDashboardPage: React.FC = () => {
               <p className="type-body text-muted">
                 {pendingApprovals.length > 0 ? (
                   <>
-                    <span className="font-mono-num font-semibold text-ink">
+                    <span className="tabular-nums font-semibold text-ink">
                       {pendingApprovals.length}
                     </span>{' '}
                     hasil kerja siap Anda periksa (batas{' '}
-                    <span className="font-mono-num font-semibold text-ink">3×24 jam</span>).
+                    <span className="tabular-nums font-semibold text-ink">3×24 jam</span>).
                   </>
                 ) : (
                   <>
-                    <span className="font-mono-num font-semibold text-ink">
+                    <span className="tabular-nums font-semibold text-ink">
                       {activeContracts.length}
                     </span>{' '}
                     pekerjaan aktif sedang berjalan.
@@ -252,7 +252,7 @@ export const UmkmDashboardPage: React.FC = () => {
               <h2 className="type-h2 text-ink">Isi Token Usaha</h2>
               <p className="type-body text-muted">
                 Sisa Saldo:{' '}
-                <span className="font-mono-num font-semibold text-gold-ink">
+                <span className="tabular-nums font-semibold text-gold-ink">
                   {tokenBalance} Token
                 </span>{' '}
                 · Top up instan QRIS.
@@ -272,17 +272,17 @@ export const UmkmDashboardPage: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-[var(--radius-lg)] border border-brand bg-brand-soft px-6 py-[18px]">
           <div className="space-y-1">
             <h2 className="type-h3 text-ink">
-              <span className="font-mono-num">{pendingApprovals.length}</span> Hasil Kerja Menunggu
+              <span className="tabular-nums">{pendingApprovals.length}</span> Hasil Kerja Menunggu
               Pemeriksaan (Batas{' '}
-              <span className="font-mono-num">
+              <span className="tabular-nums">
                 {formatReviewHoursLeft(pendingApprovals[0].reviewDeadlineAt)}
               </span>
               )
             </h2>
             <p className="type-body-sm text-muted">
-              Proyek <span className="font-mono-num">#{pendingApprovals[0].id}</span> ·{' '}
+              Proyek <span className="tabular-nums">#{pendingApprovals[0].id}</span> ·{' '}
               {pendingApprovals[0].title} · Nilai Escrow{' '}
-              <span className="font-mono-num font-semibold text-ink">
+              <span className="tabular-nums font-semibold text-ink">
                 {formatMoney(
                   pendingApprovals[0].grossAmountMinor,
                   pendingApprovals[0].currency,
@@ -300,7 +300,7 @@ export const UmkmDashboardPage: React.FC = () => {
       {/* Deep Navy Editorial Escrow Hero */}
       <section
         aria-label="Ringkasan Metrik UMKM"
-        className="rounded-[24px] bg-[var(--bg-navy)] p-6 sm:p-8 text-white shadow-focal"
+        className="rounded-[var(--radius-lg)] bg-[var(--bg-navy)] p-6 sm:p-8 text-white shadow-focal"
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2 max-w-xl">
@@ -308,7 +308,7 @@ export const UmkmDashboardPage: React.FC = () => {
               <Badge className="bg-white/10 text-[#34D399] border-white/15">
                 {businessLabel} · {cityLabel}
               </Badge>
-              <span className="font-mono-num text-xs font-semibold text-white/70">
+              <span className="tabular-nums text-xs font-semibold text-white/70">
                 {openOpportunities.length} Proyek Terbuka · {myApplications.length} Pelamar
               </span>
             </div>
@@ -336,10 +336,10 @@ export const UmkmDashboardPage: React.FC = () => {
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3 border-t border-white/15 pt-5">
           <Link
             to="/employer/projects"
-            className="rounded-xl bg-white/[0.06] px-4 py-3.5 hover:bg-white/[0.1] transition-colors"
+            className="rounded-[var(--radius-md)] bg-white/[0.06] px-4 py-3.5 hover:bg-white/[0.1] transition-colors"
           >
             <span className="text-xs font-medium text-white/70">Dana Escrow Terkunci</span>
-            <p className="mt-1 font-mono-num text-2xl font-bold text-white">
+            <p className="mt-1 tabular-nums text-2xl font-bold text-white">
               {formatMoney(lockedEscrowMinor, currency, locale)}
             </p>
             <span className="text-xs text-[#34D399]">
@@ -349,10 +349,10 @@ export const UmkmDashboardPage: React.FC = () => {
 
           <Link
             to="/employer/projects"
-            className="rounded-xl bg-white/[0.06] px-4 py-3.5 hover:bg-white/[0.1] transition-colors"
+            className="rounded-[var(--radius-md)] bg-white/[0.06] px-4 py-3.5 hover:bg-white/[0.1] transition-colors"
           >
             <span className="text-xs font-medium text-white/70">Proyek &amp; Pelamar</span>
-            <p className="mt-1 font-mono-num text-2xl font-bold text-white">
+            <p className="mt-1 tabular-nums text-2xl font-bold text-white">
               {openOpportunities.length} Proyek
             </p>
             <span className="text-xs text-white/70">
@@ -363,15 +363,15 @@ export const UmkmDashboardPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setQuickTopUpOpen(true)}
-            className="rounded-xl bg-white/[0.06] px-4 py-3.5 text-left hover:bg-white/[0.12] transition-colors flex flex-col justify-between"
+            className="rounded-[var(--radius-md)] bg-white/[0.06] px-4 py-3.5 text-left hover:bg-white/[0.12] transition-colors flex flex-col justify-between"
           >
             <div className="flex items-center justify-between gap-2 w-full">
               <span className="text-xs font-medium text-white/70">Saldo Token Usaha</span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2.5 py-0.5 text-[11px] font-extrabold text-slate-950">
+              <span className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] bg-subtle px-2.5 py-0.5 text-[11px] font-extrabold text-slate-950">
                 + Beli Token
               </span>
             </div>
-            <p className="mt-1 font-mono-num text-2xl font-bold text-[#FBBF24]">
+            <p className="mt-1 tabular-nums text-2xl font-bold text-[#FBBF24]">
               {tokenBalance} Token
             </p>
             <span className="text-xs text-white/75">
@@ -421,7 +421,7 @@ export const UmkmDashboardPage: React.FC = () => {
                         <p className="type-label-ui text-ink">{contract.title}</p>
                         <p className="type-body-sm text-caption">
                           {contract.talentName} · Hak Talenta 90%:{' '}
-                          <span className="font-mono-num font-semibold text-emerald-ink">
+                          <span className="tabular-nums font-semibold text-emerald-ink">
                             {formatMoney(contract.netTalentMinor, contract.currency, locale)}
                           </span>
                         </p>
@@ -465,14 +465,14 @@ export const UmkmDashboardPage: React.FC = () => {
                         <div className="min-w-0">
                           <p className="type-label-ui text-ink truncate">
                             {app.talentName || (
-                              <span className="font-mono-num">{app.candidateCode}</span>
+                              <span className="tabular-nums">{app.candidateCode}</span>
                             )}
                           </p>
                           <p className="type-body-sm text-caption truncate">
                             {app.opportunityTitle}
                           </p>
                         </div>
-                        <Badge variant="brand" className="font-mono-num shrink-0">
+                        <Badge variant="brand" className="tabular-nums shrink-0">
                           Lv {app.talentTierLevel}
                         </Badge>
                       </div>

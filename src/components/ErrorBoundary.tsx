@@ -24,7 +24,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
     if (this.state.hasError) {
       return (
         <div className="min-h-screen bg-canvas text-ink flex items-center justify-center p-6">
-          <div className="max-w-md w-full rounded-2xl border border-line bg-surface p-6 text-center shadow-card">
+          <div className="max-w-md w-full rounded-[var(--radius-lg)] border border-line bg-surface p-6 text-center shadow-card">
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-status-error-bg text-status-error-text">
               <Warning className="h-6 w-6" aria-hidden="true" />
             </div>
@@ -35,7 +35,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="mt-5 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-brand-fg hover:bg-brand-hover transition-colors"
+              className="mt-5 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-md)] bg-brand px-5 py-2.5 text-sm font-semibold text-brand-fg hover:bg-brand-hover transition-colors"
             >
               <ArrowCounterClockwise className="h-4 w-4" aria-hidden="true" />
               Reload TIMU

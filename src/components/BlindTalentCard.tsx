@@ -119,7 +119,7 @@ export const BlindTalentCard: React.FC<BlindTalentCardProps> = ({
                   aria-hidden="true"
                 />
                 <span className="truncate text-[14px] leading-[20px] font-bold text-ink">
-                  Kandidat <span className="font-mono-num">{talent.candidateCode}</span>
+                  Kandidat <span className="tabular-nums">{talent.candidateCode}</span>
                 </span>
               </>
             )}
@@ -168,7 +168,7 @@ export const BlindTalentCard: React.FC<BlindTalentCardProps> = ({
           ) : (
             <span className="type-body-sm text-muted">
               {isId ? 'Buka kontak: ' : 'Unlock: '}
-              <span className="font-mono-num font-bold text-ink">1 Token</span>
+              <span className="tabular-nums font-bold text-ink">1 Token</span>
             </span>
           )}
 

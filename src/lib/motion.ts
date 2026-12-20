@@ -30,11 +30,11 @@ export function useScrollReveal(
   deps: ReadonlyArray<unknown> = []
 ): void {
   const {
-    translateY = 18,
+    translateY = 8,
     scale = 1,
-    duration = 560,
-    staggerMs = 65,
-    ease = 'outExpo',
+    duration = 340,
+    staggerMs = 36,
+    ease = 'outQuart',
     threshold = 0.08,
     once = true,
   } = options;
@@ -141,10 +141,10 @@ export function animateStaggerBatch(
   if (nodes.length === 0) return () => {};
 
   const {
-    translateY = 12,
-    duration = 420,
-    staggerMs = 55,
-    ease = 'outExpo',
+    translateY = 6,
+    duration = 280,
+    staggerMs = 30,
+    ease = 'outQuart',
   } = options;
 
   const anim = animate(nodes, {
@@ -209,9 +209,9 @@ export function animateCounterValue(
 export function animateHoverElevation(el: HTMLElement | null, active: boolean): void {
   if (!el || prefersReducedMotion()) return;
   animate(el, {
-    translateY: active ? -4 : 0,
-    duration: active ? 220 : 260,
-    ease: active ? 'outQuad' : 'outExpo',
+    translateY: active ? -2 : 0,
+    duration: active ? 160 : 200,
+    ease: 'outQuart',
   });
 }
 
@@ -223,7 +223,7 @@ export function useEntrance(
   deps: ReadonlyArray<unknown> = [],
   options: { translateY?: number; staggerMs?: number; duration?: number } = {}
 ): void {
-  const { translateY = 16, staggerMs = 70, duration = 560 } = options;
+  const { translateY = 8, staggerMs = 36, duration = 340 } = options;
   useEffect(() => {
     if (prefersReducedMotion()) return;
     const nodes = Array.from(document.querySelectorAll<HTMLElement>(selector));
@@ -233,7 +233,7 @@ export function useEntrance(
       translateY: [translateY, 0],
       duration,
       delay: stagger(staggerMs),
-      ease: 'outExpo',
+      ease: 'outQuart',
       onComplete: () => {
         for (const el of nodes) {
           el.style.opacity = '';
@@ -259,7 +259,7 @@ export function useBarSweep(selector: string, deps: ReadonlyArray<unknown> = [])
     const nodes = Array.from(document.querySelectorAll<HTMLElement>(selector));
     if (nodes.length === 0) return;
     for (const n of nodes) n.style.transformOrigin = 'left center';
-    const anim = animate(nodes, { scaleX: [0, 1], duration: 900, delay: 250, ease: 'outExpo' });
+    const anim = animate(nodes, { scaleX: [0, 1], duration: 520, delay: 80, ease: 'outQuart' });
     return () => {
       anim.revert();
     };

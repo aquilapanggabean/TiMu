@@ -126,29 +126,29 @@ const STATUS_META: Record<
     label: 'Menunggu Approval',
     easyLabel: 'Perlu Dicek',
     badgeVariant: 'warning',
-    colBg: 'bg-amber-50/70',
-    dotCls: 'bg-amber-500',
+    colBg: 'bg-subtle/70',
+    dotCls: 'bg-gold',
   },
   approved: {
     label: 'Approved',
     easyLabel: 'Disetujui',
     badgeVariant: 'emerald',
-    colBg: 'bg-emerald-soft/45',
+    colBg: 'bg-subtle/70',
     dotCls: 'bg-emerald-accent',
   },
 };
 
 const PRIORITY_META: Record<MiniTaskPriority, { label: string; cls: string }> = {
-  high: { label: 'Tinggi', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
-  medium: { label: 'Sedang', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
-  low: { label: 'Rendah', cls: 'bg-subtle text-muted border-line' },
+  high: { label: 'Tinggi', cls: 'bg-status-error-bg text-status-error-text border-line' },
+  medium: { label: 'Sedang', cls: 'bg-subtle text-ink border-line' },
+  low: { label: 'Rendah', cls: 'bg-canvas text-muted border-line' },
 };
 
 const CATEGORY_META: Record<MiniTaskCategory, { label: string; cls: string }> = {
-  brief: { label: 'Brief & Konsep', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  production: { label: 'Produksi', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
-  revision: { label: 'Revisi', cls: 'bg-orange-50 text-orange-700 border-orange-200' },
-  handover: { label: 'Serah Terima', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  brief: { label: 'Brief & Konsep', cls: 'bg-subtle text-ink border-line' },
+  production: { label: 'Produksi', cls: 'bg-subtle text-ink border-line' },
+  revision: { label: 'Revisi', cls: 'bg-subtle text-ink border-line' },
+  handover: { label: 'Serah Terima', cls: 'bg-subtle text-ink border-line' },
 };
 
 function nowTimeLabel(): string {
@@ -587,7 +587,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
     }, 850);
     toast.success(`Tugas "${task.title}" disetujui!`);
     if (onPostChatUpdate) {
-      await onPostChatUpdate(`✅ [Approval Tugas ${task.key}] "${task.title}" telah disetujui oleh UMKM.`);
+      await onPostChatUpdate(`[Approval Tugas ${task.key}] "${task.title}" telah disetujui oleh UMKM.`);
     }
   };
 
@@ -619,7 +619,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
     toast.success(`"${task.title}" diajukan untuk approval UMKM.`);
     if (onPostChatUpdate) {
       await onPostChatUpdate(
-        `📋 [Ajukan Review ${task.key}] "${task.title}" siap diperiksa UMKM.${proof ? ` (${proof})` : ''}`
+        `[Ajukan Review ${task.key}] "${task.title}" siap diperiksa UMKM.${proof ? ` (${proof})` : ''}`
       );
     }
   };
@@ -682,7 +682,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
     );
     setNewCommentText('');
     if (syncToChat && onPostChatUpdate) {
-      await onPostChatUpdate(`💬 [${task.key} · ${task.title}] ${text}`);
+      await onPostChatUpdate(`[${task.key} · ${task.title}] ${text}`);
       toast.success('Komentar tersimpan & diteruskan ke Chat Proyek.');
     }
   };
@@ -721,7 +721,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
     return (
       <div className="space-y-2 pt-2">
         {revisingTaskId === task.id && (
-          <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-3 space-y-2">
+          <div className="rounded-[var(--radius-md)] border border-line-strong bg-subtle p-3 space-y-2">
             <label className="block text-xs font-bold text-ink">
               Catatan perbaikan untuk {task.key}:
             </label>
@@ -757,7 +757,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
         )}
 
         {submittingReviewId === task.id && (
-          <div className="rounded-xl border border-brand/30 bg-brand-soft/50 p-3 space-y-2">
+          <div className="rounded-[var(--radius-md)] border border-brand/30 bg-brand-soft/50 p-3 space-y-2">
             <label className="block text-xs font-bold text-ink">
               Tautan / catatan singkat hasil {task.key} (opsional):
             </label>
@@ -893,11 +893,11 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
               </h2>
               {!easyMode && (
                 <>
-                  <Badge variant="brand" className="font-mono-num">
+                  <Badge variant="brand" className="tabular-nums">
                     {fullPage ? 'Mode Workspace · Live' : 'Mini-Board'}
                   </Badge>
                   <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    className={`inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-0.5 text-[10px] font-bold ${
                       syncState === 'synced'
                         ? 'bg-emerald-soft text-emerald-ink'
                         : syncState === 'saving'
@@ -934,7 +934,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
 
           <div className="flex flex-wrap items-center gap-2">
             {!easyMode && (
-              <div className="inline-flex rounded-xl border border-line bg-canvas p-0.5">
+              <div className="inline-flex rounded-[var(--radius-md)] border border-line bg-canvas p-0.5">
                 <button
                   type="button"
                   onClick={() => setViewMode('kanban')}
@@ -1013,7 +1013,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
 
         {/* All-Approved Ready-for-Escrow Banner */}
         {stats.total > 0 && stats.approved === stats.total && (
-          <div className="animate-approve-burst flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-accent/40 bg-emerald-soft/70 px-4 py-3.5">
+          <div className="animate-approve-burst flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-emerald-accent/40 bg-emerald-soft/70 px-4 py-3.5">
             <div className="flex items-center gap-2.5">
               <CheckCircle className="h-6 w-6 text-emerald-accent shrink-0" weight="fill" />
               <div>
@@ -1043,13 +1043,13 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
           const spotlight = board.tasks.find((t) => t.status === 'in_review');
           if (!spotlight) return null;
           return (
-            <div className="animate-pop-in rounded-2xl border-2 border-amber-400 bg-amber-50/90 p-5 space-y-3.5 shadow-card">
-              <div className="flex items-center gap-2 text-amber-900">
-                <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-amber-400 text-amber-950 font-extrabold text-sm animate-float-gentle">
+            <div className="animate-pop-in rounded-[var(--radius-lg)] border-2 border-line-strong bg-subtle p-5 space-y-3.5 shadow-card">
+              <div className="flex items-center gap-2 text-ink">
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-subtle text-ink font-extrabold text-sm animate-float-gentle">
                   !
                 </span>
                 <div>
-                  <p className="text-xs font-extrabold uppercase tracking-wide text-amber-800">
+                  <p className="text-xs font-extrabold tracking-normal text-ink">
                     Perlu Keputusan Anda Sekarang
                   </p>
                   <h3 className="font-display text-lg font-extrabold text-ink">
@@ -1093,42 +1093,42 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
         })()}
 
         {/* Progress & KPI Strip */}
-        <div className="space-y-3 rounded-2xl border border-line-subtle bg-canvas p-4">
+        <div className="space-y-3 rounded-[var(--radius-lg)] border border-line-subtle bg-canvas p-4">
           <div className="flex items-center justify-between text-xs font-bold">
             <span className="text-ink">
               Progres Pekerjaan Kecil ({stats.approved}/{stats.total} Disetujui)
             </span>
-            <span className="font-mono-num text-brand">{stats.pct}%</span>
+            <span className="tabular-nums text-brand">{stats.pct}%</span>
           </div>
           <Progress value={stats.pct} className="h-2.5 bg-subtle [&>*]:bg-emerald-accent" />
 
           <div className={`grid gap-2 pt-1 text-center text-xs ${fullPage ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
             {fullPage && (
-              <div className="rounded-xl border border-line bg-surface px-2.5 py-2 text-ink">
-                <p className="font-mono-num text-base font-extrabold text-muted">{stats.todo}</p>
+              <div className="rounded-[var(--radius-md)] border border-line bg-surface px-2.5 py-2 text-ink">
+                <p className="tabular-nums text-base font-extrabold text-muted">{stats.todo}</p>
                 <p className="text-[11px] font-semibold text-muted">
                   {easyMode ? 'Belum Mulai' : 'To Do'}
                 </p>
               </div>
             )}
-            <div className="rounded-xl border border-line bg-surface px-2.5 py-2 text-ink">
-              <p className="font-mono-num text-base font-extrabold text-brand">{stats.inProgress}</p>
+            <div className="rounded-[var(--radius-md)] border border-line bg-surface px-2.5 py-2 text-ink">
+              <p className="tabular-nums text-base font-extrabold text-brand">{stats.inProgress}</p>
               <p className="text-[11px] font-semibold text-muted">Dikerjakan</p>
             </div>
             <div
-              className={`rounded-xl px-2.5 py-2 border ${
+              className={`rounded-[var(--radius-md)] px-2.5 py-2 border ${
                 stats.inReview > 0
-                  ? 'border-amber-300 bg-amber-50 text-amber-900'
+                  ? 'border-line-strong bg-subtle text-ink'
                   : 'border-line bg-surface text-muted'
               }`}
             >
-              <p className="font-mono-num text-base font-extrabold">{stats.inReview}</p>
+              <p className="tabular-nums text-base font-extrabold">{stats.inReview}</p>
               <p className="text-[11px] font-semibold">
                 {easyMode ? 'Perlu Dicek' : 'Perlu Approval'}
               </p>
             </div>
-            <div className="rounded-xl border border-emerald-accent/30 bg-emerald-soft/60 px-2.5 py-2 text-emerald-ink">
-              <p className="font-mono-num text-base font-extrabold">{stats.approved}</p>
+            <div className="rounded-[var(--radius-md)] border border-emerald-accent/30 bg-emerald-soft/60 px-2.5 py-2 text-emerald-ink">
+              <p className="tabular-nums text-base font-extrabold">{stats.approved}</p>
               <p className="text-[11px] font-semibold">Disetujui</p>
             </div>
           </div>
@@ -1155,7 +1155,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                 aria-label="Filter prioritas"
                 value={priorityFilter}
                 onChange={(e) => setPriorityFilter(e.target.value as 'all' | MiniTaskPriority)}
-                className="h-10 w-full rounded-xl border border-line bg-canvas px-3 text-xs font-semibold text-ink"
+                className="h-10 w-full rounded-[var(--radius-md)] border border-line bg-canvas px-3 text-xs font-semibold text-ink"
               >
                 <option value="all">Semua Prioritas</option>
                 <option value="high">Prioritas: Tinggi</option>
@@ -1168,7 +1168,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                 aria-label="Filter penanggung jawab"
                 value={assigneeFilter}
                 onChange={(e) => setAssigneeFilter(e.target.value as 'all' | MiniTaskAssignee)}
-                className="h-10 w-full rounded-xl border border-line bg-canvas px-3 text-xs font-semibold text-ink"
+                className="h-10 w-full rounded-[var(--radius-md)] border border-line bg-canvas px-3 text-xs font-semibold text-ink"
               >
                 <option value="all">Semua PIC</option>
                 <option value="talent">PIC: {talentName}</option>
@@ -1180,7 +1180,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                 aria-label="Filter kategori"
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value as 'all' | MiniTaskCategory)}
-                className="h-10 w-full rounded-xl border border-line bg-canvas px-3 text-xs font-semibold text-ink"
+                className="h-10 w-full rounded-[var(--radius-md)] border border-line bg-canvas px-3 text-xs font-semibold text-ink"
               >
                 <option value="all">Semua Kategori</option>
                 <option value="brief">Brief &amp; Konsep</option>
@@ -1196,7 +1196,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
         {addOpen && (
           <form
             onSubmit={handleAddTask}
-            className="animate-pop-in rounded-2xl border border-brand/30 bg-brand-soft/40 p-4 space-y-3"
+            className="animate-pop-in rounded-[var(--radius-lg)] border border-brand/30 bg-brand-soft/40 p-4 space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-extrabold text-brand">
@@ -1223,7 +1223,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                       aria-label="Prioritas tugas"
                       value={newPriority}
                       onChange={(e) => setNewPriority(e.target.value as MiniTaskPriority)}
-                      className="h-10 w-full rounded-xl border border-line-strong bg-surface px-2.5 text-xs font-semibold text-ink"
+                      className="h-10 w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-2.5 text-xs font-semibold text-ink"
                     >
                       <option value="high">Tinggi</option>
                       <option value="medium">Sedang</option>
@@ -1235,7 +1235,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                       aria-label="Kategori tugas"
                       value={newCategory}
                       onChange={(e) => setNewCategory(e.target.value as MiniTaskCategory)}
-                      className="h-10 w-full rounded-xl border border-line-strong bg-surface px-2.5 text-xs font-semibold text-ink"
+                      className="h-10 w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-2.5 text-xs font-semibold text-ink"
                     >
                       <option value="brief">Brief</option>
                       <option value="production">Produksi</option>
@@ -1248,7 +1248,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                       aria-label="Penanggung jawab"
                       value={newAssignee}
                       onChange={(e) => setNewAssignee(e.target.value as MiniTaskAssignee)}
-                      className="h-10 w-full rounded-xl border border-line-strong bg-surface px-2 text-xs font-semibold text-ink"
+                      className="h-10 w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-2 text-xs font-semibold text-ink"
                     >
                       <option value="talent">Talenta</option>
                       <option value="employer">UMKM</option>
@@ -1300,7 +1300,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                 key={f.id}
                 type="button"
                 onClick={() => setStatusFilter(f.id)}
-                className={`rounded-full px-3 py-1 text-xs font-bold transition-colors ${
+                className={`rounded-[var(--radius-sm)] px-3 py-1 text-xs font-bold transition-colors ${
                   statusFilter === f.id
                     ? 'bg-brand text-brand-fg'
                     : 'border border-line bg-canvas text-muted hover:text-ink'
@@ -1317,12 +1317,12 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
           <div className="space-y-5 animate-fade-slide">
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {/* Progress per Category */}
-              <div className="rounded-2xl border border-line bg-canvas p-5 space-y-4">
+              <div className="rounded-[var(--radius-lg)] border border-line bg-canvas p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="font-display text-sm font-extrabold text-ink">
                     Progres per Tahap / Kategori
                   </h3>
-                  <span className="font-mono-num text-xs font-bold text-brand">
+                  <span className="tabular-nums text-xs font-bold text-brand">
                     {stats.approved}/{stats.total} Selesai
                   </span>
                 </div>
@@ -1336,7 +1336,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                         <div key={catKey} className="space-y-1.5">
                           <div className="flex items-center justify-between text-xs">
                             <span className="font-bold text-ink">{CATEGORY_META[catKey].label}</span>
-                            <span className="font-mono-num text-muted">
+                            <span className="tabular-nums text-muted">
                               {done}/{items.length} ({pct}%)
                             </span>
                           </div>
@@ -1349,7 +1349,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
               </div>
 
               {/* PIC Workload & Approval Attention */}
-              <div className="rounded-2xl border border-line bg-canvas p-5 space-y-4">
+              <div className="rounded-[var(--radius-lg)] border border-line bg-canvas p-5 space-y-4">
                 <h3 className="font-display text-sm font-extrabold text-ink">
                   Distribusi PIC &amp; Status Persetujuan
                 </h3>
@@ -1360,7 +1360,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                     return (
                       <div
                         key={pic}
-                        className="rounded-xl border border-line bg-surface p-3.5 space-y-1"
+                        className="rounded-[var(--radius-md)] border border-line bg-surface p-3.5 space-y-1"
                       >
                         <p className="text-[11px] font-bold text-muted">
                           {pic === 'talent' ? 'Talenta' : 'UMKM'}
@@ -1368,7 +1368,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                         <p className="font-display text-sm font-extrabold text-ink truncate">
                           {assigneeDisplay(pic)}
                         </p>
-                        <p className="font-mono-num text-xs font-bold text-brand">
+                        <p className="tabular-nums text-xs font-bold text-brand">
                           {picDone}/{picTasks.length} tugas disetujui
                         </p>
                       </div>
@@ -1384,7 +1384,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                   {board.tasks.filter(
                     (t) => t.status === 'in_review' || (t.priority === 'high' && t.status !== 'approved')
                   ).length === 0 ? (
-                    <p className="rounded-xl border border-emerald-accent/30 bg-emerald-soft/50 px-3 py-2.5 text-xs font-semibold text-emerald-ink">
+                    <p className="rounded-[var(--radius-md)] border border-emerald-accent/30 bg-emerald-soft/50 px-3 py-2.5 text-xs font-semibold text-emerald-ink">
                       Tidak ada hambatan. Semua tugas prioritas tinggi berjalan lancar!
                     </p>
                   ) : (
@@ -1400,10 +1400,10 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                             key={t.id}
                             type="button"
                             onClick={() => setActiveTaskId(t.id)}
-                            className="w-full flex items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-left text-xs hover:border-brand transition-colors"
+                            className="w-full flex items-center justify-between gap-2 rounded-[var(--radius-md)] border border-line bg-surface px-3 py-2 text-left text-xs hover:border-brand transition-colors"
                           >
                             <span className="font-bold text-ink truncate">
-                              <span className="font-mono-num text-caption mr-1.5">{t.key}</span>
+                              <span className="tabular-nums text-caption mr-1.5">{t.key}</span>
                               {t.title}
                             </span>
                             <Badge variant={STATUS_META[t.status].badgeVariant}>
@@ -1420,16 +1420,16 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
         ) : effectiveView === 'activity' ? (
           <div className="space-y-2.5">
             {board.activities.length === 0 ? (
-              <p className="rounded-xl border border-line bg-canvas px-4 py-8 text-center text-xs text-muted">
+              <p className="rounded-[var(--radius-md)] border border-line bg-canvas px-4 py-8 text-center text-xs text-muted">
                 Belum ada aktivitas tercatat.
               </p>
             ) : (
               board.activities.map((act) => (
                 <div
                   key={act.id}
-                  className="flex items-start gap-3 rounded-xl border border-line bg-canvas px-4 py-3 text-xs"
+                  className="flex items-start gap-3 rounded-[var(--radius-md)] border border-line bg-canvas px-4 py-3 text-xs"
                 >
-                  <span className="font-mono-num font-bold text-brand shrink-0">{act.time}</span>
+                  <span className="tabular-nums font-bold text-brand shrink-0">{act.time}</span>
                   <span className="text-ink leading-relaxed">{act.text}</span>
                 </div>
               ))
@@ -1439,7 +1439,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
           /* VIEW 2: Clean List / Easy-Mode Checklist */
           <div className="space-y-3">
             {filteredTasks.length === 0 ? (
-              <p className="rounded-xl border border-line bg-canvas px-4 py-6 text-center text-xs text-muted">
+              <p className="rounded-[var(--radius-md)] border border-line bg-canvas px-4 py-6 text-center text-xs text-muted">
                 Tidak ada tugas yang cocok dengan filter saat ini.
               </p>
             ) : (
@@ -1451,11 +1451,11 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                 return (
                   <div
                     key={task.id}
-                    className={`timu-card-interactive animate-fade-slide rounded-2xl border p-4 transition-colors ${
+                    className={`timu-card-interactive animate-fade-slide rounded-[var(--radius-lg)] border p-4 transition-colors ${
                       justApprovedId === task.id ? 'animate-approve-burst' : ''
                     } ${
                       task.status === 'in_review'
-                        ? 'border-amber-300 bg-amber-50/40'
+                        ? 'border-line-strong bg-subtle'
                         : task.status === 'approved'
                         ? 'border-emerald-accent/30 bg-emerald-soft/20'
                         : 'border-line bg-surface hover:border-brand/35'
@@ -1465,7 +1465,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                       <div className="min-w-0 space-y-1.5 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {!easyMode && (
-                            <span className="font-mono-num text-[11px] font-bold text-caption">
+                            <span className="tabular-nums text-[11px] font-bold text-caption">
                               {task.key}
                             </span>
                           )}
@@ -1495,7 +1495,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                             {task.dueLabel}
                           </span>
                           {task.checklist.length > 0 && (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-canvas px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-ink border border-line">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-canvas px-1.5 py-0.5 tabular-nums text-[10px] font-bold text-ink border border-line">
                               <CheckSquare className="h-3 w-3 text-emerald-accent" weight="bold" />
                               {doneChecks}/{task.checklist.length}
                             </span>
@@ -1574,7 +1574,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                     if (dragOverCol === col) setDragOverCol(null);
                   }}
                   onDrop={(e) => handleDropOnColumn(e, col)}
-                  className={`flex flex-col rounded-2xl border p-3 space-y-2.5 transition-all min-h-[240px] ${
+                  className={`flex flex-col rounded-[var(--radius-lg)] border p-3 space-y-2.5 transition-colors min-h-[240px] ${
                     colMeta.colBg
                   } ${
                     isDropTarget
@@ -1588,7 +1588,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                       <span className="text-xs font-extrabold text-ink">{colMeta.label}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <span className="rounded-full bg-surface px-2 py-0.5 font-mono-num text-[11px] font-bold text-muted border border-line">
+                      <span className="rounded-[var(--radius-sm)] bg-surface px-2 py-0.5 tabular-nums text-[11px] font-bold text-muted border border-line">
                         {colTasks.length}
                       </span>
                       {col !== 'approved' && (
@@ -1606,7 +1606,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                   </div>
 
                   {colTasks.length === 0 ? (
-                    <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-line bg-surface/60 px-3 py-8 text-center text-[11px] text-caption">
+                    <div className="flex flex-1 items-center justify-center rounded-[var(--radius-md)] border border-dashed border-line bg-surface/60 px-3 py-8 text-center text-[11px] text-caption">
                       {isDropTarget ? 'Lepaskan kartu di sini' : 'Tarik kartu ke sini atau tambah baru'}
                     </div>
                   ) : (
@@ -1623,14 +1623,14 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                               setDraggingTaskId(null);
                               setDragOverCol(null);
                             }}
-                            className={`timu-card-interactive animate-pop-in rounded-xl border border-line bg-surface p-3.5 shadow-xs space-y-2 cursor-grab active:cursor-grabbing hover:border-brand/40 transition-all ${
+                            className={`timu-card-interactive animate-pop-in rounded-[var(--radius-md)] border border-line bg-surface p-3.5 shadow-xs space-y-2 cursor-grab active:cursor-grabbing hover:border-brand/40 transition-colors ${
                               justApprovedId === task.id ? 'animate-approve-burst' : ''
                             } ${
                               draggingTaskId === task.id ? 'opacity-50 scale-[0.97] rotate-1' : ''
                             }`}
                           >
                             <div className="flex items-center justify-between gap-1.5">
-                              <span className="font-mono-num text-[10px] font-bold text-caption">
+                              <span className="tabular-nums text-[10px] font-bold text-caption">
                                 {task.key} · {task.dueLabel}
                               </span>
                               <span
@@ -1664,7 +1664,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                                 {assigneeDisplay(task.assignee)}
                               </span>
                               {task.checklist.length > 0 && (
-                                <span className="inline-flex items-center gap-1 rounded bg-canvas px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-ink">
+                                <span className="inline-flex items-center gap-1 rounded bg-canvas px-1.5 py-0.5 tabular-nums text-[10px] font-bold text-ink">
                                   <CheckSquare
                                     className="h-3 w-3 text-emerald-accent"
                                     weight="bold"
@@ -1714,7 +1714,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
               <ul className="mt-2.5 space-y-1.5 text-xs text-muted">
                 {board.activities.map((act) => (
                   <li key={act.id} className="flex items-start gap-2">
-                    <span className="font-mono-num text-[11px] font-bold text-caption shrink-0">
+                    <span className="tabular-nums text-[11px] font-bold text-caption shrink-0">
                       {act.time}
                     </span>
                     <span>{act.text}</span>
@@ -1739,7 +1739,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
         badge={
           activeTask ? (
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="brand" className="font-mono-num">
+              <Badge variant="brand" className="tabular-nums">
                 {activeTask.key}
               </Badge>
               <Badge variant={STATUS_META[activeTask.status].badgeVariant}>
@@ -1777,7 +1777,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                       }
                       handleMoveStatus(activeTask, next);
                     }}
-                    className="h-10 w-full rounded-xl border border-line-strong bg-surface px-3 text-xs font-semibold text-ink"
+                    className="h-10 w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 text-xs font-semibold text-ink"
                   >
                     <option value="todo">To Do</option>
                     <option value="in_progress">In Progress</option>
@@ -1795,7 +1795,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                         priority: e.target.value as MiniTaskPriority,
                       })
                     }
-                    className="h-10 w-full rounded-xl border border-line-strong bg-surface px-3 text-xs font-semibold text-ink"
+                    className="h-10 w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 text-xs font-semibold text-ink"
                   >
                     <option value="high">Tinggi</option>
                     <option value="medium">Sedang</option>
@@ -1816,7 +1816,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                         category: e.target.value as MiniTaskCategory,
                       })
                     }
-                    className="h-10 w-full rounded-xl border border-line-strong bg-surface px-3 text-xs font-semibold text-ink"
+                    className="h-10 w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 text-xs font-semibold text-ink"
                   >
                     <option value="brief">Brief &amp; Konsep</option>
                     <option value="production">Produksi</option>
@@ -1834,7 +1834,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                         assignee: e.target.value as MiniTaskAssignee,
                       })
                     }
-                    className="h-10 w-full rounded-xl border border-line-strong bg-surface px-3 text-xs font-semibold text-ink"
+                    className="h-10 w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 text-xs font-semibold text-ink"
                   >
                     <option value="talent">Talenta ({talentName})</option>
                     <option value="employer">UMKM ({employerName})</option>
@@ -1894,7 +1894,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
             </div>
 
             {/* Sub-Checklist inside Task */}
-            <div className="space-y-3 rounded-2xl border border-line bg-canvas p-4">
+            <div className="space-y-3 rounded-[var(--radius-lg)] border border-line bg-canvas p-4">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-extrabold text-ink">
                   Sub-Ceklis Pekerjaan (
@@ -1915,7 +1915,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                 {activeTask.checklist.map((item) => (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-surface px-3 py-2 border border-line-subtle"
+                    className="flex items-center justify-between gap-2 rounded-[var(--radius-md)] bg-surface px-3 py-2 border border-line-subtle"
                   >
                     <button
                       type="button"
@@ -1964,7 +1964,7 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
             </div>
 
             {/* Per-Task Comments */}
-            <div className="space-y-3 rounded-2xl border border-line bg-canvas p-4">
+            <div className="space-y-3 rounded-[var(--radius-lg)] border border-line bg-canvas p-4">
               <p className="text-xs font-extrabold text-ink">
                 Diskusi Tugas ({activeTask.comments.length})
               </p>
@@ -1977,11 +1977,11 @@ export const WorkspaceTaskBoard: React.FC<WorkspaceTaskBoardProps> = ({
                   {activeTask.comments.map((cm) => (
                     <div
                       key={cm.id}
-                      className="rounded-xl border border-line-subtle bg-surface px-3 py-2 space-y-0.5"
+                      className="rounded-[var(--radius-md)] border border-line-subtle bg-surface px-3 py-2 space-y-0.5"
                     >
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="font-bold text-brand">{cm.author}</span>
-                        <span className="font-mono-num text-caption">{cm.time}</span>
+                        <span className="tabular-nums text-caption">{cm.time}</span>
                       </div>
                       <p className="text-xs text-ink leading-relaxed">{cm.text}</p>
                     </div>

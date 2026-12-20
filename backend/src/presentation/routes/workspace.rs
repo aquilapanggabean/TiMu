@@ -461,7 +461,7 @@ pub async fn activate_role(
                   has_no_formal_experience, career_field, interests, top_skills, work_modes,
                   bootcamp_history, portfolio_url, linkedin_url, headline, exp_points,
                   tier_level, first_quest_completed, profile_completion_exp_awarded,
-                  is_verified, is_premium, completed_gigs_count, avatar_palette, last_active_at
+                  is_verified, is_premium, open_to_work, completed_gigs_count, avatar_palette, last_active_at
         "#,
     )
     .bind(
@@ -583,7 +583,9 @@ pub async fn get_public_showcase(
         SELECT COUNT(*)::BIGINT
         FROM talent_profiles tp
         JOIN users u ON u.id = tp.user_id
-        WHERE tp.first_quest_completed = TRUE AND u.erased_at IS NULL
+        WHERE tp.first_quest_completed = TRUE
+          AND tp.open_to_work = TRUE
+          AND u.erased_at IS NULL
         "#,
     )
     .fetch_one(&state.db)
@@ -619,6 +621,7 @@ pub async fn get_public_showcase(
         FROM talent_profiles tp
         JOIN users u ON u.id = tp.user_id
         WHERE tp.first_quest_completed = TRUE
+          AND tp.open_to_work = TRUE
           AND u.erased_at IS NULL
           AND tp.user_id NOT LIKE 'sess_%'
           AND tp.user_id NOT LIKE 'qa_%'

@@ -139,6 +139,19 @@ interface WorkspaceContextValue {
   resendEmailOtp: (
     email: string
   ) => Promise<{ ok: boolean; message?: string; devOtpCode?: string; error?: string }>;
+  signInWithGoogle: (
+    idToken: string,
+    preferredMode?: WorkspaceMode
+  ) => Promise<{ ok: boolean; activeMode?: WorkspaceMode; isDualMode?: boolean; error?: string }>;
+  requestPasswordReset: (
+    email: string,
+    humanVerification?: HumanVerificationPayload | null
+  ) => Promise<{ ok: boolean; message?: string; devOtpCode?: string; error?: string }>;
+  resetPasswordWithOtp: (
+    email: string,
+    code: string,
+    newPassword: string
+  ) => Promise<{ ok: boolean; message?: string; error?: string }>;
   demoPresets: readonly DemoPresetAccount[];
   signInWithDemoPreset: (
     presetId: DemoPresetId,
@@ -162,6 +175,9 @@ interface WorkspaceContextValue {
     topSkills?: string[];
     interests?: string[];
   }) => Promise<{ ok: boolean; expAwarded?: number; error?: string }>;
+  setOpenToWork: (open: boolean) => Promise<{ ok: boolean; error?: string }>;
+  uploadProfileAvatar: (file: File) => Promise<{ ok: boolean; avatarUrl?: string; error?: string }>;
+  removeProfileAvatar: () => Promise<{ ok: boolean; error?: string }>;
   saveEmployerProfile: (payload: {
     businessName: string;
     industry: string;
@@ -1186,6 +1202,85 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
   }, []);
 
+  const signInWithGoogle = useCallback(
+    async (idToken: string, preferredMode?: WorkspaceMode) => {
+      const res = await fetchJsonSafe('/api/auth/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idToken,
+          role: preferredMode || 'talent',
+        }),
+      });
+      if (res.ok && res.isJson && res.data?.token && res.data?.profile) {
+        return finalizeSignedInProfile(
+          res.data.token,
+          res.data.profile as UserProfile,
+          preferredMode
+        );
+      }
+      return {
+        ok: false,
+        error: res.data?.error || 'Gagal masuk dengan akun Google.',
+      };
+    },
+    [finalizeSignedInProfile]
+  );
+
+  const requestPasswordReset = useCallback(
+    async (email: string, humanVerification?: HumanVerificationPayload | null) => {
+      const res = await fetchJsonSafe('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          ...(humanVerification || {}),
+        }),
+      });
+      if (res.ok && res.isJson) {
+        return {
+          ok: true,
+          message:
+            res.data?.message ||
+            'Jika email terdaftar di TiMu, kode reset kata sandi 6 digit telah dikirim.',
+          devOtpCode: res.data?.devOtpCode as string | undefined,
+        };
+      }
+      return {
+        ok: false,
+        error: res.data?.error || 'Gagal mengirim kode reset kata sandi. Coba lagi sebentar.',
+      };
+    },
+    []
+  );
+
+  const resetPasswordWithOtp = useCallback(
+    async (email: string, code: string, newPassword: string) => {
+      const res = await fetchJsonSafe('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          code: code.trim(),
+          newPassword,
+        }),
+      });
+      if (res.ok && res.isJson) {
+        return {
+          ok: true,
+          message:
+            res.data?.message ||
+            'Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru Anda.',
+        };
+      }
+      return {
+        ok: false,
+        error: res.data?.error || 'Kode reset tidak valid atau sudah kedaluwarsa.',
+      };
+    },
+    []
+  );
+
   const signInWithDemoPreset = useCallback(
     async (presetId: DemoPresetId, preferredMode?: WorkspaceMode) => {
       if (!IS_DEMO_MODE) {
@@ -1398,6 +1493,127 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     },
     [activeSessionKey, apiCall]
   );
+
+  const setOpenToWork = useCallback(
+    async (open: boolean): Promise<{ ok: boolean; error?: string }> => {
+      const prev = talentProfile?.openToWork ?? true;
+      setTalentProfile((cur) => (cur ? { ...cur, openToWork: open } : cur));
+
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        return { ok: true };
+      }
+      try {
+        const res = await apiCall('/api/talent/open-to-work', {
+          method: 'PATCH',
+          body: { openToWork: open },
+        });
+        if (!res.ok) {
+          setTalentProfile((cur) => (cur ? { ...cur, openToWork: prev } : cur));
+          return { ok: false, error: res.data?.error || 'Gagal memperbarui status Open to Work.' };
+        }
+        if (res.data?.talentProfile) {
+          setTalentProfile(res.data.talentProfile as TalentPublicProfile);
+        }
+        return { ok: true };
+      } catch {
+        setTalentProfile((cur) => (cur ? { ...cur, openToWork: prev } : cur));
+        return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+      }
+    },
+    [apiCall, talentProfile?.openToWork]
+  );
+
+  const uploadProfileAvatar = useCallback(
+    async (file: File): Promise<{ ok: boolean; avatarUrl?: string; error?: string }> => {
+      const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+      if (!allowed.includes(file.type)) {
+        return { ok: false, error: 'Gunakan format JPG, PNG, atau WEBP.' };
+      }
+      if (file.size === 0 || file.size > 5 * 1024 * 1024) {
+        return { ok: false, error: 'Ukuran foto maksimal 5 MB.' };
+      }
+
+      if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Gagal membaca berkas gambar.'));
+          reader.readAsDataURL(file);
+        }).catch(() => '');
+        if (!dataUrl) return { ok: false, error: 'Gagal memproses gambar.' };
+        setProfile((cur) => (cur ? { ...cur, avatarUrl: dataUrl } : cur));
+        return { ok: true, avatarUrl: dataUrl };
+      }
+
+      try {
+        const presign = await apiCall('/api/uploads/presign', {
+          method: 'POST',
+          body: {
+            folder: 'avatars',
+            fileName: file.name || 'avatar.jpg',
+            contentType: file.type,
+            contentLengthBytes: file.size,
+          },
+        });
+        if (!presign.ok || !presign.data?.uploadUrl || !presign.data?.s3Key) {
+          return {
+            ok: false,
+            error: presign.data?.error || 'Gagal menyiapkan upload ke Object Storage S3.',
+          };
+        }
+
+        const putRes = await fetch(presign.data.uploadUrl as string, {
+          method: 'PUT',
+          headers: { 'Content-Type': file.type },
+          body: file,
+        });
+        if (!putRes.ok) {
+          return { ok: false, error: 'Gagal mengunggah foto ke Object Storage S3.' };
+        }
+
+        const saveRes = await apiCall('/api/account/avatar', {
+          method: 'PATCH',
+          body: { s3Key: presign.data.s3Key },
+        });
+        if (!saveRes.ok) {
+          return { ok: false, error: saveRes.data?.error || 'Gagal menyimpan foto profil.' };
+        }
+        if (saveRes.data?.profile) {
+          setProfile(saveRes.data.profile as UserProfile);
+        } else if (saveRes.data?.avatarUrl) {
+          setProfile((cur) => (cur ? { ...cur, avatarUrl: saveRes.data.avatarUrl } : cur));
+        }
+        return { ok: true, avatarUrl: saveRes.data?.avatarUrl as string | undefined };
+      } catch {
+        return { ok: false, error: 'Gagal menghubungi Object Storage. Coba lagi sebentar.' };
+      }
+    },
+    [apiCall]
+  );
+
+  const removeProfileAvatar = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    if (IS_DEMO_MODE && backendModeRef.current === 'local') {
+      setProfile((cur) => (cur ? { ...cur, avatarUrl: '' } : cur));
+      return { ok: true };
+    }
+    try {
+      const res = await apiCall('/api/account/avatar', {
+        method: 'PATCH',
+        body: { s3Key: null },
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.data?.error || 'Gagal menghapus foto profil.' };
+      }
+      if (res.data?.profile) {
+        setProfile(res.data.profile as UserProfile);
+      } else {
+        setProfile((cur) => (cur ? { ...cur, avatarUrl: '' } : cur));
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Gagal menghubungi server TiMu.' };
+    }
+  }, [apiCall]);
 
   const saveEmployerProfile = useCallback(
     async (payload: { businessName: string; industry: string; city: string; timezone: string }) => {
@@ -2793,6 +3009,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     signInWithAccount,
     verifyEmailOtp,
     resendEmailOtp,
+    signInWithGoogle,
+    requestPasswordReset,
+    resetPasswordWithOtp,
     demoPresets: IS_DEMO_MODE ? DEMO_PRESET_ACCOUNTS : [],
     signInWithDemoPreset,
     enterDemoWorkspace,
@@ -2800,6 +3019,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     deleteAccount,
     completeFirstQuest,
     saveTalentProfile,
+    setOpenToWork,
+    uploadProfileAvatar,
+    removeProfileAvatar,
     saveEmployerProfile,
     unlockTalent,
     refundUnlockNoDeal,

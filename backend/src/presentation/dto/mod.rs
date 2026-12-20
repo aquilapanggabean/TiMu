@@ -65,6 +65,8 @@ pub struct TalentPublicProfile {
     pub profile_completion_exp_awarded: Option<bool>,
     pub is_verified: bool,
     pub is_premium: bool,
+    #[serde(default = "default_true")]
+    pub open_to_work: bool,
     pub completed_gigs_count: i32,
     pub avatar_palette: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -475,6 +477,36 @@ pub struct VerifyEmailOtpRequest {
 #[serde(rename_all = "camelCase")]
 pub struct ResendEmailOtpRequest {
     pub email: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ForgotPasswordRequest {
+    pub email: String,
+    #[serde(default)]
+    pub captcha_token: Option<String>,
+    #[serde(default)]
+    pub challenge_id: Option<String>,
+    #[serde(default)]
+    pub challenge_nonce: Option<String>,
+    #[serde(default)]
+    pub challenge_issued_at_ms: Option<i64>,
+    #[serde(default)]
+    pub challenge_expires_at_ms: Option<i64>,
+    #[serde(default)]
+    pub challenge_signature: Option<String>,
+    #[serde(default)]
+    pub pow_nonce: Option<String>,
+    #[serde(default)]
+    pub website: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetPasswordRequest {
+    pub email: String,
+    pub code: String,
+    pub new_password: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]

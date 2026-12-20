@@ -96,6 +96,7 @@ export interface TalentPublicProfile {
   profileCompletionExpAwarded?: boolean;
   isVerified: boolean;
   isPremium: boolean;
+  openToWork?: boolean;
   completedGigsCount: number;
   avatarPalette: string;
   lastActiveAt?: string;

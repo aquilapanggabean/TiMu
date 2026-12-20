@@ -49,8 +49,8 @@ export const AdminShell: React.FC<AdminShellProps> = ({ title, description, chil
   if (authReady && accountEmail && profile && !isPrivileged) {
     return (
       <div className="min-h-screen bg-canvas text-ink flex items-center justify-center p-4">
-        <div className="max-w-md w-full rounded-2xl border border-line bg-surface p-6 sm:p-8 text-center space-y-5">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-status-error-bg text-status-error-text">
+        <div className="max-w-md w-full rounded-[var(--radius-lg)] border border-line bg-surface p-6 sm:p-8 text-center space-y-5">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[var(--radius-md)] bg-status-error-bg text-status-error-text">
             <ShieldCheck className="h-6 w-6" weight="bold" aria-hidden="true" />
           </div>
           <div className="space-y-2">
@@ -104,7 +104,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({ title, description, chil
                 onClick={onItemClick}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-colors',
+                  'flex min-h-[44px] items-center gap-3 rounded-[var(--radius-md)] px-3 py-2 text-sm font-semibold transition-colors',
                   active
                     ? 'bg-primary-soft text-brand font-bold'
                     : 'text-muted hover:bg-subtle hover:text-ink'
@@ -126,7 +126,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({ title, description, chil
         <Link
           to={profile?.activeMode === 'employer' ? '/umkm/dashboard' : '/talent/dashboard'}
           onClick={onItemClick}
-          className="flex min-h-[44px] items-center gap-2.5 rounded-xl border border-line bg-canvas px-3 py-2 text-xs font-bold text-ink hover:bg-subtle transition-colors"
+          className="flex min-h-[44px] items-center gap-2.5 rounded-[var(--radius-md)] border border-line bg-canvas px-3 py-2 text-xs font-bold text-ink hover:bg-subtle transition-colors"
         >
           <ArrowLeft className="h-4 w-4 shrink-0" weight="bold" aria-hidden="true" />
           <span>Kembali ke Workspace</span>
@@ -137,7 +137,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({ title, description, chil
             await logout();
             navigate('/');
           }}
-          className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-status-error-text hover:bg-status-error-bg transition-colors"
+          className="flex min-h-[44px] w-full items-center gap-2.5 rounded-[var(--radius-md)] px-3 py-2 text-xs font-semibold text-status-error-text hover:bg-status-error-bg transition-colors"
         >
           <SignOut className="h-4 w-4 shrink-0" weight="bold" aria-hidden="true" />
           <span>Keluar Akun</span>

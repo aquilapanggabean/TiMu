@@ -27,6 +27,7 @@ interface ServerChallenge {
   expiresAtMs: number;
   signature: string;
   turnstileSiteKey?: string;
+  googleClientId?: string;
 }
 
 declare global {
@@ -37,6 +38,7 @@ declare global {
         options: {
           sitekey: string;
           theme?: 'light' | 'dark' | 'auto';
+          size?: 'normal' | 'compact' | 'flexible';
           language?: string;
           callback?: (token: string) => void;
           'expired-callback'?: () => void;
@@ -116,11 +118,13 @@ function loadTurnstileScript(): Promise<void> {
 interface HumanVerificationBoxProps {
   resetNonce: number;
   onChange: (payload: HumanVerificationPayload | null) => void;
+  onChallengeMeta?: (meta: { googleClientId?: string }) => void;
 }
 
 export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
   resetNonce,
   onChange,
+  onChallengeMeta,
 }) => {
   const [challenge, setChallenge] = useState<ServerChallenge | null>(null);
   const [status, setStatus] = useState<'loading' | 'idle' | 'verifying' | 'verified' | 'error'>(
@@ -155,6 +159,7 @@ export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
       }
       const data = (await res.json()) as ServerChallenge;
       setChallenge(data);
+      onChallengeMeta?.({ googleClientId: data.googleClientId });
       const siteKey = data.turnstileSiteKey || envSiteKey;
       setUseTurnstile(Boolean(siteKey && data.mode === 'turnstile'));
       setStatus('idle');
@@ -163,7 +168,7 @@ export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
       setUseTurnstile(false);
       setStatus('idle');
     }
-  }, [envSiteKey, onChange]);
+  }, [envSiteKey, onChange, onChallengeMeta]);
 
   useEffect(() => {
     void fetchFreshChallenge();
@@ -191,6 +196,7 @@ export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
         turnstileWidgetIdRef.current = window.turnstile.render(turnstileContainerRef.current, {
           sitekey: siteKey,
           theme: 'light',
+          size: 'flexible',
           language: 'id',
           callback: (token: string) => {
             setStatus('verified');
@@ -302,9 +308,10 @@ export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
       </div>
 
       {useTurnstile ? (
-        <div className="rounded-[var(--radius-md)] border border-line-subtle bg-canvas p-3">
-          <div ref={turnstileContainerRef} className="min-h-[65px] flex items-center" />
-        </div>
+        <div
+          ref={turnstileContainerRef}
+          className="flex min-h-[65px] w-full items-center justify-center"
+        />
       ) : (
         <div
           className={`flex items-center justify-between gap-3 rounded-[var(--radius-md)] border px-3.5 py-3 transition-colors ${
@@ -323,7 +330,7 @@ export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
             className="flex flex-1 min-h-[36px] items-center gap-3 text-left focus-visible:outline-none"
           >
             <span
-              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 transition-all ${
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 transition-colors ${
                 status === 'verified'
                   ? 'border-emerald-accent bg-emerald-accent text-white'
                   : status === 'verifying' || status === 'loading'

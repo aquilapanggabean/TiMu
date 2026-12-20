@@ -202,6 +202,7 @@ pub async fn unlock_talent(
         profile_completion_exp_awarded: bool,
         is_verified: bool,
         is_premium: bool,
+        open_to_work: bool,
         completed_gigs_count: i32,
         avatar_palette: String,
         last_active_at: chrono::DateTime<Utc>,
@@ -216,7 +217,7 @@ pub async fn unlock_talent(
                tp.work_modes, tp.bootcamp_history, tp.portfolio_url, tp.linkedin_url,
                tp.headline, tp.exp_points, tp.tier_level, tp.first_quest_completed,
                tp.profile_completion_exp_awarded, tp.is_verified, tp.is_premium,
-               tp.completed_gigs_count, tp.avatar_palette, tp.last_active_at
+               tp.open_to_work, tp.completed_gigs_count, tp.avatar_palette, tp.last_active_at
         FROM talent_profiles tp
         JOIN users u ON u.id = tp.user_id
         WHERE tp.user_id = $1
@@ -273,6 +274,12 @@ pub async fn unlock_talent(
         .bind(&cand.user_id)
         .fetch_one(&mut *tx)
         .await?;
+
+    if !cand.open_to_work && !has_free_access {
+        return Err(AppError::conflict(
+            "Talenta ini sedang menonaktifkan status Open to Work dan tidak menerima undangan baru.",
+        ));
+    }
 
     let now = Utc::now();
     if !has_free_access {
@@ -460,6 +467,7 @@ pub async fn unlock_talent(
             profile_completion_exp_awarded: Some(cand.profile_completion_exp_awarded),
             is_verified: cand.is_verified,
             is_premium: cand.is_premium,
+            open_to_work: cand.open_to_work,
             completed_gigs_count: cand.completed_gigs_count,
             avatar_palette: cand.avatar_palette,
             last_active_at: Some(cand.last_active_at.to_rfc3339()),

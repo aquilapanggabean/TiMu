@@ -77,9 +77,9 @@ export const LegalPage: React.FC<LegalPageProps> = ({ section }) => {
       </header>
 
       <main className="mx-auto max-w-[820px] px-4 py-10 sm:px-6">
-        <article className="rounded-2xl border border-line bg-surface p-6 sm:p-8 space-y-5 shadow-card">
+        <article className="rounded-[var(--radius-lg)] border border-line bg-surface p-6 sm:p-8 space-y-5 shadow-card">
           <div>
-            <p className="font-mono-num text-xs font-semibold text-muted">{docContent.updated}</p>
+            <p className="tabular-nums text-xs font-semibold text-muted">{docContent.updated}</p>
             <h1 className="mt-1 type-h1 text-ink">{docContent.title}</h1>
           </div>
           <div className="space-y-4 text-sm sm:text-base text-muted leading-relaxed">

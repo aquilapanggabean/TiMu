@@ -22,13 +22,13 @@ export const EscrowBreakdownBox: React.FC<EscrowBreakdownBoxProps> = ({
   const { platformFeeMinor, netTalentMinor } = calculateEscrowBreakdown(safeGross);
 
   return (
-    <div className="rounded-2xl border border-line bg-canvas p-4 space-y-3.5">
+    <div className="rounded-[var(--radius-lg)] border border-line bg-canvas p-4 space-y-3.5">
       <div className="flex items-center justify-between gap-2 border-b border-line pb-2.5">
-        <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-brand">
+        <span className="inline-flex items-center gap-1.5 text-xs font-extrabold tracking-normal text-brand">
           <Info className="h-4 w-4" weight="duotone" aria-hidden="true" />
           Rincian Transparan Biaya Escrow
         </span>
-        <span className="rounded-full bg-emerald-soft px-2.5 py-0.5 text-[11px] font-bold text-emerald-ink">
+        <span className="rounded-[var(--radius-sm)] bg-emerald-soft px-2.5 py-0.5 text-[11px] font-bold text-emerald-ink">
           0% Biaya Tambahan UMKM
         </span>
       </div>
@@ -54,14 +54,14 @@ export const EscrowBreakdownBox: React.FC<EscrowBreakdownBoxProps> = ({
               <Coins className="h-3.5 w-3.5 text-gold" weight="duotone" aria-hidden="true" />
               Biaya Tayang Proyek (Kuota Token)
             </span>
-            <span className="font-mono-num font-bold text-gold-ink text-right">
+            <span className="tabular-nums font-bold text-gold-ink text-right">
               {tokenCost} Token
             </span>
           </div>
         )}
 
         <div className="border-t border-dashed border-line pt-2 space-y-1.5 text-xs">
-          <p className="font-semibold text-caption uppercase tracking-wide">
+          <p className="font-semibold text-caption tracking-normal">
             Skema Pencairan Saat Proyek Selesai
           </p>
           <div className="flex items-center justify-between gap-4">
@@ -81,7 +81,7 @@ export const EscrowBreakdownBox: React.FC<EscrowBreakdownBoxProps> = ({
         </div>
       </div>
 
-      <div className="flex items-start gap-2 rounded-xl bg-subtle px-3 py-2.5 text-xs text-muted leading-relaxed">
+      <div className="flex items-start gap-2 rounded-[var(--radius-md)] bg-subtle px-3 py-2.5 text-xs text-muted leading-relaxed">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-brand" weight="duotone" aria-hidden="true" />
         <div className="space-y-0.5">
           {providerLabel && <p className="font-semibold text-ink">{providerLabel}</p>}

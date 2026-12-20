@@ -76,6 +76,7 @@ pub struct TalentProfileRow {
     pub profile_completion_exp_awarded: bool,
     pub is_verified: bool,
     pub is_premium: bool,
+    pub open_to_work: bool,
     pub completed_gigs_count: i32,
     pub avatar_palette: String,
     pub last_active_at: DateTime<Utc>,
@@ -124,6 +125,7 @@ struct CandidateJoinedRow {
     pub profile_completion_exp_awarded: bool,
     pub is_verified: bool,
     pub is_premium: bool,
+    pub open_to_work: bool,
     pub completed_gigs_count: i32,
     pub avatar_palette: String,
     pub last_active_at: DateTime<Utc>,
@@ -425,6 +427,7 @@ pub fn talent_row_to_dto(user: &UserRow, t: &TalentProfileRow) -> TalentPublicPr
         profile_completion_exp_awarded: Some(t.profile_completion_exp_awarded),
         is_verified: t.is_verified,
         is_premium: t.is_premium,
+        open_to_work: t.open_to_work,
         completed_gigs_count: t.completed_gigs_count,
         avatar_palette: t.avatar_palette.clone(),
         last_active_at: Some(t.last_active_at.to_rfc3339()),
@@ -519,6 +522,7 @@ fn map_candidate_row_to_card(
             profile_completion_exp_awarded: Some(c.profile_completion_exp_awarded),
             is_verified: c.is_verified,
             is_premium: c.is_premium,
+            open_to_work: c.open_to_work,
             completed_gigs_count: c.completed_gigs_count,
             avatar_palette: c.avatar_palette,
             last_active_at: Some(c.last_active_at.to_rfc3339()),
@@ -679,7 +683,7 @@ pub async fn fetch_blind_talents_paginated(
                tp.work_modes, tp.bootcamp_history, tp.portfolio_url, tp.linkedin_url,
                tp.headline, tp.exp_points, tp.tier_level, tp.first_quest_completed,
                tp.profile_completion_exp_awarded, tp.is_verified, tp.is_premium,
-               tp.completed_gigs_count, tp.avatar_palette, tp.last_active_at,
+               tp.open_to_work, tp.completed_gigs_count, tp.avatar_palette, tp.last_active_at,
                (
                    tu.talent_id IS NOT NULL
                    OR c.id IS NOT NULL
@@ -711,6 +715,7 @@ pub async fn fetch_blind_talents_paginated(
           AND u.erased_at IS NULL
           AND tp.user_id NOT LIKE 'sess_%'
           AND tp.user_id NOT LIKE 'qa_%'
+          AND (tp.open_to_work = TRUE OR tu.talent_id IS NOT NULL OR c.id IS NOT NULL)
           AND ($2::text IS NULL OR (tp.candidate_code, tp.user_id) > ($2, $3))
         ORDER BY tp.candidate_code ASC, tp.user_id ASC
         LIMIT $4
@@ -782,6 +787,7 @@ pub async fn fetch_talent_profile_dto(
         pub profile_completion_exp_awarded: bool,
         pub is_verified: bool,
         pub is_premium: bool,
+        pub open_to_work: bool,
         pub completed_gigs_count: i32,
         pub avatar_palette: String,
         pub last_active_at: DateTime<Utc>,
@@ -798,7 +804,7 @@ pub async fn fetch_talent_profile_dto(
                tp.has_no_formal_experience, tp.career_field, tp.interests, tp.top_skills, tp.work_modes,
                tp.bootcamp_history, tp.portfolio_url, tp.linkedin_url, tp.exp_points,
                tp.tier_level, tp.first_quest_completed, tp.profile_completion_exp_awarded,
-               tp.is_verified, tp.is_premium, tp.completed_gigs_count, tp.avatar_palette, tp.last_active_at,
+               tp.is_verified, tp.is_premium, tp.open_to_work, tp.completed_gigs_count, tp.avatar_palette, tp.last_active_at,
                u.city, u.country_code, u.lat, u.lng, u.timezone
         FROM talent_profiles tp
         JOIN users u ON u.id = tp.user_id
@@ -834,6 +840,7 @@ pub async fn fetch_talent_profile_dto(
         profile_completion_exp_awarded: Some(r.profile_completion_exp_awarded),
         is_verified: r.is_verified,
         is_premium: r.is_premium,
+        open_to_work: r.open_to_work,
         completed_gigs_count: r.completed_gigs_count,
         avatar_palette: r.avatar_palette,
         last_active_at: Some(r.last_active_at.to_rfc3339()),
@@ -1376,7 +1383,7 @@ async fn fetch_core_profiles(
                has_no_formal_experience, career_field, interests, top_skills, work_modes,
                bootcamp_history, portfolio_url, linkedin_url, headline, exp_points,
                tier_level, first_quest_completed, profile_completion_exp_awarded,
-               is_verified, is_premium, completed_gigs_count, avatar_palette, last_active_at
+               is_verified, is_premium, open_to_work, completed_gigs_count, avatar_palette, last_active_at
         FROM talent_profiles WHERE user_id = $1
         "#,
     )

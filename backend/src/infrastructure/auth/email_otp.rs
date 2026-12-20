@@ -72,12 +72,88 @@ impl EmailOtpService {
         hex::encode(hasher.finalize())
     }
 
+    pub fn hash_reset_otp(user_id: &str, code: &str) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(b"timu-reset-otp-v1:");
+        hasher.update(user_id.as_bytes());
+        hasher.update(b":");
+        hasher.update(code.trim().as_bytes());
+        hex::encode(hasher.finalize())
+    }
+
     pub fn verify_otp_hash(user_id: &str, code: &str, expected_hex: &str) -> bool {
         let actual = Self::hash_otp(user_id, code);
         if actual.len() != expected_hex.len() {
             return false;
         }
         actual.as_bytes().ct_eq(expected_hex.as_bytes()).into()
+    }
+
+    pub fn verify_reset_otp_hash(user_id: &str, code: &str, expected_hex: &str) -> bool {
+        let actual = Self::hash_reset_otp(user_id, code);
+        if actual.len() != expected_hex.len() {
+            return false;
+        }
+        actual.as_bytes().ct_eq(expected_hex.as_bytes()).into()
+    }
+
+    /// Creates a fresh 6-digit password-reset OTP in PostgreSQL (prefixed `rst_`, separate from email verification OTPs).
+    pub async fn create_reset_otp_tx(
+        tx: &mut Transaction<'_, Postgres>,
+        user_id: &str,
+    ) -> Result<(String, chrono::DateTime<Utc>), AppError> {
+        let recent: Option<chrono::DateTime<Utc>> = sqlx::query_scalar(
+            r#"
+            SELECT created_at
+            FROM email_verification_otps
+            WHERE user_id = $1 AND id LIKE 'rst_%' AND consumed_at IS NULL
+            ORDER BY created_at DESC
+            LIMIT 1
+            "#,
+        )
+        .bind(user_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+
+        let now = Utc::now();
+        if let Some(last_sent) = recent {
+            let elapsed = (now - last_sent).num_seconds();
+            if elapsed < OTP_RESEND_COOLDOWN_SECS {
+                let wait = (OTP_RESEND_COOLDOWN_SECS - elapsed).max(1);
+                return Err(AppError::too_many_requests(format!(
+                    "Kode reset baru saja dikirim. Tunggu {wait} detik sebelum meminta ulang."
+                )));
+            }
+        }
+
+        sqlx::query(
+            "UPDATE email_verification_otps SET consumed_at = NOW() WHERE user_id = $1 AND id LIKE 'rst_%' AND consumed_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+
+        let code = Self::generate_otp_code();
+        let otp_hash = Self::hash_reset_otp(user_id, &code);
+        let otp_id = format!("rst_{}", Uuid::new_v4().simple());
+        let expires_at = now + Duration::seconds(OTP_TTL_SECS);
+
+        sqlx::query(
+            r#"
+            INSERT INTO email_verification_otps (id, user_id, otp_hash, attempts, max_attempts, expires_at, created_at)
+            VALUES ($1, $2, $3, 0, $4, $5, $6)
+            "#,
+        )
+        .bind(&otp_id)
+        .bind(user_id)
+        .bind(&otp_hash)
+        .bind(OTP_MAX_ATTEMPTS)
+        .bind(expires_at)
+        .bind(now)
+        .execute(&mut **tx)
+        .await?;
+
+        Ok((code, expires_at))
     }
 
     /// Creates a fresh 6-digit OTP in PostgreSQL (invalidating previous unconsumed OTPs for this user).
@@ -90,7 +166,7 @@ impl EmailOtpService {
             r#"
             SELECT created_at
             FROM email_verification_otps
-            WHERE user_id = $1 AND consumed_at IS NULL
+            WHERE user_id = $1 AND id LIKE 'otp_%' AND consumed_at IS NULL
             ORDER BY created_at DESC
             LIMIT 1
             "#,
@@ -112,7 +188,7 @@ impl EmailOtpService {
 
         // Invalidate older active OTPs
         sqlx::query(
-            "UPDATE email_verification_otps SET consumed_at = NOW() WHERE user_id = $1 AND consumed_at IS NULL",
+            "UPDATE email_verification_otps SET consumed_at = NOW() WHERE user_id = $1 AND id LIKE 'otp_%' AND consumed_at IS NULL",
         )
         .bind(user_id)
         .execute(&mut **tx)
@@ -159,6 +235,38 @@ impl EmailOtpService {
   <p style="font-size:12px;color:#64748B;margin:0">Kode ini berlaku selama <strong>10 menit</strong> dan bersifat rahasia. Jangan bagikan kode ini kepada siapa pun.</p>
 </div>"#
         );
+        self.send_transactional_email(to_email, recipient_name, &subject, &html, code)
+            .await
+    }
+
+    pub async fn send_reset_otp_email(
+        &self,
+        to_email: &str,
+        recipient_name: &str,
+        code: &str,
+    ) -> Result<Option<String>, AppError> {
+        let subject = format!("[TiMu] Kode Reset Kata Sandi Anda: {code}");
+        let html = format!(
+            r#"<div style="font-family:Inter,Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;background:#FAF9F6;border:1px solid #E6E2DA;border-radius:16px;color:#0F172A">
+  <p style="font-size:12px;font-weight:700;letter-spacing:0.06em;color:#3730A3;margin:0 0 8px">TiMu · TITIK TEMU</p>
+  <h2 style="margin:0 0 12px;font-size:20px">Reset Kata Sandi Akun</h2>
+  <p style="font-size:14px;line-height:1.6;color:#475569;margin:0 0 20px">Halo {recipient_name}, kami menerima permintaan reset kata sandi untuk akun TiMu Anda. Masukkan kode OTP 6 digit berikut untuk membuat kata sandi baru:</p>
+  <div style="background:#0F172A;color:#FFFFFF;font-family:monospace;font-size:32px;font-weight:800;letter-spacing:10px;text-align:center;padding:18px;border-radius:12px;margin:0 0 20px">{code}</div>
+  <p style="font-size:12px;color:#64748B;margin:0">Kode berlaku <strong>10 menit</strong>. Jika Anda tidak merasa meminta reset ini, abaikan email ini — akun Anda tetap aman.</p>
+</div>"#
+        );
+        self.send_transactional_email(to_email, recipient_name, &subject, &html, code)
+            .await
+    }
+
+    async fn send_transactional_email(
+        &self,
+        to_email: &str,
+        recipient_name: &str,
+        subject: &str,
+        html: &str,
+        code: &str,
+    ) -> Result<Option<String>, AppError> {
 
         if let Some(ref api_key) = self.resend_api_key {
             let resp = self

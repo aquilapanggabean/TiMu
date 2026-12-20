@@ -9,7 +9,7 @@ import { cn } from '../../lib/utils';
  * Minimum touch target >= 44px across all standard variants.
  */
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[var(--radius-md)] font-sans text-[13px] leading-[18px] font-semibold transition-colors active:translate-y-px disabled:pointer-events-none disabled:opacity-48 cursor-pointer select-none',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[var(--radius-md)] font-sans text-[13px] leading-[18px] font-semibold transition-[color,background-color,border-color,transform,opacity] duration-150 ease-out active:scale-[0.985] disabled:pointer-events-none disabled:opacity-48 cursor-pointer select-none',
   {
     variants: {
       variant: {

@@ -53,7 +53,7 @@ export const Modal: React.FC<ModalProps> = ({
               'relative flex flex-col border border-line-strong bg-surface text-ink shadow-focal focus:outline-none',
               isDrawer
                 ? `h-full w-full ${maxWidthClass} border-l`
-                : `w-full ${maxWidthClass} max-h-[92vh] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] safe-bottom`
+                : `w-full ${maxWidthClass} max-h-[92vh] overflow-y-auto rounded-t-[24px] sm:rounded-[var(--radius-lg)] safe-bottom`
             )}
           >
             <div className="flex items-start justify-between gap-4 px-6 pt-6 sm:px-7 sm:pt-7">

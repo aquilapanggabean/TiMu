@@ -103,7 +103,7 @@ export const SkillTagInput: React.FC<SkillTagInputProps> = ({
       )}
 
       {/* Selected skill chips */}
-      <div className="flex flex-wrap gap-2 min-h-[42px] rounded-xl border border-line bg-canvas p-2.5">
+      <div className="flex flex-wrap gap-2 min-h-[42px] rounded-[var(--radius-md)] border border-line bg-canvas p-2.5">
         {selectedSkills.length === 0 ? (
           <span className="text-xs text-muted self-center px-1">
             Belum ada keahlian dipilih. Ketik di bawah atau klik rekomendasi yang relevan.
@@ -145,13 +145,13 @@ export const SkillTagInput: React.FC<SkillTagInputProps> = ({
               ? `Batas ${maxSkills} keahlian tercapai (hapus salah satu untuk mengganti)`
               : placeholder
           }
-          className="flex-1 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/70"
+          className="flex-1 rounded-[var(--radius-md)] border border-line bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/70"
         />
         <button
           type="button"
           onClick={() => addSkill(query)}
           disabled={!query.trim() || selectedSkills.length >= maxSkills}
-          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-brand px-4 text-sm font-bold text-brand-fg hover:bg-brand-hover transition-colors whitespace-nowrap"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] bg-brand px-4 text-sm font-bold text-brand-fg hover:bg-brand-hover transition-colors whitespace-nowrap"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
           <span>Tambah</span>

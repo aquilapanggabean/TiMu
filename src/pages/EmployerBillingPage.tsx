@@ -239,7 +239,7 @@ export const EmployerBillingPage: React.FC = () => {
       {feedback && (
         <div
           role="status"
-          className={`rounded-2xl px-4 py-3 text-sm font-semibold ${
+          className={`rounded-[var(--radius-lg)] px-4 py-3 text-sm font-semibold ${
             feedback.type === 'success'
               ? 'bg-status-success-bg text-status-success-text'
               : 'bg-status-error-bg text-status-error-text'
@@ -251,7 +251,7 @@ export const EmployerBillingPage: React.FC = () => {
 
       {/* 1. Identity Header Card + 2. Dual-Mode Switcher */}
       <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
-        <section className="md:col-span-7 flex flex-wrap items-center justify-between gap-4 rounded-[20px] border border-line bg-surface p-5 sm:p-6">
+        <section className="md:col-span-7 flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-lg)] border border-line bg-surface p-5 sm:p-6">
           <div className="flex items-center gap-4">
             <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-brand ring-2 ring-brand-fresh text-brand-fg">
               <UserRound className="h-8 w-8" aria-hidden="true" />
@@ -264,11 +264,11 @@ export const EmployerBillingPage: React.FC = () => {
                 {employerProfile?.industry} · {employerProfile?.city}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-brand px-3 py-0.5 text-xs font-semibold text-brand-fg">
+                <span className="rounded-[var(--radius-sm)] bg-brand px-3 py-0.5 text-xs font-semibold text-brand-fg">
                   {isId ? 'UMKM' : 'Employer (SME)'}
                 </span>
                 {employerProfile?.isVerified && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-subtle px-2.5 py-0.5 text-xs font-semibold text-ink">
+                  <span className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] bg-subtle px-2.5 py-0.5 text-xs font-semibold text-ink">
                     <ShieldCheck className="h-3.5 w-3.5 text-brand-fresh" aria-hidden="true" />
                     {isId ? 'Terverifikasi' : 'Verified'}
                   </span>
@@ -280,14 +280,14 @@ export const EmployerBillingPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setEditOpen(true)}
-            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-line bg-canvas px-4 text-xs font-bold text-ink hover:bg-subtle"
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-[var(--radius-md)] border border-line bg-canvas px-4 text-xs font-bold text-ink hover:bg-subtle"
           >
             <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
             {isId ? 'Edit Profil' : 'Edit Profile'}
           </button>
         </section>
 
-        <section className="md:col-span-5 flex flex-col justify-center rounded-[20px] border border-line bg-surface p-5 sm:p-6 space-y-3">
+        <section className="md:col-span-5 flex flex-col justify-center rounded-[var(--radius-lg)] border border-line bg-surface p-5 sm:p-6 space-y-3">
           <div>
             <h2 className="font-display text-base font-bold text-ink">
               {isId ? 'Mode Ruang Kerja' : 'Workspace Mode'}
@@ -319,10 +319,10 @@ export const EmployerBillingPage: React.FC = () => {
       </div>
 
       {/* 3. Financial, Token Packs, Plans & Ledger */}
-      <section className="rounded-[20px] border border-line bg-surface p-5 sm:p-6 space-y-6">
+      <section className="rounded-[var(--radius-lg)] border border-line bg-surface p-5 sm:p-6 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
           <div className="flex items-center gap-3.5">
-            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gold-soft font-display text-lg font-extrabold text-gold-soft-fg">
+            <span className="flex h-12 w-12 items-center justify-center rounded-[var(--radius-lg)] bg-gold-soft font-display text-lg font-extrabold text-gold-soft-fg">
               T
             </span>
             <div>
@@ -349,7 +349,7 @@ export const EmployerBillingPage: React.FC = () => {
                     }
                   })();
                 }}
-                className="min-h-[44px] rounded-xl border border-brand/30 bg-brand-soft px-4 text-xs font-extrabold text-brand hover:bg-brand hover:text-brand-fg transition-colors"
+                className="min-h-[44px] rounded-[var(--radius-md)] border border-brand/30 bg-brand-soft px-4 text-xs font-extrabold text-brand hover:bg-brand hover:text-brand-fg transition-colors"
               >
                 +50 Token (Testing)
               </button>
@@ -358,7 +358,7 @@ export const EmployerBillingPage: React.FC = () => {
               type="button"
               disabled={busy}
               onClick={() => handleBuyPack('pack_5')}
-              className="min-h-[44px] rounded-xl bg-gold px-5 text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+              className="min-h-[44px] rounded-[var(--radius-md)] bg-gold px-5 text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
             >
               {isId ? '+ Isi 5 Token' : '+ Top Up 5 Tokens'}
             </button>
@@ -367,7 +367,7 @@ export const EmployerBillingPage: React.FC = () => {
 
         {/* Token Usage Guide: 1 Token vs 5 Token vs 10 Token */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-2xl border border-line bg-subtle p-3.5">
+          <div className="rounded-[var(--radius-lg)] border border-line bg-subtle p-3.5">
             <p className="text-xs font-extrabold text-ink">
               {isId ? 'Jemput Bola / Buka Kontak · 1 Token' : 'Talent Outreach · 1 Token'}
             </p>
@@ -377,7 +377,7 @@ export const EmployerBillingPage: React.FC = () => {
                 : '1 Token per talent to reveal full identity & open direct Chat. 100% Auto-Refund if unanswered or no agreement.'}
             </p>
           </div>
-          <div className="rounded-2xl border border-line bg-subtle p-3.5">
+          <div className="rounded-[var(--radius-lg)] border border-line bg-subtle p-3.5">
             <p className="text-xs font-extrabold text-ink">
               {isId ? 'Proyek Individu (Kuota 1 Orang) · 5 Token' : 'Individual Project (Quota 1) · 5 Tokens'}
             </p>
@@ -387,7 +387,7 @@ export const EmployerBillingPage: React.FC = () => {
                 : '5 Tokens per project to publish a solo Escrow project and reveal all applicants automatically.'}
             </p>
           </div>
-          <div className="rounded-2xl border border-line bg-subtle p-3.5">
+          <div className="rounded-[var(--radius-lg)] border border-line bg-subtle p-3.5">
             <p className="text-xs font-extrabold text-ink">
               {isId ? 'Proyek Tim (Kuota > 1 Orang) · 10 Token' : 'Team Project (Quota > 1) · 10 Tokens'}
             </p>
@@ -424,7 +424,7 @@ export const EmployerBillingPage: React.FC = () => {
                   type="button"
                   disabled={busy}
                   onClick={() => handleBuyPack(pack.id)}
-                  className="flex items-center justify-between sm:flex-col sm:items-start rounded-2xl border border-line bg-canvas p-4 text-left transition-colors hover:border-line-strong hover:bg-subtle/60"
+                  className="flex items-center justify-between sm:flex-col sm:items-start rounded-[var(--radius-lg)] border border-line bg-canvas p-4 text-left transition-colors hover:border-line-strong hover:bg-subtle/60"
                 >
                   <div>
                     <div className="flex items-center gap-2">
@@ -456,7 +456,7 @@ export const EmployerBillingPage: React.FC = () => {
         {/* UMKM Tax Metadata (PSAK 115 / PMK 168/2023 / PMK 131/2024) */}
         <form
           onSubmit={handleSaveEmployerTax}
-          className="rounded-2xl border border-line bg-canvas p-4 space-y-3"
+          className="rounded-[var(--radius-lg)] border border-line bg-canvas p-4 space-y-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -469,7 +469,7 @@ export const EmployerBillingPage: React.FC = () => {
               </p>
             </div>
             {compliance?.nikNpwpMasked && (
-              <span className="font-mono-num rounded-lg bg-subtle px-2.5 py-1 text-xs font-bold text-ink">
+              <span className="tabular-nums rounded-lg bg-subtle px-2.5 py-1 text-xs font-bold text-ink">
                 {compliance.legalEntityType} · {compliance.nikNpwpMasked}
               </span>
             )}
@@ -479,7 +479,7 @@ export const EmployerBillingPage: React.FC = () => {
               aria-label="Subjek Hukum UMKM"
               value={taxEntityType}
               onChange={(e) => setTaxEntityType(e.target.value as LegalEntityType)}
-              className="min-h-[42px] rounded-xl border border-line-strong bg-surface px-3 text-sm text-ink"
+              className="min-h-[42px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 text-sm text-ink"
             >
               <option value="individual">UMKM Orang Pribadi</option>
               <option value="company_cv">Badan Usaha (CV)</option>
@@ -492,21 +492,21 @@ export const EmployerBillingPage: React.FC = () => {
               value={taxNikNpwp}
               onChange={(e) => setTaxNikNpwp(e.target.value)}
               placeholder="NIK / NPWP 16 digit"
-              className="min-h-[42px] rounded-xl border border-line-strong bg-surface px-3 font-mono-num text-sm text-ink"
+              className="min-h-[42px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 tabular-nums text-sm text-ink"
             />
             <input
               type="text"
               value={taxAddress}
               onChange={(e) => setTaxAddress(e.target.value)}
               placeholder="Alamat korespondensi pajak"
-              className="min-h-[42px] rounded-xl border border-line-strong bg-surface px-3 text-sm text-ink"
+              className="min-h-[42px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 text-sm text-ink"
             />
           </div>
           <div className="flex justify-end">
             <button
               type="submit"
               disabled={savingTax}
-              className="min-h-[40px] rounded-xl bg-brand px-4 text-xs font-bold text-brand-fg hover:bg-brand-hover"
+              className="min-h-[40px] rounded-[var(--radius-md)] bg-brand px-4 text-xs font-bold text-brand-fg hover:bg-brand-hover"
             >
               {savingTax ? 'Menyimpan...' : 'Simpan Metadata Pajak UMKM'}
             </button>
@@ -515,7 +515,7 @@ export const EmployerBillingPage: React.FC = () => {
 
         {/* Upgrades Grid */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="flex flex-col justify-between rounded-2xl border border-line bg-subtle p-4 space-y-3">
+          <div className="flex flex-col justify-between rounded-[var(--radius-lg)] border border-line bg-subtle p-4 space-y-3">
             <div>
               <p className="inline-flex items-center gap-1.5 text-sm font-bold text-ink">
                 <Crown className="h-4 w-4 text-gold-soft-fg" aria-hidden="true" />
@@ -531,7 +531,7 @@ export const EmployerBillingPage: React.FC = () => {
               type="button"
               disabled={busy || employerProfile?.isPremium}
               onClick={() => handlePlan('employer_premium')}
-              className="min-h-[42px] w-full rounded-xl bg-brand text-xs font-bold text-brand-fg hover:bg-brand-hover"
+              className="min-h-[42px] w-full rounded-[var(--radius-md)] bg-brand text-xs font-bold text-brand-fg hover:bg-brand-hover"
             >
               {employerProfile?.isPremium
                 ? isId
@@ -543,7 +543,7 @@ export const EmployerBillingPage: React.FC = () => {
             </button>
           </div>
 
-          <div className="flex flex-col justify-between rounded-2xl border border-line bg-subtle p-4 space-y-3">
+          <div className="flex flex-col justify-between rounded-[var(--radius-lg)] border border-line bg-subtle p-4 space-y-3">
             <div>
               <p className="inline-flex items-center gap-1.5 text-sm font-bold text-ink">
                 <ShieldCheck className="h-4 w-4 text-brand-fresh" aria-hidden="true" />
@@ -559,7 +559,7 @@ export const EmployerBillingPage: React.FC = () => {
               type="button"
               disabled={busy || employerProfile?.isVerified}
               onClick={() => handlePlan('verification_badge')}
-              className="min-h-[42px] w-full rounded-xl border border-line-strong bg-surface text-xs font-bold text-ink hover:bg-canvas"
+              className="min-h-[42px] w-full rounded-[var(--radius-md)] border border-line-strong bg-surface text-xs font-bold text-ink hover:bg-canvas"
             >
               {employerProfile?.isVerified
                 ? isId
@@ -595,7 +595,7 @@ export const EmployerBillingPage: React.FC = () => {
       </section>
 
       {/* 4. App Preferences & Restrained Sign Out */}
-      <section className="rounded-[20px] border border-line bg-surface divide-y divide-line overflow-hidden">
+      <section className="rounded-[var(--radius-lg)] border border-line bg-surface divide-y divide-line overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <span className="text-sm font-semibold text-ink">Bahasa &amp; Mata Uang</span>
           <span className="text-xs font-semibold text-muted">
@@ -618,7 +618,7 @@ export const EmployerBillingPage: React.FC = () => {
           <button
             type="button"
             onClick={handleLogout}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line px-4 text-xs font-bold text-muted hover:border-line-strong hover:text-ink"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-md)] border border-line px-4 text-xs font-bold text-muted hover:border-line-strong hover:text-ink"
           >
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
             {isId ? 'Keluar' : 'Sign Out'}
@@ -645,7 +645,7 @@ export const EmployerBillingPage: React.FC = () => {
               required
               value={businessName}
               onChange={(e) => setBusinessName(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
+              className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 text-sm text-ink"
             />
           </div>
           <div>
@@ -658,7 +658,7 @@ export const EmployerBillingPage: React.FC = () => {
               required
               value={industry}
               onChange={(e) => setIndustry(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
+              className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 text-sm text-ink"
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -672,7 +672,7 @@ export const EmployerBillingPage: React.FC = () => {
                 required
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
+                className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 text-sm text-ink"
               />
             </div>
             <div>
@@ -685,14 +685,14 @@ export const EmployerBillingPage: React.FC = () => {
                 required
                 value={timezone}
                 onChange={(e) => setTimezone(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink"
+                className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-line-strong bg-surface px-3.5 text-sm text-ink"
               />
             </div>
           </div>
           <button
             type="submit"
             disabled={busy}
-            className="w-full min-h-[48px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+            className="w-full min-h-[48px] rounded-[var(--radius-md)] bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
           >
             {busy ? (isId ? 'Menyimpan...' : 'Saving...') : isId ? 'Simpan Perubahan' : 'Save Changes'}
           </button>

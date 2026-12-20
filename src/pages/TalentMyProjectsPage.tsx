@@ -237,7 +237,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
 
         <Link
           to="/talent/opportunities"
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-line bg-surface px-4 text-sm font-bold text-ink hover:bg-subtle transition-colors"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] border border-line bg-surface px-4 text-sm font-bold text-ink hover:bg-subtle transition-colors"
         >
           <Search className="h-4 w-4 text-brand" aria-hidden="true" />
           {easyMode ? 'Cari Pekerjaan Baru' : isId ? 'Cari Proyek Baru' : 'Find New Projects'}
@@ -248,7 +248,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
       {feedback && (
         <div
           role="status"
-          className={`rounded-2xl px-4 py-3 text-sm font-semibold ${
+          className={`rounded-[var(--radius-lg)] px-4 py-3 text-sm font-semibold ${
             feedback.type === 'success'
               ? 'bg-status-success-bg text-status-success-text'
               : 'bg-status-error-bg text-status-error-text'
@@ -262,7 +262,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
       <div
         role="tablist"
         aria-label={isId ? 'Menu Proyek Saya' : 'My Projects Navigation'}
-        className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-subtle p-1.5 w-fit max-w-full"
+        className="flex flex-wrap items-center gap-1.5 rounded-[var(--radius-lg)] bg-subtle p-1.5 w-fit max-w-full"
       >
         <button
           type="button"
@@ -270,7 +270,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
           aria-selected={tab === 'active'}
           data-testid="my-projects-tab-active"
           onClick={() => handleTabChange('active')}
-          className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 text-sm font-bold transition-colors ${
+          className={`inline-flex min-h-[42px] items-center gap-2 rounded-[var(--radius-md)] px-4 text-sm font-bold transition-colors ${
             tab === 'active'
               ? 'bg-surface text-ink shadow-xs'
               : 'text-muted hover:text-ink'
@@ -278,7 +278,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
         >
           <Briefcase className="h-4 w-4" aria-hidden="true" />
           {easyMode ? 'Berjalan' : isId ? 'Proyek Berjalan' : 'Active'}
-          <span className="rounded-full bg-brand/15 px-2 py-0.5 text-[11px] font-extrabold text-brand tabular-nums">
+          <span className="rounded-[var(--radius-sm)] bg-brand/15 px-2 py-0.5 text-[11px] font-extrabold text-brand tabular-nums">
             {activeContracts.length}
           </span>
         </button>
@@ -289,7 +289,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
           aria-selected={tab === 'applications'}
           data-testid="my-projects-tab-applications"
           onClick={() => handleTabChange('applications')}
-          className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 text-sm font-bold transition-colors ${
+          className={`inline-flex min-h-[42px] items-center gap-2 rounded-[var(--radius-md)] px-4 text-sm font-bold transition-colors ${
             tab === 'applications'
               ? 'bg-surface text-ink shadow-xs'
               : 'text-muted hover:text-ink'
@@ -297,7 +297,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
         >
           <FileText className="h-4 w-4" aria-hidden="true" />
           {isId ? 'Lamaran Saya' : 'Applications'}
-          <span className="rounded-full bg-line/60 px-2 py-0.5 text-[11px] font-extrabold text-ink tabular-nums">
+          <span className="rounded-[var(--radius-sm)] bg-line/60 px-2 py-0.5 text-[11px] font-extrabold text-ink tabular-nums">
             {myApplications.length}
           </span>
         </button>
@@ -308,7 +308,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
           aria-selected={tab === 'completed'}
           data-testid="my-projects-tab-completed"
           onClick={() => handleTabChange('completed')}
-          className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 text-sm font-bold transition-colors ${
+          className={`inline-flex min-h-[42px] items-center gap-2 rounded-[var(--radius-md)] px-4 text-sm font-bold transition-colors ${
             tab === 'completed'
               ? 'bg-surface text-ink shadow-xs'
               : 'text-muted hover:text-ink'
@@ -316,7 +316,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
         >
           <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
           {isId ? 'Selesai' : 'Completed'}
-          <span className="rounded-full bg-line/60 px-2 py-0.5 text-[11px] font-extrabold text-ink tabular-nums">
+          <span className="rounded-[var(--radius-sm)] bg-line/60 px-2 py-0.5 text-[11px] font-extrabold text-ink tabular-nums">
             {completedContracts.length}
           </span>
         </button>
@@ -327,7 +327,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
           aria-selected={tab === 'chat'}
           data-testid="my-projects-tab-chat"
           onClick={() => handleTabChange('chat')}
-          className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 text-sm font-bold transition-colors ${
+          className={`inline-flex min-h-[42px] items-center gap-2 rounded-[var(--radius-md)] px-4 text-sm font-bold transition-colors ${
             tab === 'chat'
               ? 'bg-brand text-brand-fg shadow-xs'
               : 'text-muted hover:text-ink'
@@ -337,7 +337,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
           {easyMode ? 'Pesan UMKM' : 'Chat Proyek'}
           {myConversations.length > 0 && (
             <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
+              className={`rounded-[var(--radius-sm)] px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
                 tab === 'chat'
                   ? 'bg-white/20 text-white'
                   : 'bg-gold text-gold-fg'
@@ -353,8 +353,8 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
       {tab === 'active' && (
         <div className="space-y-4">
           {activeContracts.length === 0 ? (
-            <div className="rounded-[20px] border border-dashed border-line bg-surface p-10 text-center space-y-3">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-subtle text-brand">
+            <div className="rounded-[var(--radius-lg)] border border-dashed border-line bg-surface p-10 text-center space-y-3">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[var(--radius-lg)] bg-subtle text-brand">
                 <Briefcase className="h-6 w-6" aria-hidden="true" />
               </div>
               <h2 className="text-base font-extrabold text-ink">
@@ -366,7 +366,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
               <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
                 <Link
                   to="/talent/opportunities"
-                  className="inline-flex min-h-[44px] items-center rounded-xl bg-gold px-5 text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+                  className="inline-flex min-h-[44px] items-center rounded-[var(--radius-md)] bg-gold px-5 text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
                 >
                   Cari Proyek Terbuka
                 </Link>
@@ -374,7 +374,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
                   <button
                     type="button"
                     onClick={() => handleTabChange('chat')}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-line bg-surface px-4 text-sm font-bold text-ink hover:bg-subtle"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] border border-line bg-surface px-4 text-sm font-bold text-ink hover:bg-subtle"
                   >
                     <MessageCircle className="h-4 w-4 text-brand" aria-hidden="true" />
                     Buka Chat Proyek ({myConversations.length})
@@ -391,7 +391,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
               return (
                 <article
                   key={contract.id}
-                  className="rounded-[20px] border border-line bg-surface p-6 space-y-4"
+                  className="rounded-[var(--radius-lg)] border border-line bg-surface p-6 space-y-4"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
@@ -423,14 +423,14 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
 
                   {/* Pre-Funded Lock Alert */}
                   {contract.escrowStatus === 'pending_funding' && (
-                    <div className="rounded-xl border border-status-warning-text/25 bg-status-warning-bg p-3.5 text-xs font-semibold text-status-warning-text">
+                    <div className="rounded-[var(--radius-md)] border border-status-warning-text/25 bg-status-warning-bg p-3.5 text-xs font-semibold text-status-warning-text">
                       Menunggu UMKM menyetor dana ke {escrowWord}. Jangan mulai bekerja atau mengirim file sebelum dana berstatus Ditahan di {escrowWord}.
                     </div>
                   )}
 
                   {/* Revision Request Note */}
                   {contract.escrowStatus === 'revision_requested' && latestRevision && (
-                    <div className="rounded-xl border border-status-warning-text/25 bg-status-warning-bg p-4 text-xs text-status-warning-text space-y-1">
+                    <div className="rounded-[var(--radius-md)] border border-status-warning-text/25 bg-status-warning-bg p-4 text-xs text-status-warning-text space-y-1">
                       <p className="font-extrabold flex items-center gap-1.5">
                         <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
                         Permintaan Revisi dari {contract.businessName}:
@@ -441,7 +441,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
 
                   {/* Deliverable Submitted 3x24h Review Window */}
                   {contract.escrowStatus === 'deliverable_submitted' && (
-                    <div className="rounded-xl border border-brand/25 bg-brand-soft p-3.5 text-xs text-brand flex flex-wrap items-center justify-between gap-2">
+                    <div className="rounded-[var(--radius-md)] border border-brand/25 bg-brand-soft p-3.5 text-xs text-brand flex flex-wrap items-center justify-between gap-2">
                       <span className="flex items-center gap-2 font-semibold">
                         <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
                         Hasil kerja dikirim pada {formatDateId(contract.deliverableSubmittedAt)}. Menunggu pemeriksaan UMKM sebelum{' '}
@@ -463,7 +463,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
 
                   {/* Disputed Notice */}
                   {contract.escrowStatus === 'disputed' && (
-                    <div className="rounded-xl border border-status-error-text/25 bg-status-error-bg p-3.5 text-xs font-semibold text-status-error-text">
+                    <div className="rounded-[var(--radius-md)] border border-status-error-text/25 bg-status-error-bg p-3.5 text-xs font-semibold text-status-error-text">
                       Proyek sedang Dalam Peninjauan tim mediasi TiMu. Dana {escrowWord} dibekukan sementara hingga keputusan selesai.
                     </div>
                   )}
@@ -478,7 +478,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
                             setDeliverableContract(contract);
                             setDeliverableUrl(contract.deliverableUrl || '');
                           }}
-                          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-brand px-4 text-sm font-extrabold text-brand-fg hover:bg-brand-hover transition-colors"
+                          className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] bg-brand px-4 text-sm font-extrabold text-brand-fg hover:bg-brand-hover transition-colors"
                         >
                           <Upload className="h-4 w-4" aria-hidden="true" />
                           {contract.escrowStatus === 'revision_requested'
@@ -491,7 +491,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
                         type="button"
                         data-testid={`open-project-chat-${contract.id}`}
                         onClick={() => openProjectChat(contract)}
-                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-line bg-surface px-4 text-sm font-bold text-ink hover:bg-subtle transition-colors"
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] border border-line bg-surface px-4 text-sm font-bold text-ink hover:bg-subtle transition-colors"
                       >
                         <MessageCircle className="h-4 w-4 text-brand" aria-hidden="true" />
                         {easyMode ? 'Buka Pesan UMKM' : 'Buka Chat Proyek'}
@@ -502,7 +502,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
                       <button
                         type="button"
                         onClick={() => setDisputeContract(contract)}
-                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 text-xs font-semibold text-status-error-text hover:bg-status-error-bg hover:border-status-error-text/30 transition-colors"
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-md)] border border-line bg-surface px-3.5 text-xs font-semibold text-status-error-text hover:bg-status-error-bg hover:border-status-error-text/30 transition-colors"
                       >
                         <ShieldAlert className="h-4 w-4" aria-hidden="true" />
                         Laporkan Masalah
@@ -520,14 +520,14 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
       {tab === 'applications' && (
         <div className="space-y-4">
           {myApplications.length === 0 ? (
-            <div className="rounded-[20px] border border-dashed border-line bg-surface p-10 text-center space-y-3">
+            <div className="rounded-[var(--radius-lg)] border border-dashed border-line bg-surface p-10 text-center space-y-3">
               <h2 className="text-base font-extrabold text-ink">Belum ada lamaran dikirim</h2>
               <p className="text-sm text-muted">
                 Temukan proyek UMKM yang sudah terjamin Escrow di halaman Cari Proyek.
               </p>
               <Link
                 to="/talent/opportunities"
-                className="inline-flex min-h-[44px] items-center rounded-xl bg-gold px-5 text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
+                className="inline-flex min-h-[44px] items-center rounded-[var(--radius-md)] bg-gold px-5 text-sm font-extrabold text-gold-fg hover:bg-gold-hover"
               >
                 Jelajahi Proyek
               </Link>
@@ -545,12 +545,12 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
                 return (
                   <article
                     key={app.id}
-                    className="flex flex-col justify-between rounded-[20px] border border-line bg-surface p-5 space-y-4"
+                    className="flex flex-col justify-between rounded-[var(--radius-lg)] border border-line bg-surface p-5 space-y-4"
                   >
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span
-                          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold ${statusInfo.badgeClass}`}
+                          className={`inline-flex items-center rounded-[var(--radius-sm)] border px-2.5 py-0.5 text-xs font-bold ${statusInfo.badgeClass}`}
                         >
                           {statusInfo.label}
                         </span>
@@ -578,7 +578,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
                         </div>
                       )}
 
-                      <div className="rounded-xl bg-subtle/70 p-3 text-xs text-ink">
+                      <div className="rounded-[var(--radius-md)] bg-subtle/70 p-3 text-xs text-ink">
                         <p className="font-semibold text-muted mb-1">Pesan lamaran Anda:</p>
                         <p className="line-clamp-3 leading-relaxed">{app.pitch}</p>
                       </div>
@@ -592,7 +592,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
                         <button
                           type="button"
                           onClick={() => openProjectChat(undefined, opp?.employerId)}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-brand px-3 text-xs font-extrabold text-brand-fg hover:bg-brand-hover"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--radius-md)] bg-brand px-3 text-xs font-extrabold text-brand-fg hover:bg-brand-hover"
                         >
                           <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
                           Buka Chat
@@ -611,7 +611,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
       {tab === 'completed' && (
         <div className="space-y-4">
           {completedContracts.length === 0 ? (
-            <div className="rounded-[20px] border border-dashed border-line bg-surface p-10 text-center space-y-2">
+            <div className="rounded-[var(--radius-lg)] border border-dashed border-line bg-surface p-10 text-center space-y-2">
               <h2 className="text-base font-extrabold text-ink">Belum ada proyek selesai</h2>
               <p className="text-sm text-muted">
                 Setelah UMKM menyetujui hasil kerja, proyek selesai dan sertifikat terverifikasi akan tampil di sini.
@@ -623,7 +623,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
               return (
                 <article
                   key={contract.id}
-                  className="rounded-[20px] border border-line bg-surface p-5 flex flex-wrap items-center justify-between gap-4"
+                  className="rounded-[var(--radius-lg)] border border-line bg-surface p-5 flex flex-wrap items-center justify-between gap-4"
                 >
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
@@ -649,7 +649,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
                     {cert && (
                       <Link
                         to={`/verify/${cert.verificationCode}`}
-                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-subtle px-3.5 text-xs font-extrabold text-brand hover:bg-line/40"
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-md)] bg-subtle px-3.5 text-xs font-extrabold text-brand hover:bg-line/40"
                       >
                         <Award className="h-4 w-4" aria-hidden="true" />
                         Sertifikat ({cert.verificationCode})
@@ -658,7 +658,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
                     <button
                       type="button"
                       onClick={() => openProjectChat(contract)}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line px-3.5 text-xs font-bold text-ink hover:bg-subtle"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-md)] border border-line px-3.5 text-xs font-bold text-ink hover:bg-subtle"
                     >
                       <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
                       Lihat Riwayat Chat
@@ -694,7 +694,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
         }
       >
         <form onSubmit={handleSubmitDeliverable} className="space-y-4">
-          <div className="rounded-xl bg-subtle p-3.5 text-xs text-ink">
+          <div className="rounded-[var(--radius-md)] bg-subtle p-3.5 text-xs text-ink">
             Setelah Anda mengirim hasil kerja, UMKM memiliki batas waktu <strong>3×24 jam</strong> untuk memeriksa dan menyetujui pencairan dana {escrowWord}.
           </div>
           <label className="block space-y-1.5">
@@ -704,7 +704,7 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
               required
               value={deliverableUrl}
               onChange={(e) => setDeliverableUrl(e.target.value)}
-              className="w-full min-h-[46px] rounded-xl border border-line bg-surface px-3.5 text-sm text-ink"
+              className="w-full min-h-[46px] rounded-[var(--radius-md)] border border-line bg-surface px-3.5 text-sm text-ink"
             />
           </label>
           <label className="block space-y-1.5">
@@ -715,13 +715,13 @@ export const TalentMyProjectsPage: React.FC<TalentMyProjectsPageProps> = ({
               value={deliverableNote}
               onChange={(e) => setDeliverableNote(e.target.value)}
               placeholder="Jelaskan file yang diunggah atau revisi yang sudah diselesaikan..."
-              className="w-full rounded-xl border border-line bg-surface p-3.5 text-sm text-ink"
+              className="w-full rounded-[var(--radius-md)] border border-line bg-surface p-3.5 text-sm text-ink"
             />
           </label>
           <button
             type="submit"
             disabled={actionBusy}
-            className="w-full min-h-[48px] rounded-xl bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover disabled:opacity-50"
+            className="w-full min-h-[48px] rounded-[var(--radius-md)] bg-gold text-sm font-extrabold text-gold-fg hover:bg-gold-hover disabled:opacity-50"
           >
             {actionBusy ? 'Mengirim...' : 'Kirim Hasil Kerja ke UMKM'}
           </button>

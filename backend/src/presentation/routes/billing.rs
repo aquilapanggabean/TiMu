@@ -264,7 +264,7 @@ pub async fn activate_subscription(
                has_no_formal_experience, career_field, interests, top_skills, work_modes,
                bootcamp_history, portfolio_url, linkedin_url, headline, exp_points,
                tier_level, first_quest_completed, profile_completion_exp_awarded,
-               is_verified, is_premium, completed_gigs_count, avatar_palette, last_active_at
+               is_verified, is_premium, open_to_work, completed_gigs_count, avatar_palette, last_active_at
         FROM talent_profiles WHERE user_id = $1
         "#,
     )

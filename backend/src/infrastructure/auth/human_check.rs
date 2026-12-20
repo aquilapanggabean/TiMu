@@ -53,6 +53,8 @@ pub struct AuthChallengeResponse {
     pub signature: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turnstile_site_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub google_client_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -144,6 +146,7 @@ impl HumanVerificationService {
             expires_at_ms,
             signature,
             turnstile_site_key: self.turnstile_site_key.clone(),
+            google_client_id: None,
         }
     }
 

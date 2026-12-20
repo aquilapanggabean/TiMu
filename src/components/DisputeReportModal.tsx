@@ -92,7 +92,7 @@ export const DisputeReportModal: React.FC<DisputeReportModalProps> = ({
       <DialogContent className="max-w-xl max-h-[90vh] flex flex-col p-0">
         <DialogHeader className="px-6 py-4">
           <div className="flex items-start gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-status-error-bg text-status-error-text">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-status-error-bg text-status-error-text">
               <ShieldWarning className="h-5 w-5" weight="duotone" aria-hidden="true" />
             </div>
             <div className="min-w-0">
@@ -112,7 +112,7 @@ export const DisputeReportModal: React.FC<DisputeReportModalProps> = ({
         </DialogHeader>
 
         <div className="overflow-y-auto px-6 py-5 space-y-4">
-          <div className="rounded-xl border border-status-error-text/25 bg-status-error-bg p-3.5 text-xs font-semibold text-status-error-text flex items-start gap-2.5">
+          <div className="rounded-[var(--radius-md)] border border-status-error-text/25 bg-status-error-bg p-3.5 text-xs font-semibold text-status-error-text flex items-start gap-2.5">
             <Warning className="h-4 w-4 shrink-0 mt-0.5" weight="fill" aria-hidden="true" />
             <p>
               Saat laporan dikirim, status proyek berubah menjadi <strong>Dalam Peninjauan</strong> dan{' '}
@@ -132,7 +132,7 @@ export const DisputeReportModal: React.FC<DisputeReportModalProps> = ({
                   return (
                     <label
                       key={item}
-                      className={`flex items-start gap-3 rounded-xl border p-3 text-sm transition-colors cursor-pointer ${
+                      className={`flex items-start gap-3 rounded-[var(--radius-md)] border p-3 text-sm transition-colors cursor-pointer ${
                         checked
                           ? 'border-status-error-text bg-status-error-bg/70 font-bold text-ink'
                           : 'border-line bg-canvas text-ink hover:bg-subtle'
@@ -166,13 +166,13 @@ export const DisputeReportModal: React.FC<DisputeReportModalProps> = ({
               />
             </div>
 
-            <div className="rounded-xl border border-line bg-canvas p-3.5 space-y-3">
+            <div className="rounded-[var(--radius-md)] border border-line bg-canvas p-3.5 space-y-3">
               <span className="inline-flex items-center gap-1.5 text-sm font-bold text-ink">
                 <Paperclip className="h-4 w-4 text-muted" aria-hidden="true" />
                 Unggah Bukti Pendukung (Screenshot / Dokumen)
               </span>
               <div className="flex flex-col sm:flex-row gap-2">
-                <label className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 text-xs font-bold text-ink hover:bg-subtle cursor-pointer">
+                <label className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-[var(--radius-md)] border border-line bg-surface px-4 text-xs font-bold text-ink hover:bg-subtle cursor-pointer">
                   <FileText className="h-4 w-4" aria-hidden="true" />
                   <span>{evidenceFileName ? 'Ganti File Bukti' : 'Pilih Screenshot / File'}</span>
                   <input
@@ -187,7 +187,7 @@ export const DisputeReportModal: React.FC<DisputeReportModalProps> = ({
                   value={evidenceUrl}
                   onChange={(e) => setEvidenceUrl(e.target.value)}
                   placeholder="Atau tempel tautan bukti (Google Drive / Figma)"
-                  className="flex-1 min-h-[42px] rounded-xl border border-line bg-surface px-3 py-2 text-xs text-ink"
+                  className="flex-1 min-h-[42px] rounded-[var(--radius-md)] border border-line bg-surface px-3 py-2 text-xs text-ink"
                 />
               </div>
               {evidenceFileName && (
@@ -197,7 +197,7 @@ export const DisputeReportModal: React.FC<DisputeReportModalProps> = ({
               )}
             </div>
 
-            <label className="flex items-start gap-3 rounded-xl border border-brand/25 bg-subtle p-3.5 cursor-pointer">
+            <label className="flex items-start gap-3 rounded-[var(--radius-md)] border border-brand/25 bg-subtle p-3.5 cursor-pointer">
               <Checkbox
                 checked={attachChat}
                 onCheckedChange={(checked) => setAttachChat(checked === true)}
@@ -214,7 +214,7 @@ export const DisputeReportModal: React.FC<DisputeReportModalProps> = ({
             </label>
 
             {error && (
-              <p className="rounded-xl border border-status-error-text/30 bg-status-error-bg px-3.5 py-2.5 text-xs font-bold text-status-error-text">
+              <p className="rounded-[var(--radius-md)] border border-status-error-text/30 bg-status-error-bg px-3.5 py-2.5 text-xs font-bold text-status-error-text">
                 {error}
               </p>
             )}

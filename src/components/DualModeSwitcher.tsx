@@ -50,7 +50,7 @@ export const DualModeSwitcher: React.FC<DualModeSwitcherProps> = ({
     return (
       <div
         data-testid="single-mode-panel"
-        className={`space-y-2 rounded-xl border border-line bg-subtle p-2 ${
+        className={`space-y-2 rounded-[var(--radius-md)] border border-line bg-subtle p-2 ${
           compact ? 'text-xs' : 'w-full text-sm'
         }`}
       >
@@ -63,7 +63,7 @@ export const DualModeSwitcher: React.FC<DualModeSwitcherProps> = ({
             )}
             <span className="truncate">{activeLabel}</span>
           </span>
-          <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide shrink-0">
+          <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-bold tracking-normal shrink-0">
             {isId ? 'Aktif' : 'Active'}
           </span>
         </div>
@@ -87,7 +87,7 @@ export const DualModeSwitcher: React.FC<DualModeSwitcherProps> = ({
       role="radiogroup"
       data-testid="dual-mode-switcher"
       aria-label={dict.modes.switchWorkspace}
-      className={`grid grid-cols-2 gap-1 rounded-xl border border-line bg-subtle p-1 ${
+      className={`grid grid-cols-2 gap-1 rounded-[var(--radius-md)] border border-line bg-subtle p-1 ${
         compact ? 'text-xs' : 'w-full text-sm'
       }`}
     >

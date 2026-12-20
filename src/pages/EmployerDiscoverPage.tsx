@@ -87,7 +87,7 @@ const SwipeTalentContent: React.FC<{
           </h2>
         </div>
         <Badge variant="emerald" className="tf-level">
-          Lv. <span className="font-mono-num">{card.talent.tierLevel}</span>
+          Lv. <span className="tabular-nums">{card.talent.tierLevel}</span>
           {card.talent.isVerified ? ' · Terverifikasi' : ''}
         </Badge>
       </div>
@@ -112,7 +112,7 @@ const SwipeTalentContent: React.FC<{
             Proyek Selesai
           </p>
           <p className="tf-project">
-            <span className="font-mono-num">{card.talent.completedGigsCount}</span>{' '}
+            <span className="tabular-nums">{card.talent.completedGigsCount}</span>{' '}
             proyek terverifikasi
           </p>
         </div>
@@ -178,7 +178,7 @@ const SwipeTalentContent: React.FC<{
           ) : (
             <>
               <LockOpen className="h-4 w-4" weight="bold" aria-hidden="true" />
-              <span>Buka Kontak &amp; Undang (<span className="font-mono-num">1 Token</span>)</span>
+              <span>Buka Kontak &amp; Undang (<span className="tabular-nums">1 Token</span>)</span>
             </>
           )}
         </Button>
@@ -742,7 +742,7 @@ export const EmployerDiscoverPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
           {!easyMode && (
             <Badge variant="emerald">
-              <span className="font-mono-num">30%</span> Kuota Rotasi Pemula Aktif
+              <span className="tabular-nums">30%</span> Kuota Rotasi Pemula Aktif
             </Badge>
           )}
 
@@ -797,7 +797,7 @@ export const EmployerDiscoverPage: React.FC = () => {
                 key={chip.id}
                 type="button"
                 onClick={() => setSelectedField(chip.matchField)}
-                className={`min-h-[52px] rounded-2xl border-2 px-4 py-2.5 text-sm font-extrabold transition-colors ${
+                className={`min-h-[52px] rounded-[var(--radius-lg)] border-2 px-4 py-2.5 text-sm font-extrabold transition-colors ${
                   active
                     ? 'border-brand bg-brand text-brand-fg shadow-xs'
                     : 'border-line-strong bg-surface text-ink hover:border-brand/50'
@@ -958,7 +958,7 @@ export const EmployerDiscoverPage: React.FC = () => {
                         </Badge>
                       )}
                       {typeof activeSwipeCard.matchScore === 'number' && (
-                        <span>Kecocokan <b className="font-mono-num">{Math.round(activeSwipeCard.matchScore)}%</b></span>
+                        <span>Kecocokan <b className="tabular-nums">{Math.round(activeSwipeCard.matchScore)}%</b></span>
                       )}
                     </div>
                     <div className="tf-hint">
@@ -968,7 +968,7 @@ export const EmployerDiscoverPage: React.FC = () => {
                     </div>
                     <span className="tf-distance">
                       <MapPin className="h-3.5 w-3.5 text-brand" weight="fill" aria-hidden="true" />
-                      <span className="font-mono-num">
+                      <span className="tabular-nums">
                         {typeof activeSwipeCard.distanceKm === 'number'
                           ? formatDistance(activeSwipeCard.distanceKm, 'km')
                           : `Remote · ${activeSwipeCard.talent.timezone}`}
@@ -1092,7 +1092,7 @@ export const EmployerDiscoverPage: React.FC = () => {
               <div className="tf-footer flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-caption">
                 <span>
                   Tekan tombol di atas, geser kartu, atau panah ← / → ·{' '}
-                  <strong className="font-mono-num text-ink">{swipeQueue.length}</strong> kandidat
+                  <strong className="tabular-nums text-ink">{swipeQueue.length}</strong> kandidat
                   tersisa
                 </span>
                 {skippedIds.length > 0 && (
@@ -1137,8 +1137,8 @@ export const EmployerDiscoverPage: React.FC = () => {
               <p className="type-label-ui text-ink">Prioritas UMKM</p>
               <p className="type-body-sm text-muted">
                 Tampilkan lowongan proyek Anda di urutan teratas + bonus{' '}
-                <span className="font-mono-num font-semibold text-ink">5 Token</span>/bulan (
-                <span className="font-mono-num font-semibold text-ink">
+                <span className="tabular-nums font-semibold text-ink">5 Token</span>/bulan (
+                <span className="tabular-nums font-semibold text-ink">
                   {formatMoney(premiumPrice, currency, locale)}
                 </span>
                 ).
@@ -1173,8 +1173,8 @@ export const EmployerDiscoverPage: React.FC = () => {
         maxWidthClass="max-w-[480px]"
         badge={
           <Badge variant="gold">
-            Pemotongan <span className="font-mono-num">1 Token</span> · Auto-Refund{' '}
-            <span className="font-mono-num">2×24 Jam</span>
+            Pemotongan <span className="tabular-nums">1 Token</span> · Auto-Refund{' '}
+            <span className="tabular-nums">2×24 Jam</span>
           </Badge>
         }
         title={
@@ -1237,7 +1237,7 @@ export const EmployerDiscoverPage: React.FC = () => {
                     'Membuka...'
                   ) : (
                     <>
-                      Konfirmasi Buka Kontak (<span className="font-mono-num">1 Token</span>)
+                      Konfirmasi Buka Kontak (<span className="tabular-nums">1 Token</span>)
                     </>
                   )}
                 </Button>
@@ -1265,7 +1265,7 @@ export const EmployerDiscoverPage: React.FC = () => {
               <div className="type-body-sm">
                 <p className="font-bold">
                   Profil {postUnlockCard.revealedIdentity?.fullName || 'Talenta'} telah dibuka (
-                  <span className="font-mono-num">1 Token</span>).
+                  <span className="tabular-nums">1 Token</span>).
                 </p>
                 <p className="mt-1">
                   Anda dapat langsung membuka ruang diskusi atau mengundang kandidat ke proyek aktif
@@ -1289,7 +1289,7 @@ export const EmployerDiscoverPage: React.FC = () => {
                       <div className="min-w-0">
                         <p className="truncate type-label-ui text-ink">{opp.title}</p>
                         <p className="type-body-sm text-caption">
-                          <span className="font-mono-num">
+                          <span className="tabular-nums">
                             {formatMoney(opp.budgetMinor, opp.currency, locale)}
                           </span>{' '}
                           · {opp.careerField}
@@ -1352,7 +1352,7 @@ export const EmployerDiscoverPage: React.FC = () => {
                     <div className="min-w-0">
                       <p className="truncate type-label-ui text-ink">{opp.title}</p>
                       <p className="type-body-sm text-caption">
-                        <span className="font-mono-num">
+                        <span className="tabular-nums">
                           {formatMoney(opp.budgetMinor, opp.currency, locale)}
                         </span>{' '}
                         · {opp.careerField}
@@ -1376,7 +1376,7 @@ export const EmployerDiscoverPage: React.FC = () => {
                     navigate('/umkm/projects/new');
                   }}
                 >
-                  Buat Proyek Baru (<span className="font-mono-num">5 Token</span>)
+                  Buat Proyek Baru (<span className="tabular-nums">5 Token</span>)
                 </Button>
               </div>
             )}
@@ -1422,7 +1422,7 @@ export const EmployerDiscoverPage: React.FC = () => {
             <ul className="space-y-1 type-body-sm text-muted">
               <li>• Proyek tampil di urutan teratas Cari Proyek</li>
               <li>
-                • Bonus <span className="font-mono-num font-semibold text-ink">5 Token</span> setiap
+                • Bonus <span className="tabular-nums font-semibold text-ink">5 Token</span> setiap
                 bulan
               </li>
               <li>• Prioritas dukungan peninjauan kontrak Escrow</li>

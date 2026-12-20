@@ -37,7 +37,7 @@ export const AdminUsersPage: React.FC = () => {
         cell: ({ row }) => (
           <div>
             <p className="font-bold text-ink">{row.original.fullName}</p>
-            <p className="font-mono-num text-[11px] text-muted">{row.original.id}</p>
+            <p className="tabular-nums text-[11px] text-muted">{row.original.id}</p>
           </div>
         ),
       },
@@ -76,7 +76,7 @@ export const AdminUsersPage: React.FC = () => {
         accessorKey: 'tokenBalance',
         header: 'Saldo Token',
         cell: ({ row }) => (
-          <span className="font-mono-num font-bold text-ink">
+          <span className="tabular-nums font-bold text-ink">
             {row.original.tokenBalance} T
           </span>
         ),
@@ -91,7 +91,7 @@ export const AdminUsersPage: React.FC = () => {
       description="Daftar akun terdaftar tanpa membuka PII sensitif (nomor WhatsApp/KTP tetap terenkripsi di vault)."
     >
       {loading ? (
-        <div className="h-64 rounded-2xl border border-line skeleton-block" />
+        <div className="h-64 rounded-[var(--radius-lg)] border border-line skeleton-block" />
       ) : error ? (
         <Card className="p-6 text-center space-y-3">
           <WarningCircle className="h-8 w-8 mx-auto text-status-error-text" weight="bold" />

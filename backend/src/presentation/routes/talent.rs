@@ -203,7 +203,7 @@ pub async fn complete_first_quest(
                   has_no_formal_experience, career_field, interests, top_skills, work_modes,
                   bootcamp_history, portfolio_url, linkedin_url, headline, exp_points,
                   tier_level, first_quest_completed, profile_completion_exp_awarded,
-                  is_verified, is_premium, completed_gigs_count, avatar_palette, last_active_at
+                  is_verified, is_premium, open_to_work, completed_gigs_count, avatar_palette, last_active_at
         "#,
     )
     .bind(req.category.trim())
@@ -277,7 +277,7 @@ pub async fn update_talent_profile(
                has_no_formal_experience, career_field, interests, top_skills, work_modes,
                bootcamp_history, portfolio_url, linkedin_url, headline, exp_points,
                tier_level, first_quest_completed, profile_completion_exp_awarded,
-               is_verified, is_premium, completed_gigs_count, avatar_palette, last_active_at
+               is_verified, is_premium, open_to_work, completed_gigs_count, avatar_palette, last_active_at
         FROM talent_profiles WHERE user_id = $1 FOR UPDATE
         "#,
     )
@@ -341,7 +341,7 @@ pub async fn update_talent_profile(
                   has_no_formal_experience, career_field, interests, top_skills, work_modes,
                   bootcamp_history, portfolio_url, linkedin_url, headline, exp_points,
                   tier_level, first_quest_completed, profile_completion_exp_awarded,
-                  is_verified, is_premium, completed_gigs_count, avatar_palette, last_active_at
+                  is_verified, is_premium, open_to_work, completed_gigs_count, avatar_palette, last_active_at
         "#,
     )
     .bind(req.education_detail.trim())
@@ -365,6 +365,68 @@ pub async fn update_talent_profile(
         profile: user_row_to_dto(&user_row, &state.pii_cipher)?,
         talent_profile: talent_row_to_dto(&user_row, &updated_t),
         exp_awarded,
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateOpenToWorkRequest {
+    pub open_to_work: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateOpenToWorkResponse {
+    pub open_to_work: bool,
+    pub talent_profile: TalentPublicProfile,
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/talent/open-to-work",
+    request_body = UpdateOpenToWorkRequest,
+    responses((status = 200, body = UpdateOpenToWorkResponse), (status = 404)),
+    tag = "Talent"
+)]
+pub async fn update_open_to_work(
+    auth: AuthContext,
+    State(state): State<AppState>,
+    Json(req): Json<UpdateOpenToWorkRequest>,
+) -> Result<Json<UpdateOpenToWorkResponse>, AppError> {
+    let user_row: UserRow = sqlx::query_as(
+        r#"
+        SELECT id, email_enc, password_hash, auth_provider, full_name, avatar_url,
+               active_mode, has_talent_profile, has_employer_profile, easy_mode,
+               country_code, city, lat, lng, timezone, preferred_currency,
+               preferred_locale, theme_preference, created_at
+        FROM users WHERE id = $1 AND erased_at IS NULL
+        "#,
+    )
+    .bind(&auth.user_id)
+    .fetch_one(&state.db)
+    .await?;
+
+    let updated_t: TalentProfileRow = sqlx::query_as(
+        r#"
+        UPDATE talent_profiles
+        SET open_to_work = $1, last_active_at = NOW()
+        WHERE user_id = $2
+        RETURNING user_id, candidate_code, category, education_detail, experience_summary,
+                  has_no_formal_experience, career_field, interests, top_skills, work_modes,
+                  bootcamp_history, portfolio_url, linkedin_url, headline, exp_points,
+                  tier_level, first_quest_completed, profile_completion_exp_awarded,
+                  is_verified, is_premium, open_to_work, completed_gigs_count, avatar_palette, last_active_at
+        "#,
+    )
+    .bind(req.open_to_work)
+    .bind(&auth.user_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::not_found("Profil talenta tidak ditemukan."))?;
+
+    Ok(Json(UpdateOpenToWorkResponse {
+        open_to_work: updated_t.open_to_work,
+        talent_profile: talent_row_to_dto(&user_row, &updated_t),
     }))
 }
 
@@ -449,7 +511,7 @@ pub async fn apply_to_opportunity(
                has_no_formal_experience, career_field, interests, top_skills, work_modes,
                bootcamp_history, portfolio_url, linkedin_url, headline, exp_points,
                tier_level, first_quest_completed, profile_completion_exp_awarded,
-               is_verified, is_premium, completed_gigs_count, avatar_palette, last_active_at
+               is_verified, is_premium, open_to_work, completed_gigs_count, avatar_palette, last_active_at
         FROM talent_profiles WHERE user_id = $1
         "#,
     )

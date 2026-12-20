@@ -151,7 +151,7 @@ export const AdminDisputesPage: React.FC = () => {
         accessorKey: 'grossAmountMinor',
         header: 'Nilai Escrow',
         cell: ({ row }) => (
-          <span className="font-mono-num font-bold text-ink">
+          <span className="tabular-nums font-bold text-ink">
             {formatIdr(row.original.grossAmountMinor)}
           </span>
         ),
@@ -226,7 +226,7 @@ export const AdminDisputesPage: React.FC = () => {
       </div>
 
       {loading ? (
-        <div className="h-64 rounded-2xl border border-line skeleton-block" />
+        <div className="h-64 rounded-[var(--radius-lg)] border border-line skeleton-block" />
       ) : error ? (
         <Card className="p-6 text-center space-y-3">
           <WarningCircle className="h-8 w-8 mx-auto text-status-error-text" weight="bold" />
@@ -259,7 +259,7 @@ export const AdminDisputesPage: React.FC = () => {
 
           {selected && (
             <div className="p-5 space-y-5">
-              <div className="rounded-xl border border-line-subtle bg-canvas p-4 space-y-2 text-sm">
+              <div className="rounded-[var(--radius-md)] border border-line-subtle bg-canvas p-4 space-y-2 text-sm">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-ink">Alasan: {selected.reason}</span>
                   <Badge variant={selected.status === 'under_review' ? 'warning' : 'success'}>
@@ -285,7 +285,7 @@ export const AdminDisputesPage: React.FC = () => {
               {selected.status === 'under_review' ? (
                 <form onSubmit={handleResolve} className="space-y-4">
                   <div className="space-y-2">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-muted">
+                    <label className="block text-xs font-bold tracking-normal text-muted">
                       Keputusan Mediator
                     </label>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -298,7 +298,7 @@ export const AdminDisputesPage: React.FC = () => {
                           key={opt.id}
                           type="button"
                           onClick={() => setOutcome(opt.id as typeof outcome)}
-                          className={`min-h-[44px] rounded-xl border px-3 py-2 text-xs font-bold text-left transition-colors ${
+                          className={`min-h-[44px] rounded-[var(--radius-md)] border px-3 py-2 text-xs font-bold text-left transition-colors ${
                             outcome === opt.id
                               ? 'border-brand bg-primary-soft text-brand'
                               : 'border-line bg-canvas text-ink hover:bg-subtle'
@@ -323,7 +323,7 @@ export const AdminDisputesPage: React.FC = () => {
                         value={talentSplit}
                         onChange={(e) => setTalentSplit(e.target.value)}
                       />
-                      <p className="text-xs text-muted font-mono-num">
+                      <p className="text-xs text-muted tabular-nums">
                         Sisa refund UMKM:{' '}
                         {formatIdr(
                           Math.max(0, selected.grossAmountMinor - (Number(talentSplit) || 0))
@@ -360,7 +360,7 @@ export const AdminDisputesPage: React.FC = () => {
                   </div>
                 </form>
               ) : (
-                <div className="rounded-xl border border-[#86EFAC] bg-status-success-bg p-4 text-sm text-status-success-text space-y-1">
+                <div className="rounded-[var(--radius-md)] border border-[#86EFAC] bg-status-success-bg p-4 text-sm text-status-success-text space-y-1">
                   <p className="font-bold inline-flex items-center gap-1.5">
                     <CheckCircle className="h-4 w-4" weight="fill" aria-hidden="true" />
                     Keputusan: {selected.resolutionOutcome}
