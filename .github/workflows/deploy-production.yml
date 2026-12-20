@@ -84,7 +84,7 @@ jobs:
 
       - name: Install dependencies, TypeScript lint & Vite build
         run: |
-          npm ci
+          npm install --no-audit --no-fund
           npm run lint
           npm run build
 
