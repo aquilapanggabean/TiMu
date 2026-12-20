@@ -122,15 +122,21 @@ async fn main() {
     let metrics = RedMetrics::new();
     let shutting_down = Arc::new(AtomicBool::new(false));
 
-    spawn_scheduler(
-        db.clone(),
-        ws_broker.clone(),
-        payments.clone(),
-        s3.clone(),
-        pii_cipher.clone(),
-        config.clone(),
-        shutting_down.clone(),
-    );
+    if config.scheduler_enabled {
+        spawn_scheduler(
+            db.clone(),
+            ws_broker.clone(),
+            payments.clone(),
+            s3.clone(),
+            pii_cipher.clone(),
+            config.clone(),
+            shutting_down.clone(),
+        );
+    } else {
+        tracing::info!(
+            "Background scheduler disabled (SCHEDULER_ENABLED=false); database will only wake on user requests"
+        );
+    }
 
     let state = AppState {
         config: config.clone(),

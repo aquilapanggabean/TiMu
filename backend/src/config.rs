@@ -40,6 +40,7 @@ pub struct AppConfig {
     pub starter_employer_tokens: i32,
     pub strict_tier_quotas: bool,
     pub strict_withdraw_min: bool,
+    pub scheduler_enabled: bool,
     pub scheduler_interval_secs: u64,
     pub s3_bucket_name: String,
     pub s3_force_path_style: bool,
@@ -214,10 +215,11 @@ impl AppConfig {
             .max(0);
         let strict_tier_quotas = parse_bool_env("STRICT_TIER_QUOTAS", false);
         let strict_withdraw_min = parse_bool_env("STRICT_WITHDRAW_MIN", false);
+        let scheduler_enabled = parse_bool_env("SCHEDULER_ENABLED", true);
         let scheduler_interval_secs = env::var("SCHEDULER_INTERVAL_SECS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(60)
+            .unwrap_or(3600)
             .max(5);
 
         let s3_bucket_name = env::var("S3_BUCKET_NAME")
@@ -291,6 +293,7 @@ impl AppConfig {
             starter_employer_tokens,
             strict_tier_quotas,
             strict_withdraw_min,
+            scheduler_enabled,
             scheduler_interval_secs,
             s3_bucket_name,
             s3_force_path_style,
@@ -463,6 +466,7 @@ mod tests {
             starter_employer_tokens: 5,
             strict_tier_quotas: false,
             strict_withdraw_min: false,
+            scheduler_enabled: true,
             scheduler_interval_secs: 60,
             s3_bucket_name: "timu-private".to_string(),
             s3_force_path_style: true,

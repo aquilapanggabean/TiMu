@@ -71,7 +71,8 @@ pub async fn create_pool(database_url: &str) -> Result<PgPool, sqlx::Error> {
         // Allow Aurora Serverless v2 auto-pause to 0 ACUs when idle
         .min_connections(if use_iam { 0 } else { 2 })
         .acquire_timeout(Duration::from_secs(if use_iam { 25 } else { 10 }))
-        .idle_timeout(Duration::from_secs(300))
+        // Close idle IAM/Aurora connections promptly so Serverless v2 can hit 0 ACU auto-pause
+        .idle_timeout(Duration::from_secs(if use_iam { 60 } else { 300 }))
         .max_lifetime(Duration::from_secs(1800));
 
     // Session-level SET in `after_connect` is unsafe on PgBouncer transaction mode (silent drop / leakage).
