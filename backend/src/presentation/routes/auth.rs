@@ -335,11 +335,11 @@ pub async fn register(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("UMKM Lokal");
-    // Withhold free starter tokens until Email OTP is verified when OTP mode is active
-    let initial_tokens = if require_otp {
-        0
-    } else {
+    // Grant starter employer tokens only for employer registrations when Email OTP is not required
+    let initial_tokens = if has_employer && !require_otp {
         state.config.starter_employer_tokens
+    } else {
+        0
     };
 
     sqlx::query(
@@ -1473,13 +1473,30 @@ pub async fn google_auth(
     .bind(&candidate_code)
     .execute(&mut *tx)
     .await?;
+    let google_initial_tokens = if role == "employer" {
+        state.config.starter_employer_tokens
+    } else {
+        0
+    };
     sqlx::query(
         "INSERT INTO employer_profiles (user_id, business_name, industry, city, token_balance) VALUES ($1, 'Usaha UMKM', 'UMKM Lokal', 'Bandung', $2)",
     )
     .bind(&user_id)
-    .bind(state.config.starter_employer_tokens)
+    .bind(google_initial_tokens)
     .execute(&mut *tx)
     .await?;
+
+    if google_initial_tokens > 0 {
+        let tl_id = format!("tl_{}", &Uuid::new_v4().simple().to_string()[..8]);
+        sqlx::query(
+            "INSERT INTO token_ledger (id, employer_id, delta, reason, reference_id) VALUES ($1, $2, $3, 'Bonus Token UMKM Baru', 'starter_grant')",
+        )
+        .bind(&tl_id)
+        .bind(&user_id)
+        .bind(google_initial_tokens)
+        .execute(&mut *tx)
+        .await?;
+    }
 
     if verified_by_oidc
         && state

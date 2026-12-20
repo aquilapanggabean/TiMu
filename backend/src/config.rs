@@ -211,7 +211,7 @@ impl AppConfig {
         let starter_employer_tokens = env::var("STARTER_EMPLOYER_TOKENS")
             .ok()
             .and_then(|v| v.parse::<i32>().ok())
-            .unwrap_or(5)
+            .unwrap_or(crate::domain::first_quest::STARTER_EMPLOYER_TOKENS_DEFAULT)
             .max(0);
         let strict_tier_quotas = parse_bool_env("STRICT_TIER_QUOTAS", false);
         let strict_withdraw_min = parse_bool_env("STRICT_WITHDRAW_MIN", false);
@@ -463,7 +463,7 @@ mod tests {
             argon2_t_cost: 2,
             argon2_p_cost: 1,
             argon2_max_concurrent: 4,
-            starter_employer_tokens: 5,
+            starter_employer_tokens: crate::domain::first_quest::STARTER_EMPLOYER_TOKENS_DEFAULT,
             strict_tier_quotas: false,
             strict_withdraw_min: false,
             scheduler_enabled: true,

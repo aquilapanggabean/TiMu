@@ -41,6 +41,7 @@ import {
   parseMajorToMinor,
   POST_PROJECT_TOKEN_COST,
   POST_TEAM_OR_HIRE_TOKEN_COST,
+  STARTER_EMPLOYER_TOKENS,
   rankTalentsWithRookieRotation,
   resolveInitialRoleFlags,
   TOKEN_PACKS,
@@ -440,6 +441,7 @@ test('single-role initialization and opt-in dual-mode helpers gate unactivated r
   assert.equal(both.hasTalentProfile, true);
   assert.equal(both.hasEmployerProfile, true);
   assert.equal(isDualModeAccount(both), true);
+  assert.equal(STARTER_EMPLOYER_TOKENS, 3);
 });
 
 

@@ -34,6 +34,7 @@ import {
 } from '../lib/motion';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { IS_DEMO_MODE } from '../lib/env';
+import { STARTER_EMPLOYER_TOKENS } from '../lib/domain';
 import { TimuLogo } from '../components/TimuLogo';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
@@ -1158,7 +1159,7 @@ export const GatewayPage: React.FC = () => {
                 </h2>
               </div>
               <Badge variant="gold" className="self-start sm:self-auto">
-                Bonus 3 Token Gratis UMKM Baru
+                Bonus {STARTER_EMPLOYER_TOKENS} Token Gratis UMKM Baru
               </Badge>
             </div>
 

@@ -18,7 +18,7 @@ import type {
 } from '../types/timu';
 
 export const PLATFORM_ADMIN_FEE_RATE = 0.1;
-export const STARTER_EMPLOYER_TOKENS = 5;
+export const STARTER_EMPLOYER_TOKENS = 3;
 export const UNLOCK_TALENT_TOKEN_COST = 1;
 export const POST_PROJECT_TOKEN_COST = 5;
 export const POST_TEAM_OR_HIRE_TOKEN_COST = 10;

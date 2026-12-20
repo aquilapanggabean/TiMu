@@ -274,11 +274,37 @@ pub async fn update_preferences(
     Ok(Json(PreferencesResponse { profile }))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EmployerStarterDecision {
+    RequireEmailVerification,
+    Grant(i32),
+}
+
+fn resolve_employer_activation_starter(
+    is_demo_session: bool,
+    otp_required: bool,
+    email_verified: bool,
+    auth_provider: &str,
+    was_employer: bool,
+    has_starter_ledger: bool,
+    configured_starter: i32,
+) -> EmployerStarterDecision {
+    if !is_demo_session && otp_required && !email_verified && auth_provider == "local" {
+        return EmployerStarterDecision::RequireEmailVerification;
+    }
+
+    if !was_employer && !has_starter_ledger {
+        EmployerStarterDecision::Grant(configured_starter.max(0))
+    } else {
+        EmployerStarterDecision::Grant(0)
+    }
+}
+
 #[utoipa::path(
     post,
     path = "/api/workspace/activate-role",
     request_body = ActivateRoleRequest,
-    responses((status = 200, body = ActivateRoleResponse), (status = 400)),
+    responses((status = 200, body = ActivateRoleResponse), (status = 400), (status = 403)),
     tag = "Workspace"
 )]
 pub async fn activate_role(
@@ -286,6 +312,10 @@ pub async fn activate_role(
     State(state): State<AppState>,
     Json(req): Json<ActivateRoleRequest>,
 ) -> Result<Json<ActivateRoleResponse>, AppError> {
+    state
+        .verify_active_token_version(&auth.user_id, auth.token_version)
+        .await?;
+
     if req.role != "talent" && req.role != "employer" {
         return Err(AppError::bad_request(
             "Role harus 'talent' atau 'employer'.",
@@ -317,11 +347,12 @@ pub async fn activate_role(
                 )
             })?;
 
-        let was_employer: bool =
-            sqlx::query_scalar("SELECT has_employer_profile FROM users WHERE id = $1 FOR UPDATE")
-                .bind(&auth.user_id)
-                .fetch_one(&mut *tx)
-                .await?;
+        let (was_employer, email_verified, auth_provider): (bool, bool, String) = sqlx::query_as(
+            "SELECT has_employer_profile, email_verified, auth_provider FROM users WHERE id = $1 FOR UPDATE",
+        )
+        .bind(&auth.user_id)
+        .fetch_one(&mut *tx)
+        .await?;
 
         let has_starter: Option<String> = sqlx::query_scalar(
             "SELECT id FROM token_ledger WHERE employer_id = $1 AND reference_id = 'starter_grant' LIMIT 1",
@@ -330,11 +361,29 @@ pub async fn activate_role(
         .fetch_optional(&mut *tx)
         .await?;
 
-        let grant_starter = if !was_employer && has_starter.is_none() {
-            starter
-        } else {
-            0
+        let grant_starter = match resolve_employer_activation_starter(
+            auth.is_demo_session,
+            state.email_otp.is_required(),
+            email_verified,
+            &auth_provider,
+            was_employer,
+            has_starter.is_some(),
+            starter,
+        ) {
+            EmployerStarterDecision::RequireEmailVerification => {
+                return Err(AppError::forbidden(
+                    "Verifikasi email Anda terlebih dahulu sebelum mengaktifkan ruang kerja UMKM.",
+                ));
+            }
+            EmployerStarterDecision::Grant(amount) => amount,
         };
+
+        let old_balance: i32 = sqlx::query_scalar(
+            "SELECT token_balance FROM employer_profiles WHERE user_id = $1 FOR UPDATE",
+        )
+        .bind(&auth.user_id)
+        .fetch_one(&mut *tx)
+        .await?;
 
         let user_row: UserRow = sqlx::query_as(
             r#"
@@ -383,14 +432,15 @@ pub async fn activate_role(
         .fetch_one(&mut *tx)
         .await?;
 
-        if grant_starter > 0 {
+        let added_tokens = emp_row.token_balance - old_balance;
+        if added_tokens > 0 {
             let tl_id = format!("tl_{}", &Uuid::new_v4().simple().to_string()[..8]);
             sqlx::query(
                 "INSERT INTO token_ledger (id, employer_id, delta, reason, reference_id) VALUES ($1, $2, $3, 'Bonus Token UMKM Baru', 'starter_grant')",
             )
             .bind(&tl_id)
             .bind(&auth.user_id)
-            .bind(grant_starter)
+            .bind(added_tokens)
             .execute(&mut *tx)
             .await?;
         }
@@ -667,4 +717,48 @@ pub async fn get_public_showcase(
             })
             .collect(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{resolve_employer_activation_starter, EmployerStarterDecision};
+
+    #[test]
+    fn blocks_unverified_local_user_when_otp_is_required() {
+        let decision =
+            resolve_employer_activation_starter(false, true, false, "local", false, false, 3);
+        assert_eq!(decision, EmployerStarterDecision::RequireEmailVerification);
+    }
+
+    #[test]
+    fn grants_starter_once_for_verified_talent_upgrading_to_employer() {
+        assert_eq!(
+            resolve_employer_activation_starter(false, true, true, "local", false, false, 3),
+            EmployerStarterDecision::Grant(3)
+        );
+        assert_eq!(
+            resolve_employer_activation_starter(false, true, true, "local", false, true, 3),
+            EmployerStarterDecision::Grant(0)
+        );
+        assert_eq!(
+            resolve_employer_activation_starter(false, true, true, "local", true, false, 3),
+            EmployerStarterDecision::Grant(0)
+        );
+    }
+
+    #[test]
+    fn allows_demo_or_google_or_non_otp_activation() {
+        assert_eq!(
+            resolve_employer_activation_starter(false, true, false, "google", false, false, 3),
+            EmployerStarterDecision::Grant(3)
+        );
+        assert_eq!(
+            resolve_employer_activation_starter(false, false, false, "local", false, false, 3),
+            EmployerStarterDecision::Grant(3)
+        );
+        assert_eq!(
+            resolve_employer_activation_starter(true, true, false, "local", false, false, 3),
+            EmployerStarterDecision::Grant(3)
+        );
+    }
 }

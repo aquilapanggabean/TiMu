@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-pub const STARTER_EMPLOYER_TOKENS_DEFAULT: i32 = 5;
+pub const STARTER_EMPLOYER_TOKENS_DEFAULT: i32 = 3;
 pub const UNLOCK_TALENT_TOKEN_COST: i32 = 1;
 pub const POST_PROJECT_TOKEN_COST: i32 = 5;
 pub const POST_TEAM_OR_HIRE_TOKEN_COST: i32 = 10;

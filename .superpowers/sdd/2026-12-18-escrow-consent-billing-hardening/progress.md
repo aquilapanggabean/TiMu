@@ -1,0 +1,45 @@
+# SDD ledger — plan: docs/superpowers/plans/2026-12-18-escrow-consent-billing-hardening.md
+
+- Setup: Ruling: workspace/ledger dibuat manual (script `sdd-workspace` butuh bash, tidak tersedia di mesin Windows ini) — memakai `.superpowers/sdd/<plan>/progress.md` sesuai format — cost if wrong: artefak tidak di-git-ignore, muncul sebagai untracked.
+- Setup: Ruling: TDD tidak bisa dijalankan penuh — tidak ada `cargo`/`rustc` dan tidak ada test runner frontend; test Rust ditulis lebih dulu tetapi tidak bisa dilihat gagal — cost if wrong: test bisa salah dan tidak menangkap regresi sampai dijalankan di CI.
+- Setup: `.superpowers/` tidak ada di `.gitignore`; tidak saya commit, hanya untracked.
+- Pre-flight: Task 3 consumes `total_escrow_required_minor` produced by Task 1 — signature `(i64, i32) -> Option<i64>` sama di keduanya. OK.
+- Pre-flight: Task 5/6/7 consume status strings `awaiting_acceptance`/`cancelled` produced by Task 1+2 — nilai sama. OK.
+- Pre-flight: Task 8 consumes `is_active_escrow_status` from Task 1 tetapi implementasi SQL memakai daftar string literal; helper tidak dipakai di chat.rs. Ruling: pakai daftar literal di SQL (lintas modul) dan biarkan helper sebagai dokumentasi domain — cost if wrong: daftar bisa menyimpang dari helper; dikunci oleh unit test Task 1.
+- Pre-flight: Task 9 produces `acceptContract`/`declineContract`/`payContract`; Task 10 consumes — nama dan signature sama. OK.
+- Pre-flight: Task 11 (demo) memakai `escrowFundedMinor`, `budgetMinor`, `grossAmountMinor` yang sudah ada di tipe `Opportunity`/`EscrowContract`. OK.
+
+- Task 1: complete (uncommitted, tests: `cargo test --lib state_machine` → NOT RUN, no toolchain)
+- Task 2: complete (migration `0013` ditulis, tidak diuji di DB - tidak ada DATABASE_URL)
+- Task 3: complete (employer.rs `confirm_opportunity_escrow`, repositories.rs settle, contracts.rs cap `NOT IN ('refunded','cancelled')`)
+- Task 4: complete (fund_contract direct hire = offer `awaiting_acceptance`, sys_body match, audit `CONTRACT_OFFER_CREATED`, expiry job 7 hari)
+- Task 5: complete (accept_contract/decline_contract + respond_to_offer helper + route/OpenAPI)
+- Task 6: complete (pay_contract, reuse pending intent, settle sync, cancel expiry, audit `CONTRACT_PAYMENT_INITIATED` + route/OpenAPI)
+- Task 7: complete (worker handler dipisah per fase: `expire_contract_offer` hanya `awaiting_acceptance`, `expire_contract_payment` hanya `pending_funding`)
+- Task 8: complete (chat.rs gerbang kontak berbasis status aktif; contracts.rs relink hanya bila kontrak lama tidak aktif)
+- Task 9: complete (src/types/timu.ts union + acceptContract/declineContract/payContract di WorkspaceContext)
+- Task 10: complete (StatusBadge, EmployerProjectsPage pay button + total budget×quota, TalentMyProjectsPage Terima/Tolak, ChatPage offer message + aksi)
+- Task 11: complete (demo guards di fundContract/updateApplicationStatus + confirmOpportunityEscrow pakai budget×quota)
+- Task 12: complete (`npm run lint` exit 0; `git diff --check` exit 0; Rust tetap belum dikompilasi, migration belum diuji DB)
+- Review fix: `direct_order_id` selalu None → tipe ambigu; blok payment_intents lama di fund_contract dihapus (mati sejak offer-first). `PayRow.id` dihapus (tak terpakai).
+- Review #1: `settle_payment_intent_tx` kini menolak settlement bila kontrak bukan `pending_funding` (replay `funded` tetap aman), dan membatalkan job `expire_contract_payment` saat settlement async.
+- Review #10: handler expiry memakai `ws_broker` untuk pesan sistem + broadcast, menandai payment intent pending sebagai `expired`, dan memakai `FOR UPDATE SKIP LOCKED` agar tidak deadlock dengan settlement berjalan.
+- Review #2: `confirm_opportunity_escrow` memindahkan seluruh alur ke satu transaksi dengan lock `opportunities`, reuse intent pending, dan tidak lagi membuat checkout kedua. Intent pending lama dengan nominal berbeda (data pra-multi-quota) di-expire agar tagihan benar.
+- Review #3: `pay_contract` memakai order id unik per percobaan (`TIMU-CTR-{id}-{suffix}`) sehingga intent yang sudah expired/failed tidak menabrak PK.
+- Review #4: job expiry dibagi dua tipe sesuai fase; accept menjadwalkan `expire_contract_payment`, decline membatalkan keduanya.
+- Review #4b: saat employer memulai checkout baru, job `expire_contract_payment` dijadwalkan ulang +2 hari agar pembayaran yang sedang berjalan tidak dibatalkan oleh deadline offer.
+- Review #5: dashboard talent/UMKM dan AppShell memakai `isActiveEscrowStatus`; `cancelled` tidak lagi dihitung sebagai escrow aktif. Filter "kontrak aktif" di EmployerProjectsPage juga mengecualikan `released`/`refunded`/`cancelled`.
+- Review #6: `EscrowVaultCard` menangani `awaiting_acceptance` (stage 1) dan `cancelled` (stage 1, badge Dibatalkan); countdown `WorkspaceProjectPage` menjelaskan offer/pembayaran/batal.
+- Review #7: kartu selesai TalentMyProjectsPage membedakan `cancelled`/`refunded` dari dana diterima.
+- Review #8: pesan sukses hire di ChatPage mengikuti `contract.escrowStatus` yang dikembalikan (offer vs langsung terkunci).
+- Review #9: demo `updateApplicationStatus` mengizinkan `hired → hired` (no-op) dan hanya menolak `closed → hired`.
+- Review tambahan: `is_terminal_escrow_status` mencakup `Cancelled`; `WorkspaceProjectPage` mendapat aksi Terima/Tolak offer dan Bayar Escrow agar "Buka Ruang Kerja" tidak dead-end.
+- Verifikasi akhir: `npx tsc --noEmit` exit 0, `git diff --check` exit 0. Rust tetap belum dikompilasi; migration `0012`/`0013` belum dijalankan di DB.
+- Sync upstream: `git pull origin backend` (fast-forward `d0ed62e` → `d770f3f`, 3 commit: OTP/Turnstile, workspace task board, discovery Polaroid). Perubahan kita di-stash lalu di-pop tanpa konflik teks. Upstream memakai `0010_auth_otp...` dan `0011_workspace_task_boards`, jadi migration kita digeser `0010/0011` → `0012/0013` (dokumen ikut diperbarui).
+- Review pasca-pull: `contracts.rs` upstream hanya menambah endpoint board (aditif) — aman; `chat.rs` upstream melonggarkan gerbang kontak untuk pelamar `shortlisted`/`hired` — koheren dengan gate status aktif kita; `employer.rs` upstream menambah auto-open percakapan di `update_application_status` — guard `closed→hired` dan `hired→hired` kita tetap utuh; `repositories.rs` upstream hanya mengubah `is_unlocked` discovery — tidak menyentuh `settle_payment_intent_tx`.
+- Verifikasi CI/QA: laporan dibuat di `docs/superpowers/qa/2026-12-18-escrow-consent-billing-hardening-verification.md` (rencana CI, negative test migrasi `0012`, checklist QA manual, risiko residual). Diverifikasi ulang 2026-12-19: `npx tsc --noEmit` exit 0 (node_modules junction sementara, sudah dihapus), `git diff --check` exit 0. Tidak ada commit/push.
+- CI diperluas di `.github/workflows/security-ci.yml`: `rust-security-gate` (tetap), `migrations-gate` (Postgres 16 service, tolak prefix versi duplikat, apply migration via `psql -v ON_ERROR_STOP=1`, assert 1 CHECK `escrow_status` + index memuat `direct_hire`/`cancelled`), `web-quality-gate` (Node 22, `npm ci`, `npm run lint`, `npm run build`). `pull_request.paths` diperluas ke file frontend. YAML divalidasi via `yaml.safe_load` (OK). Tidak ada push.
+- Toolchain lokal (WSL Ubuntu 24.04, tanpa sudo di repo): Rust `1.100.1` via rustup; PostgreSQL `16.16` portable dari `.deb` (port `55432`). Hasil: `cargo fmt --check` OK (setelah `cargo fmt` diterapkan), `cargo clippy --all-targets -- -D warnings` OK, `cargo test --lib` **51 lulus / 0 gagal**, `npx tsc --noEmit` OK, `npm run build` exit 0.
+- Migration nyata: `0001`..`0013` diterapkan pada DB `timu_ci`; assertion constraint/index OK. Negative test di DB terpisah `timu_neg`: seed 2 kontrak aktif duplikat → `0012` **gagal** dengan "Ditemukan 1 pasangan kontrak Escrow aktif duplikat..." dan index tidak terpasang.
+- Catatan: `cargo fmt` juga merapikan file upstream (`auth.rs`, `email_otp.rs`, `human_check.rs`, `mod.rs`) yang belum format-clean di `d770f3f`. Ini perubahan whitespace-only, bukan logika.
+- Sisa yang belum: audit RustSec (butuh network ke advisory DB) dan QA runtime end-to-end. Tidak ada commit/push.

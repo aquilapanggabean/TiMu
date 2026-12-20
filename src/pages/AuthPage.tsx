@@ -12,7 +12,7 @@ import {
   User,
 } from '@phosphor-icons/react';
 import { useWorkspace } from '../context/WorkspaceContext';
-import { type DemoPresetId } from '../lib/domain';
+import { STARTER_EMPLOYER_TOKENS, type DemoPresetId } from '../lib/domain';
 import { IS_DEMO_MODE } from '../lib/env';
 import { TimuLogo } from '../components/TimuLogo';
 import {
@@ -846,7 +846,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                   }`}
                 >
                   <span className="text-sm font-semibold">UMKM</span>
-                  <span className="text-xs text-caption">Bonus 3 Token</span>
+                  <span className="text-xs text-caption">Bonus {STARTER_EMPLOYER_TOKENS} Token</span>
                 </button>
 
                 <button
