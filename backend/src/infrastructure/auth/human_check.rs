@@ -2,8 +2,8 @@ use chrono::Utc;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
 use subtle::ConstantTimeEq;
 use tokio::sync::Mutex;
 use utoipa::ToSchema;
@@ -18,28 +18,24 @@ const DEFAULT_POW_DIFFICULTY: u8 = 14; // ~16k SHA-256 hashes (~15-40ms in brows
 const LOGIN_LOCKOUT_THRESHOLD: u32 = 5;
 const LOGIN_LOCKOUT_SECS: i64 = 300; // 5 minutes cooldown after 5 consecutive failures
 
-const DISPOSABLE_EMAIL_DOMAINS: &[&str] = &[
-    "mailinator.com",
-    "guerrillamail.com",
-    "guerrillamail.org",
-    "guerrillamail.net",
-    "tempmail.com",
-    "temp-mail.org",
-    "10minutemail.com",
-    "yopmail.com",
-    "yopmail.fr",
-    "trashmail.com",
-    "throwawaymail.com",
-    "sharklasers.com",
-    "getnada.com",
-    "dispostable.com",
-    "maildrop.cc",
-    "fakeinbox.com",
-    "mintemail.com",
-    "mohmal.com",
-    "emailondeck.com",
-    "burnermail.io",
-];
+/// Community-maintained blocklist (disposable-email-domains/disposable-email-domains),
+/// one lowercase domain per line. Refresh by re-downloading `disposable_email_blocklist.conf`.
+const DISPOSABLE_EMAIL_LIST: &str = include_str!("disposable_email_domains.txt");
+
+/// Domains we blocked before adopting the public list that it does not contain.
+const EXTRA_DISPOSABLE_EMAIL_DOMAINS: &[&str] = &["tempmail.com", "burnermail.io"];
+
+fn disposable_email_domains() -> &'static HashSet<&'static str> {
+    static DOMAINS: OnceLock<HashSet<&'static str>> = OnceLock::new();
+    DOMAINS.get_or_init(|| {
+        DISPOSABLE_EMAIL_LIST
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .chain(EXTRA_DISPOSABLE_EMAIL_DOMAINS.iter().copied())
+            .collect()
+    })
+}
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -416,14 +412,23 @@ impl HumanVerificationService {
     }
 }
 
+/// True when the email's domain, or any parent domain of it, is on the blocklist.
 pub fn is_disposable_email(email: &str) -> bool {
     let Some((_, domain)) = email.rsplit_once('@') else {
         return false;
     };
-    let normalized = domain.trim().to_ascii_lowercase();
-    DISPOSABLE_EMAIL_DOMAINS
-        .iter()
-        .any(|d| normalized == *d || normalized.ends_with(&format!(".{d}")))
+    let normalized = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    let set = disposable_email_domains();
+    let mut candidate = normalized.as_str();
+    loop {
+        if set.contains(candidate) {
+            return true;
+        }
+        match candidate.split_once('.') {
+            Some((_, rest)) if rest.contains('.') => candidate = rest,
+            _ => return false,
+        }
+    }
 }
 
 pub fn validate_registration_password(password: &str) -> Result<(), AppError> {
@@ -531,6 +536,25 @@ mod tests {
         assert!(is_disposable_email("bot123@mailinator.com"));
         assert!(is_disposable_email("test@sub.yopmail.com"));
         assert!(!is_disposable_email("umkm@gmail.com"));
+        assert!(is_disposable_email("a@MAILINATOR.com"));
+        assert!(is_disposable_email("a@10minutemail.net"));
+        assert!(is_disposable_email("a@x.y.guerrillamail.com"));
+        assert!(is_disposable_email("a@yopmail.com."));
+        for ok in [
+            "a@yahoo.co.id",
+            "a@outlook.com",
+            "a@icloud.com",
+            "a@proton.me",
+            "a@kampus.ac.id",
+            "a@xmailinatorx.co.id",
+            "a@localhost",
+            "tanpa-at",
+        ] {
+            assert!(!is_disposable_email(ok), "{ok} seharusnya lolos");
+        }
+        assert!(is_disposable_email("a@tempmail.com"));
+        assert!(is_disposable_email("a@burnermail.io"));
+        assert!(disposable_email_domains().len() > 10_000);
 
         assert!(validate_registration_password("123456").is_err());
         assert!(validate_registration_password("abcdefgh").is_err());

@@ -935,8 +935,14 @@ export const AuthPage: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
                 required={!IS_DEMO_MODE || mode === 'signup'}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                aria-describedby={mode === 'signup' ? 'auth-email-hint' : undefined}
                 placeholder={selectedRole === 'talent' ? 'email@pribadi.com' : 'email@usaha.com'}
               />
+              {mode === 'signup' && (
+                <p id="auth-email-hint" className="-mt-2 type-body-sm text-caption">
+                  Gunakan email permanen. Email sementara (temp-mail) tidak diterima.
+                </p>
+              )}
 
               <InputField
                 id="auth-password"
