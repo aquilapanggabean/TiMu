@@ -126,7 +126,8 @@ impl HumanVerificationService {
         rand::thread_rng().fill_bytes(&mut nonce_bytes);
         let nonce = hex::encode(nonce_bytes);
         let difficulty = DEFAULT_POW_DIFFICULTY;
-        let signature = self.sign_challenge(&challenge_id, &nonce, difficulty, now_ms, expires_at_ms);
+        let signature =
+            self.sign_challenge(&challenge_id, &nonce, difficulty, now_ms, expires_at_ms);
 
         let mode = if self.is_turnstile_enabled() {
             "turnstile"
@@ -393,10 +394,7 @@ impl HumanVerificationService {
                 last_attempt_ms: now_ms,
             });
         // Reset window if previous lockout expired or older than 15 minutes
-        if entry
-            .locked_until_ms
-            .map(|u| now_ms >= u)
-            .unwrap_or(false)
+        if entry.locked_until_ms.map(|u| now_ms >= u).unwrap_or(false)
             || now_ms.saturating_sub(entry.last_attempt_ms) > 900_000
         {
             entry.count = 0;

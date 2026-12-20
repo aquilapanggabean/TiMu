@@ -181,8 +181,7 @@ pub async fn register(
     headers: HeaderMap,
     Json(req): Json<RegisterRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<AuthResponse>), AppError> {
-    let client_ip =
-        extract_client_ip_from_parts(&headers, None, state.config.trust_cdn_ip_headers);
+    let client_ip = extract_client_ip_from_parts(&headers, None, state.config.trust_cdn_ip_headers);
     state
         .human_check
         .verify_human(
@@ -456,12 +455,15 @@ pub async fn login(
     headers: HeaderMap,
     Json(req): Json<LoginRequest>,
 ) -> Result<(HeaderMap, Json<AuthResponse>), AppError> {
-    let client_ip =
-        extract_client_ip_from_parts(&headers, None, state.config.trust_cdn_ip_headers);
+    let client_ip = extract_client_ip_from_parts(&headers, None, state.config.trust_cdn_ip_headers);
     let has_human_payload = req.captcha_token.is_some()
         || req.challenge_id.is_some()
         || req.pow_nonce.is_some()
-        || req.website.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false);
+        || req
+            .website
+            .as_deref()
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
     if has_human_payload || state.config.app_env == "production" {
         state
             .human_check
@@ -484,7 +486,10 @@ pub async fn login(
 
     let email_hash = hash_email(&req.email);
     let canonical_email_hash = hash_canonical_email(&req.email);
-    state.human_check.check_login_lockout(&canonical_email_hash).await?;
+    state
+        .human_check
+        .check_login_lockout(&canonical_email_hash)
+        .await?;
     let user_opt: Option<(UserRow, i32, bool, Option<chrono::DateTime<chrono::Utc>>)> = {
         #[derive(sqlx::FromRow)]
         struct LoginUserRow {

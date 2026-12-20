@@ -251,6 +251,8 @@ mod tests {
         let hash = EmailOtpService::hash_otp("usr_123", &code);
         assert!(EmailOtpService::verify_otp_hash("usr_123", &code, &hash));
         assert!(!EmailOtpService::verify_otp_hash("usr_999", &code, &hash));
-        assert!(!EmailOtpService::verify_otp_hash("usr_123", "000000", &hash));
+        assert!(!EmailOtpService::verify_otp_hash(
+            "usr_123", "000000", &hash
+        ));
     }
 }

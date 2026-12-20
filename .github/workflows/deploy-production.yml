@@ -1,0 +1,205 @@
+name: TiMu CI/CD — Auto Deploy to Production (timu.live)
+
+on:
+  push:
+    branches:
+      - backend
+  workflow_dispatch:
+    inputs:
+      force_frontend:
+        description: "Force rebuild & deploy Frontend SPA"
+        required: false
+        default: true
+        type: boolean
+      force_backend:
+        description: "Force rebuild & deploy Rust Backend Docker image"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: timu-production-deploy
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-southeast-1
+  AWS_ACCOUNT_ID: "097690245792"
+  ECR_REPOSITORY: timu-backend
+  EC2_INSTANCE_ID: i-084861a2881fc8858
+  S3_FRONTEND_BUCKET: timu-frontend-097690245792
+
+jobs:
+  detect-changes:
+    name: Detect Changed Components
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.filter.outputs.frontend }}
+      backend: ${{ steps.filter.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Determine what needs deployment
+        id: filter
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "frontend=${{ inputs.force_frontend }}" >> "$GITHUB_OUTPUT"
+            echo "backend=${{ inputs.force_backend }}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "src/ backend/")
+          echo "Changed files:"
+          echo "$CHANGED"
+
+          if echo "$CHANGED" | grep -qE '^(src/|public/|index\.html|package(-lock)?\.json|vite\.config\.ts|tsconfig\.json)'; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "frontend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if echo "$CHANGED" | grep -qE '^backend/'; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy-frontend:
+    name: Build & Deploy Frontend SPA
+    needs: detect-changes
+    if: needs.detect-changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies, TypeScript lint & Vite build
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Sync frontend assets & entrypoints to S3
+        run: |
+          aws s3 sync dist/assets "s3://${S3_FRONTEND_BUCKET}/assets" \
+            --region "${AWS_REGION}" \
+            --delete \
+            --cache-control "public, max-age=31536000, immutable"
+
+          aws s3 sync dist "s3://${S3_FRONTEND_BUCKET}" \
+            --region "${AWS_REGION}" \
+            --exclude "assets/*" \
+            --delete \
+            --cache-control "no-cache"
+
+      - name: Sync S3 frontend to EC2 /srv/timu-web via SSM
+        run: |
+          CMD_ID=$(aws ssm send-command \
+            --region "${AWS_REGION}" \
+            --instance-ids "${EC2_INSTANCE_ID}" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "commands=[\"aws s3 sync s3://${S3_FRONTEND_BUCKET} /srv/timu-web --delete --region ${AWS_REGION}\"]" \
+            --query "Command.CommandId" \
+            --output text)
+
+          echo "SSM Command ID: $CMD_ID"
+          aws ssm wait command-executed \
+            --region "${AWS_REGION}" \
+            --command-id "$CMD_ID" \
+            --instance-id "${EC2_INSTANCE_ID}"
+
+  deploy-backend:
+    name: Test, Build & Deploy Rust Backend
+    needs: detect-changes
+    if: needs.detect-changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+
+      - name: Run Rust unit tests
+        working-directory: backend
+        run: cargo test --lib --locked
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build & push Rust Docker image to ECR
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
+            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Restart timu-backend on EC2 & check /readyz
+        run: |
+          CMD_ID=$(aws ssm send-command \
+            --region "${AWS_REGION}" \
+            --instance-ids "${EC2_INSTANCE_ID}" \
+            --document-name "AWS-RunShellScript" \
+            --parameters 'commands=["systemctl restart timu-backend","sleep 8","curl -sf http://127.0.0.1:8080/readyz"]' \
+            --query "Command.CommandId" \
+            --output text)
+
+          echo "SSM Command ID: $CMD_ID"
+          aws ssm wait command-executed \
+            --region "${AWS_REGION}" \
+            --command-id "$CMD_ID" \
+            --instance-id "${EC2_INSTANCE_ID}"
+
+          aws ssm get-command-invocation \
+            --region "${AWS_REGION}" \
+            --command-id "$CMD_ID" \
+            --instance-id "${EC2_INSTANCE_ID}" \
+            --query "{Status:Status,Stdout:StandardOutputContent,Stderr:StandardErrorContent}"
+
+  verify-live:
+    name: Verify Production Health (timu.live)
+    needs: [detect-changes, deploy-frontend, deploy-backend]
+    if: |
+      always() &&
+      (needs.deploy-frontend.result == 'success' || needs.deploy-frontend.result == 'skipped') &&
+      (needs.deploy-backend.result == 'success' || needs.deploy-backend.result == 'skipped') &&
+      (needs.detect-changes.outputs.frontend == 'true' || needs.detect-changes.outputs.backend == 'true')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Smoke-test https://timu.live/readyz and SPA root
+        run: |
+          curl -sfI https://timu.live/ | head -n 5
+          curl -sf https://timu.live/readyz
+          echo ""

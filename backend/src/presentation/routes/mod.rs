@@ -390,7 +390,10 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/contracts/:id/dispute", post(contracts::file_dispute))
         .route("/api/contracts/:id/review", post(contracts::create_review))
-        .route("/api/contracts/:id/board", put(contracts::save_contract_board))
+        .route(
+            "/api/contracts/:id/board",
+            put(contracts::save_contract_board),
+        )
         .route("/api/conversations/:id/messages", post(chat::send_message))
         .route_layer(middleware::from_fn_with_state(
             general_api_limiter.clone(),
